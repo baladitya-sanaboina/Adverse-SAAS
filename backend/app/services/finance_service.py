@@ -75,6 +75,7 @@ from app.schemas.production import (
     ServiceReportRow,
     SheetLine,
     TaskCounts,
+    TeamEarningsResponse,
     TeamReportResponse,
     TeamReportRow,
     WalletLine,
@@ -1095,6 +1096,29 @@ class FinanceService:
             else:
                 total += salary_cost_in_range(rates, start, end)
         return money(total)
+
+    def team_earnings(
+        self, context: AuthContext, query: PeriodQuery, bucket: str | None = None
+    ) -> TeamEarningsResponse:
+        """Admin only: the Earnings page (owner request 2026-11-28). For each person, what
+        their approved work brought in, what they were paid for it and what the Admin kept."""
+        from app.services.team_earnings import build_team_earnings
+
+        company_id = self._admin(context, "FINANCE", "VIEW")
+        tz, today = self._zone(company_id)
+        start, end, period = self._period(query, today)
+        salaries: dict[UUID, list[SalaryRecordRow]] = {}
+        for record in self.repository.list_salary_records(company_id, None):
+            salaries.setdefault(record.user_id, []).append(record)
+        return build_team_earnings(
+            period=period,
+            currency=self.repository.company_currency(company_id),
+            rows=self.repository.team_work(company_id, tz, start, end),
+            staff=self.tasks.list_people(company_id),
+            salaries={user: _rates(records) for user, records in salaries.items()},
+            today=today,
+            bucket=bucket if bucket in ("day", "week", "month") else None,  # type: ignore[arg-type]
+        )
 
     def earnings(self, context: AuthContext, years: int = 3) -> EarningsResponse:
         """Admin only: every delivery of the last `years` years (client price and commission),

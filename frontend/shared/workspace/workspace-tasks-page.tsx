@@ -34,6 +34,7 @@ import {
   StatusProgress,
   TaskCard,
   BoardColumnGroups,
+  LinkedText,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -489,7 +490,9 @@ function TaskDetail({
             </div>
           </dl>
           {task.description ? (
-            <p className="production-description">{task.description}</p>
+            <p className="production-description">
+              <LinkedText text={task.description} />
+            </p>
           ) : (
             <p className="production-muted">No description added.</p>
           )}

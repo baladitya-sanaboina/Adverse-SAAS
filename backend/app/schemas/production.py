@@ -270,6 +270,17 @@ class AdminTaskDetailResponse(AdminTaskResponse):
     price_changes: list[PriceChangeResponse]
     comments: list[TaskCommentResponse]
     files: list[TaskFileResponse]
+    # Made on the Tasks page and not delivered: the Admin may delete it with a mailed code.
+    deletable: bool = False
+
+
+class TaskDeleteCodeResponse(BaseModel):
+    sent_to: str
+    expires_in_minutes: int
+
+
+class TaskDeleteRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
 
 
 class AdminTaskListResponse(BaseModel):
@@ -824,6 +835,56 @@ class EarningLine(BaseModel):
 class EarningsResponse(BaseModel):
     currency: str
     lines: list[EarningLine]
+
+
+class TeamEarningPerson(BaseModel):
+    """One person on the Earnings page: what their work brought in, what they were paid for
+    it, and what the Admin kept (owner request 2026-11-28)."""
+
+    id: UUID | None
+    name: str
+    role: Literal["ADMIN", "MANAGER", "EMPLOYEE", "NONE"]
+    videos: int
+    value: Money
+    pay: Money
+    pay_kind: Literal["COMMISSION", "SALARY", "NONE"]
+    profit: Money
+
+
+class TeamEarningLine(BaseModel):
+    task_id: UUID
+    code: str
+    day: date
+    title: str
+    client_name: str
+    service_name: str
+    person_id: UUID | None
+    value: Money
+    # Manager commission on this video; None for salaried or Admin work.
+    pay: Money | None
+    profit: Money
+
+
+class TeamEarningPoint(BaseModel):
+    start: date
+    value: Money
+    pay: Money
+    profit: Money
+
+
+class TeamEarningsResponse(BaseModel):
+    period: PeriodResponse
+    currency: str
+    bucket: Literal["day", "week", "month"]
+    videos: int
+    value: Money
+    team_pay: Money
+    profit: Money
+    own_work: Money
+    own_videos: int
+    people: list[TeamEarningPerson]
+    points: list[TeamEarningPoint]
+    lines: list[TeamEarningLine]
 
 
 class FinanceSummaryResponse(BaseModel):

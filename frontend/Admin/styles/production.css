@@ -1543,3 +1543,43 @@
     letter-spacing: 0.02em;
   }
 }
+
+/* Delete a task with a mailed code (owner request 2026-11-28). */
+.task-delete-action {
+  color: #b74858;
+}
+
+.task-delete-action:hover {
+  border-color: #b74858;
+}
+
+.task-delete-body {
+  display: grid;
+  gap: 12px;
+  font-size: 0.72rem;
+}
+
+.task-delete-body p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.task-delete-body .task-delete-sent {
+  color: var(--foreground);
+}
+
+.task-delete-resend {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  color: #0876ed;
+  background: transparent;
+  font: 600 0.68rem/1 var(--font-poppins), Arial, sans-serif;
+  cursor: pointer;
+}
+
+.management-primary-action.task-delete-confirm {
+  border-color: #b74858;
+  background: #b74858;
+}

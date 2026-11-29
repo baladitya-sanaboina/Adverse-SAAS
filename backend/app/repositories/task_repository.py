@@ -606,7 +606,7 @@ class TaskRepository:
                     priority, status, assignee_user_id, assignee_type, monitor_user_id, due_date,
                     currency, client_pricing_model, client_price_default, client_price_final,
                     client_price_reason, commission_default, commission_final, commission_reason,
-                    created_by_id, assigned_at, created_at, updated_at
+                    created_by_id, assigned_at, source, created_at, updated_at
                 ) VALUES (
                     %(id)s, %(company)s, %(number)s, %(client_id)s, %(service_id)s, %(title)s,
                     %(description)s, %(priority)s::"TaskPriority", %(status)s::"TaskStatus",
@@ -615,11 +615,12 @@ class TaskRepository:
                     %(client_pricing_model)s::"ServicePricingModel", %(client_price_default)s,
                     %(client_price_final)s, %(client_price_reason)s, %(commission_default)s,
                     %(commission_final)s, %(commission_reason)s, %(actor)s, %(assigned_at)s,
-                    NOW(), NOW()
+                    %(source)s, NOW(), NOW()
                 )
                 """,
                 {
                     **values,
+                    "source": values.get("source", "TASKS_PAGE"),
                     "id": task_id,
                     "company": company_id,
                     "number": number,
@@ -633,6 +634,40 @@ class TaskRepository:
             for change in price_changes:
                 self._insert_price_change(cursor, company_id, task_id, actor_id, change)
         return task_id
+
+    def task_source(self, company_id: UUID, task_id: UUID) -> str | None:
+        """TASKS_PAGE, CALENDAR or IMPORT: where the task was made (2026-11-28)."""
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT source FROM tasks WHERE company_id=%s AND id=%s", (company_id, task_id)
+            )
+            row = cursor.fetchone()
+            return str(row[0]) if row else None
+
+    def delete_task(self, company_id: UUID, task_id: UUID) -> list[str] | None:
+        """Delete a Tasks-page task that is not delivered, with its calendar row, comments,
+        history and files (owner request 2026-11-28). Returns the stored file paths to remove,
+        or None when the task is gone, delivered or not from the Tasks page (checked again
+        under a row lock so nothing changes in between)."""
+        with database_pool.connection(timeout=5) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT status::text, source FROM tasks WHERE company_id=%s AND id=%s FOR UPDATE",
+                (company_id, task_id),
+            )
+            row = cursor.fetchone()
+            if row is None or row[0] in ("APPROVED", "COMPLETED") or row[1] != "TASKS_PAGE":
+                return None
+            cursor.execute(
+                "SELECT storage_path FROM task_files WHERE company_id=%s AND task_id=%s",
+                (company_id, task_id),
+            )
+            paths = [str(item[0]) for item in cursor.fetchall()]
+            cursor.execute(
+                "DELETE FROM content_calendar_entries WHERE company_id=%s AND task_id=%s",
+                (company_id, task_id),
+            )
+            cursor.execute("DELETE FROM tasks WHERE company_id=%s AND id=%s", (company_id, task_id))
+            return paths
 
     def mutate_task(
         self,

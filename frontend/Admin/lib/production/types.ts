@@ -94,6 +94,8 @@ export type AdminTaskDetail = AdminTask & {
   price_changes: PriceChange[];
   comments: TaskComment[];
   files: TaskFile[];
+  /** Made on the Tasks page and not delivered: may be deleted with a mailed code (2026-11-28). */
+  deletable?: boolean;
 };
 
 export type BudgetCheck = {

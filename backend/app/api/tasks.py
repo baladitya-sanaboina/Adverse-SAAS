@@ -17,6 +17,8 @@ from app.schemas.production import (
     TaskCommentRequest,
     TaskCommentResponse,
     TaskCreateRequest,
+    TaskDeleteCodeResponse,
+    TaskDeleteRequest,
     TaskFileKind,
     TaskFileResponse,
     TaskFocusResponse,
@@ -222,6 +224,26 @@ def upload_file(
 def download_file(task_id: UUID, file_id: UUID, context: AuthenticatedContext) -> FileResponse:
     path, name, mime = task_service.file_for_download(context, task_id, file_id)
     return FileResponse(path, media_type=mime, filename=name)
+
+
+@router.post(
+    "/{task_id}/delete-code",
+    response_model=TaskDeleteCodeResponse,
+    summary="Admin only: mail a 6-digit code to the Admin's Gmail to delete this task",
+    responses=ERRORS,
+)
+def task_delete_code(task_id: UUID, context: AuthenticatedContext) -> TaskDeleteCodeResponse:
+    return task_service.request_delete_code(context, task_id)
+
+
+@router.post(
+    "/{task_id}/delete",
+    status_code=204,
+    summary="Admin only: delete a Tasks-page task that is not delivered, with the mailed code",
+    responses=ERRORS,
+)
+def delete_task(task_id: UUID, request: TaskDeleteRequest, context: AuthenticatedContext) -> None:
+    task_service.delete_task_with_code(context, task_id, request.code)
 
 
 @router.delete(

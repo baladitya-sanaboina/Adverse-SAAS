@@ -10,6 +10,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  KeyRound,
   RefreshCw,
   Send,
   Trash2,
@@ -23,6 +24,7 @@ import {
   StatusProgress,
   TaskCard,
   BoardColumnGroups,
+  LinkedText,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -31,6 +33,7 @@ import {
   type TaskView,
 } from "@loopless-shared/production/task-board-ui";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
+import { ManagementModal } from "@/components/foundation/management-modal";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect, type LooplessSelectOption } from "@/components/foundation/loopless-select";
 import { Field, Panel } from "@/components/production/production-ui";
@@ -1004,6 +1007,131 @@ function TaskForm({
   );
 }
 
+/** Delete a task with a 6-digit code mailed to the Admin's Gmail (owner request 2026-11-28).
+ * Only tasks made on the Tasks page and not yet delivered; the server checks all of it again. */
+function DeleteTaskDialog({
+  task,
+  onClose,
+  onDeleted,
+}: {
+  task: AdminTaskDetail | null;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const [sentTo, setSentTo] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const close = () => {
+    if (busy) return;
+    setSentTo("");
+    setCode("");
+    setError("");
+    onClose();
+  };
+
+  async function sendCode() {
+    if (!task) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<{ sent_to: string; expires_in_minutes: number }>(
+        `/api/company/tasks/${task.id}/delete-code`,
+        { method: "POST" },
+      );
+      setSentTo(result.sent_to);
+      setCode("");
+    } catch (requestError) {
+      setError(errorText(requestError, "Could not send the code."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm() {
+    if (!task || code.length !== 6) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/company/tasks/${task.id}/delete`, { method: "POST", json: { code } });
+      setSentTo("");
+      setCode("");
+      onDeleted();
+    } catch (requestError) {
+      setError(errorText(requestError, "Could not delete the task."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ManagementModal
+      open={Boolean(task)}
+      eyebrow="DELETE TASK"
+      title={task ? `Delete ${task.code}?` : "Delete task"}
+      subtitle={task ? task.title : undefined}
+      icon={<Trash2 />}
+      busy={busy}
+      onClose={close}
+      footer={
+        <>
+          <button type="button" className="management-secondary-action" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          {sentTo ? (
+            <button
+              type="button"
+              className="management-primary-action task-delete-confirm"
+              onClick={() => void confirm()}
+              disabled={busy || code.length !== 6}
+            >
+              {busy ? <RefreshCw className="spin" /> : <Trash2 />} Delete task
+            </button>
+          ) : (
+            <button type="button" className="management-primary-action" onClick={() => void sendCode()} disabled={busy}>
+              {busy ? <RefreshCw className="spin" /> : <Send />} Send code to my Gmail
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="task-delete-body">
+        <p>
+          The task, its comments, files and calendar row are removed for good. To be sure it is you, we mail a 6-digit
+          code to your Gmail.
+        </p>
+        {sentTo && (
+          <>
+            <p className="task-delete-sent">
+              Code sent to <b>{sentTo}</b>. It works for 10 minutes.
+            </p>
+            <label className="management-field">
+              <span>Code from the mail</span>
+              <span className="management-input">
+                <KeyRound aria-hidden="true" />
+                <input
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="6-digit code"
+                  aria-label="Code from the mail"
+                  maxLength={6}
+                />
+              </span>
+            </label>
+            <button type="button" className="task-delete-resend" onClick={() => void sendCode()} disabled={busy}>
+              Send a new code
+            </button>
+          </>
+        )}
+        {error && <div className="management-form-message">{error}</div>}
+      </div>
+    </ManagementModal>
+  );
+}
+
 function TaskDetail({
   id,
   people,
@@ -1024,6 +1152,7 @@ function TaskDetail({
   const [task, setTask] = useState<AdminTaskDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1094,10 +1223,31 @@ function TaskDetail({
           </>
         }
         actions={
-          <button type="button" className="management-secondary-action" onClick={() => onEdit(task)}>
-            <Pencil /> Edit
-          </button>
+          <>
+            {task.deletable && (
+              <button
+                type="button"
+                className="management-secondary-action task-delete-action"
+                onClick={() => setDeleting(true)}
+              >
+                <Trash2 /> Delete
+              </button>
+            )}
+            <button type="button" className="management-secondary-action" onClick={() => onEdit(task)}>
+              <Pencil /> Edit
+            </button>
+          </>
         }
+      />
+      <DeleteTaskDialog
+        task={deleting ? task : null}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => {
+          setDeleting(false);
+          onNotice(`${task.code} was deleted.`);
+          onChanged();
+          onClose();
+        }}
       />
       <StatusProgress status={task.status} />
       {notice && <div className="organization-notice">{notice}</div>}
@@ -1137,7 +1287,9 @@ function TaskDetail({
             )}
           </dl>
           {task.description ? (
-            <p className="production-description">{task.description}</p>
+            <p className="production-description">
+              <LinkedText text={task.description} />
+            </p>
           ) : (
             <p className="production-muted">No description added.</p>
           )}

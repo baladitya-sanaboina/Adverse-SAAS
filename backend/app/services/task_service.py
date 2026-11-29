@@ -8,6 +8,7 @@ Rules (docs/ProductionManagementPlan.md, sections 3.2 and 4):
 - Clients have no task access at all.
 """
 
+import logging
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -44,6 +45,7 @@ from app.schemas.production import (
     TaskCommentRequest,
     TaskCommentResponse,
     TaskCreateRequest,
+    TaskDeleteCodeResponse,
     TaskFileKind,
     TaskFileResponse,
     TaskFocusResponse,
@@ -78,6 +80,8 @@ from app.services.production_rules import (
 )
 from app.services.task_events import NoTaskEvents, TaskEvents
 from app.services.task_file_storage import TaskFileStorage
+
+logger = logging.getLogger(__name__)
 
 WORKER_ROLES = {"COMPANY_MANAGER": "MANAGER", "COMPANY_EMPLOYEE": "EMPLOYEE"}
 # Statuses in which the assignee is still working and may add or remove deliverables.
@@ -350,6 +354,8 @@ class TaskService:
             price_changes=price_changes,
             comments=comments,
             files=files,
+            deletable=row.status not in BILLABLE_STATUSES
+            and self.repository.task_source(company_id, task_id) == "TASKS_PAGE",
         )
 
     def _worker_task(
@@ -952,6 +958,7 @@ class TaskService:
             company_id,
             actor_id,
             {
+                "source": "CALENDAR",
                 "client_id": client_id,
                 "service_id": service.id,
                 "title": title[:200],
@@ -1253,6 +1260,120 @@ class TaskService:
         if record is None:
             raise AuthenticationError(404, "FILE_NOT_FOUND", "File was not found.")
         return self.storage.path_for(record.storage_path), record.file_name, record.mime_type
+
+    # -- deleting a task with a mailed code (owner request 2026-11-28) -----------------------
+
+    _DELETE_CODE_MINUTES = 10
+    _DELETE_CODE_TRIES = 5
+
+    def _deletable(self, company_id: UUID, task_id: UUID) -> TaskRow:
+        row = self._load(company_id, task_id)
+        if self.repository.task_source(company_id, task_id) != "TASKS_PAGE":
+            raise AuthenticationError(
+                409,
+                "TASK_FROM_CALENDAR",
+                "This task came from a client's content calendar, so it cannot be deleted here.",
+            )
+        if row.status in BILLABLE_STATUSES:
+            raise AuthenticationError(
+                409,
+                "TASK_DELIVERED",
+                "This video is already delivered and billed, so it cannot be deleted.",
+            )
+        return row
+
+    @staticmethod
+    def _code_key(company_id: UUID, user_id: UUID, task_id: UUID) -> str:
+        return f"task-delete:{company_id}:{user_id}:{task_id}"
+
+    def request_delete_code(self, context: AuthContext, task_id: UUID) -> TaskDeleteCodeResponse:
+        """Mail a 6-digit code to the Admin's own Gmail; the task is deleted only with it."""
+        import hashlib
+        import secrets
+
+        from app.core.settings import settings
+        from app.services import realtime
+        from app.services.outbound_mail import deliver, user_email
+
+        company_id = self._admin(context, "DELETE")
+        row = self._deletable(company_id, task_id)
+        gmail = (user_email(context.user_id) or "").strip()
+        domain = "@" + settings.internal_email_domain.strip().lower().lstrip("@")
+        if not gmail or gmail.lower().endswith(domain):
+            raise AuthenticationError(
+                409,
+                "GMAIL_REQUIRED",
+                "Add your Gmail in My Profile first: the delete code is sent there.",
+            )
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        key = self._code_key(company_id, context.user_id, task_id)
+        seconds = self._DELETE_CODE_MINUTES * 60
+        try:
+            store = realtime._redis()
+            store.set(key, hashlib.sha256(code.encode()).hexdigest(), ex=seconds)
+            store.delete(f"{key}:tries")
+        except Exception as error:  # noqa: BLE001
+            raise AuthenticationError(
+                503, "CODE_UNAVAILABLE", "Could not create a code right now. Please try again."
+            ) from error
+        deliver(
+            company_id,
+            to_email=gmail,
+            user_id=None,
+            subject=f"Your code to delete {row.code}: {code}",
+            title="Confirm deleting a task",
+            lines=[
+                f"Use this code to delete {row.code} \u201c{row.title}\u201d ({row.client_name}).",
+                f"It works for {self._DELETE_CODE_MINUTES} minutes. If you did not ask for it, "
+                "ignore this mail: nothing is deleted without the code.",
+            ],
+            rows=[("Code", code), ("Task", f"{row.code} · {row.title}")],
+            eyebrow="Security",
+            # The dev site sends no outside mail: the code also lands in the Admin's mailbox there.
+            mailbox_user=None if settings.mail_delivery_enabled else context.user_id,
+        )
+        name, _, host = gmail.partition("@")
+        return TaskDeleteCodeResponse(
+            sent_to=f"{name[:2]}{'•' * max(len(name) - 2, 2)}@{host}",
+            expires_in_minutes=self._DELETE_CODE_MINUTES,
+        )
+
+    def delete_task_with_code(self, context: AuthContext, task_id: UUID, code: str) -> None:
+        import hashlib
+        import hmac
+
+        from app.services import realtime
+
+        company_id = self._admin(context, "DELETE")
+        row = self._deletable(company_id, task_id)
+        key = self._code_key(company_id, context.user_id, task_id)
+        try:
+            store = realtime._redis()
+            expected = store.get(key)
+            tries = int(store.incr(f"{key}:tries"))
+            store.expire(f"{key}:tries", self._DELETE_CODE_MINUTES * 60)
+        except Exception as error:  # noqa: BLE001
+            raise AuthenticationError(
+                503, "CODE_UNAVAILABLE", "Could not check the code right now. Please try again."
+            ) from error
+        if expected is None or tries > self._DELETE_CODE_TRIES:
+            raise AuthenticationError(
+                410, "CODE_EXPIRED", "This code has expired. Ask for a new one."
+            )
+        given = hashlib.sha256(code.strip().encode()).hexdigest()
+        stored = expected.decode() if isinstance(expected, bytes) else str(expected)
+        if not hmac.compare_digest(given, stored):
+            raise AuthenticationError(422, "CODE_WRONG", "That code is not right. Check the mail.")
+        store.delete(key, f"{key}:tries")
+        paths = self.repository.delete_task(company_id, task_id)
+        if paths is None:
+            raise AuthenticationError(
+                409, "TASK_NOT_DELETABLE", "This task can no longer be deleted. Refresh the page."
+            )
+        for path in paths:
+            self.storage.delete(path)
+        logger.info("Task %s (%s) deleted by %s", row.code, task_id, context.user_id)
+        self.events.changed(company_id)
 
     def delete_file(
         self, context: AuthContext, task_id: UUID, file_id: UUID

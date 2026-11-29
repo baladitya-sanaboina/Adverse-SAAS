@@ -120,6 +120,9 @@ class FakeTaskRepository:
     def get_person(self, company_id: UUID, user_id: UUID) -> PersonRow | None:
         return self.people.get(user_id)
 
+    def task_source(self, company_id: UUID, task_id: UUID) -> str | None:
+        return "TASKS_PAGE"
+
     def get_assignee(self, company_id: UUID, user_id: UUID) -> PersonRow | None:
         if user_id == ADMIN:
             return PersonRow(ADMIN, "Asha Admin", "ADMIN", "", "admin@example.com")

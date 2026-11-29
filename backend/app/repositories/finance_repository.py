@@ -125,6 +125,21 @@ class CommissionTaskRow:
 
 
 @dataclass(frozen=True)
+class TeamWorkRow:
+    task_id: UUID
+    number: int
+    day: date
+    title: str
+    client_name: str
+    service_name: str
+    person_id: UUID | None
+    person_name: str
+    person_role: str | None  # ADMIN, MANAGER, EMPLOYEE; None when nobody was assigned
+    value: Decimal
+    commission: Decimal
+
+
+@dataclass(frozen=True)
 class EarningRow:
     """One piece of delivered work for the Admin's earnings (2026-11-28): what the client is
     charged and the manager's commission on it. A monthly package charge has no commission."""
@@ -1135,6 +1150,30 @@ class FinanceRepository:
             )
             row = _one(cursor)
             return Decimal(row[0]), int(row[1]), Decimal(row[2]), Decimal(row[3])
+
+    def team_work(
+        self, company_id: UUID, tz: str, start: date | None, end: date | None
+    ) -> list[TeamWorkRow]:
+        """Every approved piece of work in the range with who did it (owner request
+        2026-11-28, the Earnings page): client price and the manager commission on it."""
+        delivered = _local_date("t.approved_at")
+        with database_pool.connection(timeout=5) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT t.id, t.number, {delivered}, t.title, c.name, s.name,
+                  t.assignee_user_id, COALESCE(u.name, ''), t.assignee_type::text,
+                  COALESCE(t.client_price_final, 0), COALESCE(t.commission_final, 0)
+                FROM tasks t
+                JOIN clients c ON c.id = t.client_id
+                JOIN company_services s ON s.id = t.service_id
+                LEFT JOIN users u ON u.id = t.assignee_user_id
+                WHERE t.company_id=%(company)s AND t.status IN {_BILLABLE}
+                  AND t.approved_at IS NOT NULL AND {_range_sql(delivered, start, end)}
+                ORDER BY t.approved_at DESC
+                """,
+                {"company": company_id, "tz": tz, "start": start, "end": end},
+            )
+            return [TeamWorkRow(*row) for row in cursor.fetchall()]
 
     def admin_work_in_range(
         self, company_id: UUID, tz: str, start: date | None, end: date | None

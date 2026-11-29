@@ -656,6 +656,7 @@ class ImportService:
             company_id,
             actor,
             {
+                "source": "IMPORT",
                 "client_id": client_id,
                 "service_id": service.id,
                 "title": title[:200],

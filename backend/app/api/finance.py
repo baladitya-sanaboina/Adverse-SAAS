@@ -34,6 +34,7 @@ from app.schemas.production import (
     SalaryRecordUpdate,
     SalaryRequest,
     ServiceReportResponse,
+    TeamEarningsResponse,
     TeamReportResponse,
 )
 from app.schemas.registration import ErrorResponse
@@ -85,6 +86,22 @@ def dashboard(
     end: date | None = Query(None),
 ) -> AdminDashboardResponse:
     return finance_service.admin_dashboard(context, _period(period, start, end))
+
+
+@router.get(
+    "/team-earnings",
+    response_model=TeamEarningsResponse,
+    summary="Admin only: what each person's work brought in, their pay and the Admin's profit",
+    responses=ERRORS,
+)
+def team_earnings(
+    context: AuthenticatedContext,
+    period: ReportPeriod = Query("this_month"),
+    start: date | None = Query(None),
+    end: date | None = Query(None),
+    bucket: Literal["day", "week", "month"] | None = Query(None),
+) -> TeamEarningsResponse:
+    return finance_service.team_earnings(context, _period(period, start, end), bucket)
 
 
 @router.get(

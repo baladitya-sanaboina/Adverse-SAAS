@@ -834,3 +834,11 @@
   height: 14px;
   flex: 0 0 auto;
 }
+
+/* Links inside a task's description (2026-11-28). */
+.production-text-link {
+  color: #0876ed;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
