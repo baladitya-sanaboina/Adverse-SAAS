@@ -7,7 +7,7 @@ notification problem never fails the user's action. Nobody is notified about the
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -216,6 +216,41 @@ class TaskEvents:
         except Exception:  # noqa: BLE001
             logger.warning("Assignment notification failed", exc_info=True)
 
+    def _tell_client_submitted(self, company_id: UUID, row: TaskRow) -> None:
+        """The client hears, once per video, that it is edited and with the team for a final
+        check (owner request 2026-11-28): Gmail and their Adverse mailbox, no price. A task
+        sent back and submitted again does not mail twice."""
+        try:
+            history = self.repository.list_history(row.id)
+            if sum(1 for item in history if item.to_status == "SUBMITTED") != 1:
+                return
+            client_user = self.notifier.client_user(company_id, row.client_id)
+            if client_user is None:
+                return
+            from app.services.outbound_mail import app_url, deliver
+
+            day = f"{datetime.now(timezone.utc):%d %b %Y}"
+            deliver(
+                company_id,
+                to_email=None,
+                user_id=client_user,
+                subject=f"Your video is edited: {row.title}",
+                title="Your video is edited",
+                lines=[
+                    f"Hello {row.client_name}, the team has finished editing \u201c{row.title}\u201d.",
+                    "It is now with us for a final check. You will see it in your portal as soon "
+                    "as it is approved.",
+                ],
+                rows=[("Video", row.title), ("Service", row.service_name), ("Submitted", day)],
+                action_label="Open your portal",
+                action_url=app_url("client", "/dashboard"),
+                once_key=f"task-submitted-client:{row.id}",
+                mailbox_user=client_user,
+                eyebrow="Update",
+            )
+        except Exception:  # noqa: BLE001 - never block the submission
+            logger.warning("Client submitted mail failed", exc_info=True)
+
     def status_changed(
         self,
         company_id: UUID,
@@ -228,6 +263,8 @@ class TaskEvents:
             row = self._row(company_id, task_id)
             if row is None or previous_status == row.status:
                 return
+            if row.status == "SUBMITTED":
+                self._tell_client_submitted(company_id, row)
             recipients: list[UUID | None] = [row.assignee_user_id, row.monitor_user_id]
             if not by_admin:
                 recipients += self.notifier.admins(company_id)

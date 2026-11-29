@@ -149,6 +149,36 @@ class DeliveredNotificationTest(unittest.TestCase):
         self.assertEqual(delivered[0].args[1], [client_login])
         self.assertNotIn("800", delivered[0].args[3] + delivered[0].args[4])
 
+    def test_client_gets_one_mail_when_a_video_is_first_submitted(self) -> None:
+        # Owner request 2026-11-28: once per video, no price; resubmitting does not mail again.
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+
+        from app.services.task_events import TaskEvents
+
+        repository = MagicMock()
+        repository.get_task.return_value = self._row("SUBMITTED")
+        notifier = MagicMock()
+        notifier.client_user.return_value = uuid4()
+        notifier.admins.return_value = []
+        first = [SimpleNamespace(to_status="SUBMITTED")]
+        again = [SimpleNamespace(to_status="SUBMITTED"), SimpleNamespace(to_status="SUBMITTED")]
+        with patch("app.services.outbound_mail.deliver") as deliver:
+            repository.list_history.return_value = first
+            TaskEvents(repository, notifier).status_changed(
+                uuid4(), uuid4(), uuid4(), "IN_PROGRESS", by_admin=False
+            )
+            repository.list_history.return_value = again
+            TaskEvents(repository, notifier).status_changed(
+                uuid4(), uuid4(), uuid4(), "IN_PROGRESS", by_admin=False
+            )
+        self.assertEqual(deliver.call_count, 1)
+        mail = deliver.call_args.kwargs
+        self.assertEqual(mail["user_id"], notifier.client_user.return_value)
+        self.assertNotIn(
+            "800", " ".join([mail["subject"], *mail["lines"], *(v for _, v in mail["rows"])])
+        )
+
     def test_no_client_alert_for_work_in_progress(self) -> None:
         from unittest.mock import MagicMock
 
