@@ -1,0 +1,389 @@
+/* Earnings page (owner request 2026-11-28): big numbers, a stacked bar per period and one card
+   per person. Green = what the Admin kept, blue = paid to the team, red = cost more than the
+   work. Theme tokens only. */
+.earn-page {
+  --earn-kept: #287150;
+  --earn-team: #0876ed;
+  --earn-loss: #b74858;
+}
+
+.earn-body {
+  display: grid;
+  gap: 18px;
+}
+
+.earn-body.refreshing {
+  opacity: 0.65;
+}
+
+/* Four big numbers. */
+.earn-big {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.earn-big article {
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.earn-big article.kept {
+  border-color: color-mix(in srgb, var(--earn-kept) 45%, var(--border));
+  background: color-mix(in srgb, var(--earn-kept) 8%, var(--surface));
+}
+
+.earn-big article.kept.loss {
+  border-color: color-mix(in srgb, var(--earn-loss) 45%, var(--border));
+  background: color-mix(in srgb, var(--earn-loss) 8%, var(--surface));
+}
+
+.earn-big small {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.earn-big strong {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.earn-big article.kept strong {
+  color: var(--earn-kept);
+}
+
+.earn-big article.kept.loss strong {
+  color: var(--earn-loss);
+}
+
+.earn-big em {
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.earn-big-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+}
+
+.earn-big-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.earn-big-icon.in,
+.earn-big-icon.me {
+  color: #065ec1;
+  background: color-mix(in srgb, #0876ed 12%, transparent);
+}
+
+.earn-big-icon.team {
+  color: var(--earn-team);
+  background: color-mix(in srgb, var(--earn-team) 12%, transparent);
+}
+
+.earn-big-icon.kept {
+  color: var(--earn-kept);
+  background: color-mix(in srgb, var(--earn-kept) 14%, transparent);
+}
+
+/* The picture over time. */
+.earn-chart-panel > header {
+  flex-wrap: wrap;
+}
+
+.earn-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.earn-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.earn-legend i,
+.earn-person-lines i {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+}
+
+.earn-page i.kept {
+  background: var(--earn-kept);
+}
+
+.earn-page i.team {
+  background: var(--earn-team);
+}
+
+.earn-page i.loss {
+  background: var(--earn-loss);
+}
+
+.earn-bars {
+  display: grid;
+  grid-auto-columns: minmax(26px, 1fr);
+  grid-auto-flow: column;
+  gap: 6px;
+  height: 230px;
+  padding: 16px 20px 18px;
+  overflow-x: auto;
+}
+
+.earn-bar-col {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 20px;
+  gap: 6px;
+}
+
+.earn-bar-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+.earn-bar-stack i {
+  display: block;
+  width: 100%;
+}
+
+.earn-bar-stack i:first-child {
+  border-radius: 7px 7px 0 0;
+}
+
+.earn-bar-col small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.54rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* One card per person. */
+.earn-people h2 {
+  margin: 0 0 12px;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.earn-people-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.earn-person {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.earn-person > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.earn-person > header b {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(135deg, #065ec1, #0876ed);
+  font-size: 0.85rem;
+}
+
+.earn-person.admin > header b {
+  background: linear-gradient(135deg, #1f5c40, var(--earn-kept));
+}
+
+.earn-person > header div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.earn-person > header strong {
+  overflow: hidden;
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.earn-person > header small {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.earn-person-in {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+}
+
+.earn-person-in span {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.earn-person-in strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.earn-split {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.earn-split i {
+  display: block;
+  height: 100%;
+}
+
+.earn-person-lines {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.earn-person-lines li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.earn-person-lines li.kept {
+  color: var(--earn-kept);
+  font-weight: 800;
+}
+
+.earn-person-lines li.loss {
+  color: var(--earn-loss);
+  font-weight: 800;
+}
+
+.earn-person-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: #0876ed;
+  background: transparent;
+  font: 600 0.66rem/1 var(--font-poppins), Arial, sans-serif;
+  cursor: pointer;
+}
+
+.earn-person-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.earn-person-videos {
+  display: grid;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.earn-person-videos table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.62rem;
+}
+
+.earn-person-videos th {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 700;
+  text-align: left;
+}
+
+.earn-person-videos td {
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.earn-person-videos td strong,
+.earn-person-videos td small {
+  display: block;
+}
+
+.earn-person-videos td small {
+  color: var(--muted);
+}
+
+.earn-person-videos .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.earn-person-videos .nowrap {
+  white-space: nowrap;
+}
+
+.earn-person-videos td.kept {
+  color: var(--earn-kept);
+  font-weight: 700;
+}
+
+@media (max-width: 1100px) {
+  .earn-big {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .earn-big {
+    grid-template-columns: 1fr;
+  }
+
+  .earn-bars {
+    height: 190px;
+    padding: 12px;
+  }
+}

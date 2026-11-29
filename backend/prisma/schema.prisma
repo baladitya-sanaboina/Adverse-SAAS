@@ -1294,6 +1294,8 @@ model Task {
   commissionFinal    Decimal?               @map("commission_final") @db.Decimal(12, 2)
   commissionReason   String                 @default("") @map("commission_reason")
   createdById        String                 @map("created_by_id") @db.Uuid
+  /// TASKS_PAGE, CALENDAR or IMPORT (2026-11-28): only Tasks-page tasks may be deleted.
+  source             String                 @default("TASKS_PAGE") @db.VarChar(12)
   assignedAt         DateTime?              @map("assigned_at")
   startedAt          DateTime?              @map("started_at")
   submittedAt        DateTime?              @map("submitted_at")

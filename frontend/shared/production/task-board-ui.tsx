@@ -475,3 +475,22 @@ export function BoardColumnGroups<T extends { id: string; due_date: string | nul
     </>
   );
 }
+
+/* Web addresses in a task's text open in a new tab (owner request 2026-11-28: script and PDF
+   links from the content calendar showed as plain text). Everything else stays plain text. */
+export function LinkedText({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<>"']+)/g);
+  return (
+    <>
+      {parts.map((part, index) =>
+        /^https?:\/\//.test(part) ? (
+          <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="production-text-link">
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
