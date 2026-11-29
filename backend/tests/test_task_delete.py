@@ -47,7 +47,7 @@ class DeleteRepository(FakeTaskRepository):
         self.source = "TASKS_PAGE"
         self.deleted: list[UUID] = []
 
-    def task_source(self, company_id: UUID, task_id: UUID) -> str | None:
+    def task_source(self, company_id: UUID, task_id: UUID) -> str | None:  # type: ignore[override]
         return self.source if task_id == self.task.id else None
 
     def delete_task(self, company_id: UUID, task_id: UUID) -> list[str] | None:
