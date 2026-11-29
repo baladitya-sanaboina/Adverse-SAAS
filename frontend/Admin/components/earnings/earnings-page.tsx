@@ -86,16 +86,24 @@ export function EarningsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  // Day / week / month grouping for the graph and the profit table (owner request 2026-11-29).
+  const [bucket, setBucket] = useState<Earnings["bucket"] | null>(null);
+  const [todayData, setTodayData] = useState<Earnings | null>(null);
 
   const custom = period === "custom";
-  const range = query({ period, start: custom ? start : null, end: custom ? end : null });
+  const range = query({ period, start: custom ? start : null, end: custom ? end : null, bucket });
 
   const load = useCallback(async () => {
     if (custom && (!start || !end)) return;
     setLoading(true);
     setError("");
     try {
-      setData(await api<Earnings>(`/api/company/finance/team-earnings${range}`));
+      const [chosen, todays] = await Promise.all([
+        api<Earnings>(`/api/company/finance/team-earnings${range}`),
+        api<Earnings>(`/api/company/finance/team-earnings${query({ period: "today" })}`).catch(() => null),
+      ]);
+      setData(chosen);
+      setTodayData(todays);
     } catch (requestError) {
       setError(errorText(requestError, "Unable to load earnings."));
     } finally {
@@ -159,8 +167,10 @@ export function EarningsPage() {
             <TableSkeleton />
           ) : data ? (
             <div className={`earn-body${loading ? " refreshing" : ""}`}>
+              {todayData && <TodayStrip data={todayData} show={show} />}
               <BigNumbers data={data} show={show} />
-              <Chart data={data} show={show} />
+              <Chart data={data} show={show} onBucket={setBucket} />
+              <ProfitTable data={data} show={show} />
               <section className="earn-people" aria-label="Earnings by person">
                 <h2>Who earned what</h2>
                 {data.people.length === 0 ? (
@@ -233,7 +243,97 @@ function BigNumbers({ data, show }: { data: Earnings; show: Show }) {
   );
 }
 
-function Chart({ data, show }: { data: Earnings; show: Show }) {
+/** Today at a glance, whatever period is chosen below (owner request 2026-11-29). */
+function TodayStrip({ data, show }: { data: Earnings; show: Show }) {
+  const kept = Number(data.profit);
+  const day = data.period.start ? new Date(`${data.period.start}T00:00:00`) : null;
+  return (
+    <div className="earn-today" aria-label="Today">
+      <div>
+        <span>TODAY</span>
+        <strong>
+          {day ? new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long" }).format(day) : ""}
+        </strong>
+      </div>
+      <p>
+        <small>Came in</small>
+        <b>{show(data.value)}</b>
+      </p>
+      <p>
+        <small>Paid to the team</small>
+        <b>{show(data.team_pay)}</b>
+      </p>
+      <p className={kept < 0 ? "loss" : "kept"}>
+        <small>You kept today</small>
+        <b>{show(data.profit)}</b>
+      </p>
+      <p>
+        <small>Videos</small>
+        <b>{data.videos}</b>
+      </p>
+    </div>
+  );
+}
+
+/** Day-wise / week-wise / month-wise profit, newest first (owner request 2026-11-29). */
+function ProfitTable({ data, show }: { data: Earnings; show: Show }) {
+  const rows = [...data.points].reverse().filter((point) => Number(point.value) !== 0 || Number(point.pay) !== 0);
+  const title = { day: "Day-wise profit", week: "Week-wise profit", month: "Month-wise profit" }[data.bucket];
+  const label = (start: string) => {
+    const date = new Date(`${start}T00:00:00`);
+    if (data.bucket === "day")
+      return new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short" }).format(date);
+    if (data.bucket === "week")
+      return `Week of ${new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(date)}`;
+    return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(date);
+  };
+  return (
+    <article className="company-dashboard-panel production-dash-panel earn-profit-table">
+      <header>
+        <div>
+          <span>EARNINGS AND PROFIT</span>
+          <h2>{title}</h2>
+        </div>
+      </header>
+      {rows.length === 0 ? (
+        <p className="production-muted earn-profit-empty">No approved work or pay in this period.</p>
+      ) : (
+        <div className="earn-profit-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{data.bucket === "day" ? "Day" : data.bucket === "week" ? "Week" : "Month"}</th>
+                <th className="num">Came in</th>
+                <th className="num">Paid to the team</th>
+                <th className="num">You kept</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((point) => (
+                <tr key={point.start}>
+                  <td>{label(point.start)}</td>
+                  <td className="num">{show(point.value)}</td>
+                  <td className="num">{show(point.pay)}</td>
+                  <td className={`num ${Number(point.profit) < 0 ? "loss" : "kept"}`}>{show(point.profit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Chart({
+  data,
+  show,
+  onBucket,
+}: {
+  data: Earnings;
+  show: Show;
+  onBucket: (bucket: Earnings["bucket"]) => void;
+}) {
   const highest = useMemo(
     () => Math.max(1, ...data.points.map((point) => Math.max(Number(point.value), Number(point.pay)))),
     [data.points],
@@ -244,6 +344,20 @@ function Chart({ data, show }: { data: Earnings; show: Show }) {
         <div>
           <span>{BUCKET_TEXT[data.bucket]}</span>
           <h2>Came in, paid out and kept</h2>
+        </div>
+        <div className="earn-views" role="tablist" aria-label="Group by">
+          {(["day", "week", "month"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              role="tab"
+              aria-selected={data.bucket === item}
+              className={data.bucket === item ? "active" : undefined}
+              onClick={() => onBucket(item)}
+            >
+              {item === "day" ? "Day-wise" : item === "week" ? "Week-wise" : "Month-wise"}
+            </button>
+          ))}
         </div>
         <div className="earn-legend" aria-hidden="true">
           <span>

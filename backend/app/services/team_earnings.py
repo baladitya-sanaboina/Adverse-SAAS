@@ -75,7 +75,10 @@ def build_team_earnings(
     staff: Sequence[PersonRow],
     salaries: dict[UUID, list[SalaryRate]],
     today: date,
+    bucket: Bucket | None = None,
 ) -> TeamEarningsResponse:
+    """`bucket`: group the graph by day, week or month (owner request 2026-11-29); by default
+    by day up to a month, by week up to half a year, else by month."""
     # The range the money is counted over: an "all time" view starts at the first video, and
     # salaries are never counted for days that have not happened yet.
     start = period.start or min((row.day for row in rows), default=today)
@@ -127,11 +130,11 @@ def build_team_earnings(
     people.sort(key=lambda item: (order[item.role], -item.value, item.name))
 
     # The graph: what came in, what the team got and what the Admin kept, per day/week/month.
-    bucket = _bucket_for(start, end)
+    bucket = bucket or _bucket_for(start, end)
     employees = [key for key, tally in tallies.items() if tally.role == "EMPLOYEE" and key]
     points: list[TeamEarningPoint] = []
     at = _bucket_start(bucket, start)
-    while at <= end and len(points) < 120:
+    while at <= end and len(points) < 400:
         following = _next(bucket, at)
         inside = [row for row in rows if at <= row.day < following]
         value = sum((Decimal(row.value) for row in inside), ZERO)

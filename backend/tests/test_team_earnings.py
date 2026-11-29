@@ -89,6 +89,30 @@ class TeamEarningsTest(unittest.TestCase):
         )
         self.assertEqual(sum(point.profit for point in result.points), result.profit)  # type: ignore[attr-defined]
 
+    def test_week_wise_profit(self) -> None:
+        # Owner request 2026-11-29: the same numbers grouped by week.
+        from app.services import team_earnings
+
+        result = team_earnings.build_team_earnings(
+            period=PeriodResponse(period="custom", start=date(2026, 11, 1), end=date(2026, 11, 10)),
+            currency="INR",
+            rows=[video(day, MANAGER, "MANAGER", "300") for day in range(1, 11)],
+            staff=[],
+            salaries={},
+            today=date(2026, 11, 10),
+            bucket="week",
+        )
+        self.assertEqual(result.bucket, "week")
+        # 26 Oct (Mon) week holds 1 Nov; 2 Nov week holds 2-8; 9 Nov week holds 9-10.
+        self.assertEqual(
+            [point.start for point in result.points],
+            [date(2026, 10, 26), date(2026, 11, 2), date(2026, 11, 9)],
+        )
+        self.assertEqual(
+            [point.profit for point in result.points],
+            [Decimal("400.00"), Decimal("2800.00"), Decimal("800.00")],
+        )
+
     def test_only_the_admin_can_open_it(self) -> None:
         from datetime import datetime, timezone
 

@@ -99,8 +99,9 @@ def team_earnings(
     period: ReportPeriod = Query("this_month"),
     start: date | None = Query(None),
     end: date | None = Query(None),
+    bucket: Literal["day", "week", "month"] | None = Query(None),
 ) -> TeamEarningsResponse:
-    return finance_service.team_earnings(context, _period(period, start, end))
+    return finance_service.team_earnings(context, _period(period, start, end), bucket)
 
 
 @router.get(

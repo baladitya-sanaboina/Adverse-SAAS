@@ -1097,7 +1097,9 @@ class FinanceService:
                 total += salary_cost_in_range(rates, start, end)
         return money(total)
 
-    def team_earnings(self, context: AuthContext, query: PeriodQuery) -> TeamEarningsResponse:
+    def team_earnings(
+        self, context: AuthContext, query: PeriodQuery, bucket: str | None = None
+    ) -> TeamEarningsResponse:
         """Admin only: the Earnings page (owner request 2026-11-28). For each person, what
         their approved work brought in, what they were paid for it and what the Admin kept."""
         from app.services.team_earnings import build_team_earnings
@@ -1115,6 +1117,7 @@ class FinanceService:
             staff=self.tasks.list_people(company_id),
             salaries={user: _rates(records) for user, records in salaries.items()},
             today=today,
+            bucket=bucket if bucket in ("day", "week", "month") else None,  # type: ignore[arg-type]
         )
 
     def earnings(self, context: AuthContext, years: int = 3) -> EarningsResponse:

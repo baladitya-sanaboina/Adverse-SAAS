@@ -387,3 +387,135 @@
     padding: 12px;
   }
 }
+
+/* Today strip, day/week/month buttons and the profit table (owner request 2026-11-29). */
+.earn-today {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.3fr) repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, #0876ed 35%, var(--border));
+  border-radius: 16px;
+  background: color-mix(in srgb, #0876ed 7%, var(--surface));
+}
+
+.earn-today > div {
+  display: grid;
+  gap: 3px;
+}
+
+.earn-today > div span {
+  color: #0876ed;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.earn-today > div strong {
+  font-size: 0.8rem;
+}
+
+.earn-today p {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+
+.earn-today small {
+  color: var(--muted);
+  font-size: 0.6rem;
+  font-weight: 600;
+}
+
+.earn-today b {
+  font-size: 0.95rem;
+}
+
+.earn-today p.kept b {
+  color: var(--earn-kept);
+}
+
+.earn-today p.loss b {
+  color: var(--earn-loss);
+}
+
+.earn-page .earn-views {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.earn-page .earn-views button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font: 600 0.66rem/1 var(--font-poppins), Arial, sans-serif;
+  cursor: pointer;
+}
+
+.earn-page .earn-views button.active {
+  color: #fff;
+  background: #0876ed;
+}
+
+.earn-profit-wrap {
+  max-height: 420px;
+  overflow: auto;
+  padding: 0 20px 16px;
+}
+
+.earn-profit-empty {
+  padding: 0 20px 18px;
+}
+
+.earn-profit-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.68rem;
+}
+
+.earn-profit-table th {
+  position: sticky;
+  top: 0;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--surface);
+  font-weight: 700;
+  text-align: left;
+}
+
+.earn-profit-table td {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.earn-profit-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.earn-profit-table td.kept {
+  color: var(--earn-kept);
+  font-weight: 800;
+}
+
+.earn-profit-table td.loss {
+  color: var(--earn-loss);
+  font-weight: 800;
+}
+
+@media (max-width: 900px) {
+  .earn-today {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .earn-today > div {
+    grid-column: 1 / -1;
+  }
+}
