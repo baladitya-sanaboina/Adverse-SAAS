@@ -929,29 +929,29 @@ class InvoiceService:
                     else f"Sent to {owner.name}'s mailbox (no Gmail on file)."
                 ),
             )
-        email = self.repository.client_login_email(company_id, owner.id)
-        if not email:
+        # A client's sheet goes out as that sheet's invoice (owner request 2026-12-02: mailed
+        # sheets must show on the Invoices page): the one already made, else a new one, then sent.
+        if not self.repository.client_login_email(company_id, owner.id):
             raise AuthenticationError(
                 422, "NO_CLIENT_EMAIL", "This client has no email address. Add one on their page."
             )
-        client_user = notification_service.client_user(company_id, owner.id)
-        deliver(
-            company_id,
-            to_email=email,
-            user_id=client_user,
-            subject=f"Payment sheet {sheet.index} statement · {owner.name}",
-            title=f"Payment sheet {sheet.index}",
-            lines=[f"Hello {owner.name}, here is the statement for {period}."],
-            rows=rows,
-            table=table,
-            action_label="Open billing",
-            action_url=app_url("CLIENT", "/billing"),
-            company_name=company.name,
-            notify_type="sheet.statement",
-            notify_link="/billing",
-            mailbox_user=client_user,
+        cycles, payments, delivered = self._client_cycles(company_id, owner.id)
+        cycle = next((item for item in cycles if item.index == request.index), None)
+        if cycle is None:
+            raise AuthenticationError(404, "SHEET_NOT_FOUND", "That payment sheet was not found.")
+        made = self._sheet_invoices(company_id, owner.id, cycles).get(cycle.index)
+        invoice_id = (
+            made.id
+            if made is not None
+            else self._make_for_sheet(
+                company_id, owner.id, context.user_id, cycle, payments, delivered
+            )
         )
-        return SheetEmailResponse(sent_to=email, message=f"Emailed to {email} and their mailbox.")
+        result = self.send(context, invoice_id)
+        return SheetEmailResponse(
+            sent_to=result.invoice.client_email or owner.name,
+            message=f"Invoice {result.invoice.code}: {result.message}",
+        )
 
     def manager_statement_pdf(
         self, context: AuthContext, manager_id: UUID | None, index: int
