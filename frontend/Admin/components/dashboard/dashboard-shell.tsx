@@ -301,7 +301,8 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
   const allowedModules = new Set(currentUser?.permissions.map((permission) => permission.module) ?? []);
   const enabledFeatures = (currentUser?.company?.subscription_features ?? {}) as Record<string, boolean>;
   const hasModuleAccess = (item: (typeof navigationItems)[number]) =>
-    !("module" in item) || allowedModules.has(String(item.module));
+    (!("module" in item) || allowedModules.has(String(item.module))) &&
+    (!("accountEmail" in item) || currentUser?.user.email.trim().toLowerCase() === item.accountEmail);
   const hasPlanAccess = (item: (typeof navigationItems)[number]) =>
     !("feature" in item) || enabledFeatures[String(item.feature)] === true;
   const items = navigationItems.filter(

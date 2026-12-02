@@ -1,0 +1,24 @@
+form.adverseindia.com {
+	import app
+
+	@formPage {
+		method GET HEAD
+		path /
+	}
+	handle @formPage {
+		rewrite * /public/video-editor-application-form
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	@submission {
+		method POST
+		path /public/video-editor-applications
+	}
+	handle @submission {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		respond 404
+	}
+}

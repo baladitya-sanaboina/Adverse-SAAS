@@ -44,8 +44,10 @@ pnpm-debug.log*
 tmp/
 temp/
 
-# Local refactor playground (never commit or push)
-/refactor/
+# Local refactor playground and the public hiring form used by the server
+/refactor/*
+/Refactor/*
+!/Refactor/Video Editor.html
 /backend/storage/
 # Task files uploaded by the team (client work). Private: never commit or serve publicly.
 /backend/private-storage/

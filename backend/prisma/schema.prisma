@@ -116,6 +116,7 @@ model Company {
   mailTickets         MailTicket[]
   agendaEvents        AgendaEvent[]
   agendaTodos         AgendaTodo[]
+  applications        VideoEditorApplication[]
   documentTemplates   DocumentTemplate[]
   onboardingPackets   OnboardingPacket[]
   calendarEntries     ContentCalendarEntry[]
@@ -132,6 +133,21 @@ model Company {
   @@index([status, createdAt])
   @@index([subscriptionPlan, status])
   @@map("companies")
+}
+
+model VideoEditorApplication {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  submissionId String   @map("submission_id") @db.Uuid
+  reference    String   @unique @db.VarChar(20)
+  answers      Json
+  salaryAmount Int?     @map("salary_amount")
+  submittedAt  DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, submissionId])
+  @@index([companyId, submittedAt, id])
+  @@map("video_editor_applications")
 }
 
 enum OrganizationStatus {

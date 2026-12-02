@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Adverse – Video Editor Application</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--blue:#0876ed;--bg:#f3f7fc;--card:#fff;--text:#0f1b2d;--muted:#5b6b82;--line:#dbe4f0;--tint:#e8f2fe;--err:#d93025;--ok:#12a150;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1220;--card:#121c2f;--text:#eaf1fb;--muted:#93a4bd;--line:#26354f;--tint:#112a4a;--err:#ff6b60;--ok:#3ddc84}}
+:root[data-theme="dark"]{--bg:#0b1220;--card:#121c2f;--text:#eaf1fb;--muted:#93a4bd;--line:#26354f;--tint:#112a4a;--err:#ff6b60;--ok:#3ddc84}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:Poppins,Helvetica,Arial,sans-serif;line-height:1.55;padding:24px 16px 56px;background-image:radial-gradient(900px 340px at 50% -120px,color-mix(in srgb,var(--blue) 14%,transparent),transparent)}
+.wrap{max-width:700px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+.mark{width:52px;height:52px;flex:none}
+.brand{font-weight:700;font-size:28px;letter-spacing:-.5px;color:var(--blue)}
+.hero h1{font-size:clamp(24px,5vw,34px);line-height:1.2;font-weight:700;margin-bottom:10px;letter-spacing:-.5px}
+.hero p{color:var(--muted);font-size:15px;max-width:560px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.loc{display:flex;gap:12px;align-items:flex-start;margin-top:16px;padding:14px 16px;border-radius:14px;background:var(--tint);border:1px solid color-mix(in srgb,var(--blue) 28%,transparent);font-size:14px;max-width:600px}
+.loc b{display:block;font-weight:600;color:var(--blue)}.loc small{color:var(--muted);font-size:13px}.loc .pin{font-size:22px;line-height:1.2}
+.pills span{font-size:12.5px;font-weight:500;color:var(--blue);background:var(--tint);padding:4px 12px;border-radius:999px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(20px,4.5vw,36px);margin-top:26px;box-shadow:0 8px 30px -12px rgba(8,118,237,.18)}
+.track{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.fill{height:100%;width:20%;background:linear-gradient(90deg,var(--blue),#4aa3ff);border-radius:3px;transition:width .5s cubic-bezier(.4,0,.2,1)}
+.step-label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);font-weight:500;margin:10px 0 24px}
+.step-label b{color:var(--blue);font-weight:600}
+section{animation:inF .45s cubic-bezier(.2,.8,.2,1) both}
+section.back{animation-name:inB}
+@keyframes inF{from{opacity:0;transform:translateX(28px)}}
+@keyframes inB{from{opacity:0;transform:translateX(-28px)}}
+h2{font-size:20px;font-weight:600;margin-bottom:4px}
+.sub{color:var(--muted);font-size:14px;margin-bottom:24px}
+.f{margin-bottom:20px}
+.t{display:block;font-weight:500;font-size:14px;margin-bottom:6px}
+.req{color:var(--err)}
+.hint{font-size:12.5px;color:var(--muted);margin-bottom:6px}
+.w{position:relative}
+input[type=text],input[type=email],input[type=tel],input[type=url],select,textarea{width:100%;font:inherit;font-size:15px;color:var(--text);background:var(--bg);border:1.5px solid var(--line);border-radius:12px;padding:12px 40px 12px 14px;outline:none;transition:border-color .15s,box-shadow .15s,background .15s}
+textarea{min-height:100px;resize:vertical}
+select{padding-right:14px}
+.locked{background:var(--tint)!important;color:var(--text);cursor:default;font-weight:500;border-color:color-mix(in srgb,var(--blue) 30%,transparent)!important}
+input:focus,select:focus,textarea:focus{border-color:var(--blue);background:var(--card);box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 18%,transparent)}
+.f.bad input,.f.bad select,.f.bad textarea{border-color:var(--err);background:color-mix(in srgb,var(--err) 5%,var(--bg))}
+.f.ok input,.f.ok select,.f.ok textarea{border-color:var(--ok)}
+.w .ic{position:absolute;right:13px;top:12px;width:20px;height:20px;border-radius:50%;display:none;place-items:center;font-size:12px;font-weight:700;color:#fff;animation:pop .25s cubic-bezier(.3,1.6,.5,1)}
+.f.ok .w .ic{display:grid;background:var(--ok)}
+.f.ok .w .ic::before{content:"✓"}
+.f.bad .w .ic{display:grid;background:var(--err)}
+.f.bad .w .ic::before{content:"!"}
+.f.ok .w.ta .ic,.f.bad .w.ta .ic{display:none}
+@keyframes pop{from{transform:scale(0)}}
+.msg{display:none;color:var(--err);font-size:12.5px;margin-top:6px;font-weight:500}
+.f.bad .msg{display:block;animation:inF .25s both}
+.msg a{color:var(--blue);font-weight:600;cursor:pointer;text-decoration:underline}
+.cnt{font-size:12px;color:var(--muted);text-align:right;margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{position:relative}
+.chip input{position:absolute;opacity:0;inset:0;cursor:pointer;width:100%;height:100%}
+.chip span{display:inline-block;padding:8px 15px;border:1.5px solid var(--line);border-radius:999px;font-size:14px;background:var(--bg);transition:all .15s}
+.chip:hover span{border-color:var(--blue)}
+.chip input:checked+span{background:var(--blue);border-color:var(--blue);color:#fff;transform:scale(1.04)}
+.chip input:focus-visible+span{box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 25%,transparent)}
+.f.bad .chips{outline:1.5px solid var(--err);outline-offset:6px;border-radius:12px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:560px){.row{grid-template-columns:1fr;gap:0}}
+.nav{display:flex;justify-content:space-between;gap:12px;margin-top:30px}
+button{font:inherit;font-weight:600;font-size:15px;border-radius:12px;padding:13px 26px;cursor:pointer;border:1.5px solid var(--blue);transition:transform .1s,box-shadow .2s,background .2s}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.6;cursor:wait}
+.pri{background:var(--blue);color:#fff}
+.pri:hover{box-shadow:0 8px 20px -6px rgba(8,118,237,.6)}
+.sec{background:transparent;color:var(--blue)}
+.sec:hover{background:var(--tint)}
+.hide{display:none!important}
+.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.sum{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.sum div{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:11px 16px;font-size:14px;border-bottom:1px solid var(--line)}
+.sum div:last-child{border:0}
+.sum div:nth-child(odd){background:color-mix(in srgb,var(--tint) 45%,transparent)}
+.sum b{color:var(--muted);font-weight:500}
+.sum span{word-break:break-word;white-space:pre-wrap}
+@media(max-width:560px){.sum div{grid-template-columns:1fr;gap:2px}}
+.done{text-align:center;padding:8px 0}
+.big{width:92px;height:92px;margin:0 auto 18px;display:block}
+.big circle{fill:none;stroke:var(--ok);stroke-width:5;stroke-dasharray:1;stroke-dashoffset:1;stroke-linecap:round;animation:dr .7s ease-out .1s forwards}
+.big path{fill:none;stroke:var(--ok);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:dr .45s ease-out .75s forwards}
+@keyframes dr{to{stroke-dashoffset:0}}
+.done h2{font-size:24px;animation:inF .5s .9s both}
+.ref{display:inline-block;margin:14px 0 4px;padding:6px 16px;background:var(--tint);color:var(--blue);border-radius:999px;font-weight:600;font-size:13.5px;letter-spacing:.5px;animation:inF .5s 1s both}
+.next{text-align:left;margin:26px 0 6px;border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.next h3{font-size:15px;margin-bottom:12px}
+.next li{list-style:none;display:flex;gap:12px;font-size:14px;margin-bottom:12px;animation:inF .5s both}
+.next li:nth-child(2){animation-delay:1.15s}.next li:nth-child(3){animation-delay:1.3s}.next li:nth-child(4){animation-delay:1.45s}
+.next li:last-child{margin:0}
+.next li i{flex:none;width:26px;height:26px;border-radius:50%;background:var(--blue);color:#fff;font-style:normal;font-size:12.5px;font-weight:600;display:grid;place-items:center}
+.next li small{display:block;color:var(--muted);font-size:12.5px}
+.next h3{animation:inF .5s 1.1s both}
+.acts{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:20px;animation:inF .5s 1.6s both}
+details{text-align:left;margin-top:20px;animation:inF .5s 1.7s both}
+summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--blue);margin-bottom:10px}
+.note{font-size:12.5px;color:var(--muted);text-align:center;margin-top:16px;min-height:20px}
+.submit-error{color:var(--err);font-size:14px;font-weight:500}
+.submit-error:not(:empty){margin-top:14px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}}
+</style>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous"></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="38" fill="none" stroke="#0876ed" stroke-width="3.5"/>
+      <circle cx="50" cy="50" r="25" fill="none" stroke="#0876ed" stroke-width="3.5"/>
+      <circle cx="50" cy="50" r="11" fill="#0876ed"/>
+      <circle cx="50" cy="25" r="5.5" fill="#0876ed" stroke="var(--bg)" stroke-width="4" paint-order="stroke"/>
+      <circle cx="28.4" cy="62.5" r="5.5" fill="#0876ed" stroke="var(--bg)" stroke-width="4" paint-order="stroke"/>
+      <circle cx="79.1" cy="74.4" r="7" fill="#0876ed" stroke="var(--bg)" stroke-width="4" paint-order="stroke"/>
+    </svg>
+    <span class="brand">adverse</span>
+  </header>
+
+  <div class="hero">
+    <h1>Join us as a Video Editor</h1>
+    <p>Tell us about yourself and your work. It takes about 5 minutes and every application is reviewed by our team.</p>
+    <div class="pills"><span>⏱ 5 minutes</span><span>5 simple steps</span><span>Reply within a few days</span></div>
+    <div class="loc"><span class="pin">📍</span><div><b>On-site role · Amalapuram, Andhra Pradesh, India</b><small>This is a work-from-office position. We are hiring only editors who can work from our Amalapuram office.</small></div></div>
+  </div>
+
+  <div class="card" id="card">
+    <div id="formArea">
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <div class="step-label"><span id="stepLabel"></span><b id="stepName"></b></div>
+      <div id="steps">
+
+      <section data-step="0">
+        <h2>About you</h2><p class="sub">Basic details so we can reach you.</p>
+        <div class="f" data-id="office"><span class="t">Can you work from our office in Amalapuram, Andhra Pradesh, India? <span class="req">*</span></span><div class="chips"><label class="chip"><input type="radio" name="office" value="Yes"><span>Yes, I can</span></label><label class="chip"><input type="radio" name="office" value="No"><span>No, I cannot</span></label></div><div class="msg"></div></div>
+        <div class="f" data-id="name"><label class="t" for="name">Full name <span class="req">*</span></label><div class="w"><input type="text" id="name" maxlength="160" autocomplete="name"><span class="ic"></span></div><div class="msg"></div></div>
+        <div class="row">
+          <div class="f" data-id="email"><label class="t" for="email">Email <span class="req">*</span></label><div class="w"><input type="email" id="email" maxlength="254" autocomplete="email" inputmode="email" placeholder="you@gmail.com"><span class="ic"></span></div><div class="msg"></div></div>
+          <div class="f" data-id="phone"><label class="t" for="phone">Phone / WhatsApp <span class="req">*</span></label><div class="w"><input type="tel" id="phone" maxlength="48" autocomplete="tel" inputmode="tel" placeholder="98765 43210"><span class="ic"></span></div><div class="msg"></div></div>
+        </div>
+        <div class="row">
+          <div class="f" data-id="city"><label class="t" for="city">Current town / village <span class="req">*</span></label><div class="w"><input type="text" id="city" maxlength="160" placeholder="e.g. Amalapuram"><span class="ic"></span></div><div class="msg"></div></div>
+          <div class="f" data-id="lang"><label class="t" for="lang">Languages you work in</label><div class="w"><input type="text" id="lang" maxlength="240" placeholder="Telugu, English, Hindi"><span class="ic"></span></div><div class="msg"></div></div>
+        </div>
+      </section>
+
+      <section data-step="1" class="hide">
+        <h2>Skills &amp; tools</h2><p class="sub">What do you edit, and what do you edit with?</p>
+        <div class="f" data-id="types"><span class="t">What kind of videos do you edit? <span class="req">*</span></span><div class="chips" id="types"></div><div class="msg"></div></div>
+        <div class="f" data-id="tools"><span class="t">Software you use <span class="req">*</span></span><div class="chips" id="tools"></div><div class="msg"></div></div>
+        <div class="f"><span class="t">Extra skills</span><div class="chips" id="extras"></div></div>
+        <div class="f" data-id="level"><label class="t" for="level">Your experience level <span class="req">*</span></label>
+          <select id="level"><option value="">Select…</option><option>Beginner (under 1 year)</option><option>Intermediate (1–3 years)</option><option>Advanced (3–5 years)</option><option>Expert (5+ years)</option></select><div class="msg"></div></div>
+      </section>
+
+      <section data-step="2" class="hide">
+        <h2>Experience &amp; portfolio</h2><p class="sub">Show us your best work. Links matter more than words.</p>
+        <div class="f" data-id="port"><label class="t" for="port">Portfolio / showreel link <span class="req">*</span></label><div class="hint">YouTube, Google Drive, Vimeo, Behance, Instagram… make sure it is viewable.</div><div class="w"><input type="url" id="port" maxlength="2083" inputmode="url" placeholder="https://"><span class="ic"></span></div><div class="msg"></div></div>
+        <div class="f" data-id="port2"><label class="t" for="port2">Another work sample (optional)</label><div class="w"><input type="url" id="port2" maxlength="2083" inputmode="url" placeholder="https://"><span class="ic"></span></div><div class="msg"></div></div>
+        <div class="f" data-id="exp"><label class="t" for="exp">Tell us about your experience <span style="color:var(--muted);font-weight:400">(optional)</span></label><div class="hint">Past clients, companies or projects, and your role in them.</div><div class="w ta"><textarea id="exp" maxlength="6000"></textarea><span class="ic"></span></div><div class="msg"></div></div>
+      </section>
+
+      <section data-step="3" class="hide">
+        <h2>Availability &amp; pay</h2><p class="sub">So we can match scope, timelines and budget.</p>
+        <div class="row">
+          <div class="f" data-id="type"><label class="t" for="type">Work type <span class="req">*</span></label>
+            <input type="text" id="type" class="locked" value="Full-time" readonly tabindex="-1"><div class="msg"></div></div>
+          <div class="f" data-id="start"><label class="t" for="start">Can start <span class="req">*</span></label>
+            <select id="start"><option value="">Select…</option><option>Immediately</option><option>Within 1 week</option><option>Within 2–4 weeks</option><option>More than a month</option></select><div class="msg"></div></div>
+        </div>
+        <div class="row">
+          <div class="f" data-id="rate"><label class="t" for="rate">Expected monthly salary <span class="req">*</span></label><div class="w"><input type="text" id="rate" maxlength="160" placeholder="e.g. ₹20,000"><span class="ic"></span></div><div class="msg"></div></div>
+          <div class="f" data-id="turn"><label class="t" for="turn">Turnaround for a 1-min reel <span class="req">*</span></label>
+            <select id="turn"><option value="">Select…</option><option>Within 24 hours</option><option>1–2 days</option><option>3–5 days</option><option>Over 5 days</option></select><div class="msg"></div></div>
+        </div>
+        <div class="f"><span class="t">Do you have your own editing setup (laptop / PC)?</span>
+          <div class="chips"><label class="chip"><input type="radio" name="setup" value="Yes"><span>Yes</span></label><label class="chip"><input type="radio" name="setup" value="No"><span>No</span></label></div></div>
+        <div class="f"><label class="t" for="more">Anything else we should know?</label><textarea id="more" maxlength="6000" style="min-height:70px"></textarea></div>
+      </section>
+
+      <section data-step="4" class="hide">
+        <h2>Review your answers</h2><p class="sub">Check everything, then submit. You can go back to edit.</p>
+        <div class="sum" id="sum"></div>
+      </section>
+      </div>
+
+      <div class="nav">
+        <button type="button" class="sec" id="back">← Back</button>
+        <button type="button" class="pri" id="next">Continue →</button>
+      </div>
+      <p class="submit-error" id="submitError" role="alert" tabindex="-1"></p>
+    </div>
+
+    <div id="doneArea" class="done hide">
+      <svg class="big" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" pathLength="1"/><path d="M30 52 L45 67 L71 37" pathLength="1"/></svg>
+      <h2 tabindex="-1" id="successTitle">Application submitted, <span id="dn"></span>!</h2>
+      <div class="ref" id="ref"></div>
+      <p class="sub" style="margin:6px 0 0">Download a PDF copy of your application for your records.</p>
+      <div class="next"><h3>What happens next</h3><ul>
+        <li><i>1</i><div>Save your PDF copy<small>Keep it with your reference number.</small></div></li>
+        <li><i>2</i><div>We review your portfolio<small>Our team checks your work and fit.</small></div></li>
+        <li><i>3</i><div>We contact you<small>Shortlisted editors get a call or message on the number you gave.</small></div></li>
+      </ul></div>
+      <div class="acts">
+        <button type="button" class="pri" id="dl">⬇ Download PDF</button>
+        <button type="button" class="sec" id="done">Done</button>
+      </div>
+      <p class="note" id="cmsg"></p>
+      <details><summary>View your answers</summary><div class="sum" id="sum2"></div></details>
+    </div>
+  </div>
+  <p class="note">© Adverse. Your details are used only for this hiring process.</p>
+</div>
+
+<script>
+var TYPES=["Reels / Shorts","YouTube videos","Ads & promos","Corporate videos","Product videos","Podcasts","Wedding / events","Explainers"];
+var TOOLS=["Premiere Pro","After Effects","DaVinci Resolve","Final Cut Pro","CapCut","Filmora","Photoshop","Canva"];
+var EXTRAS=["Motion graphics","Color grading","Sound design","Subtitles / captions","Thumbnail design","Script / storyboard","Shooting","Voiceover editing"];
+var LABELS={office:"Can work from Amalapuram office",name:"Full name",email:"Email",phone:"Phone / WhatsApp",city:"Current town / village",lang:"Languages",types:"Video types",tools:"Software",extras:"Extra skills",level:"Experience level",port:"Portfolio link",port2:"Other sample",exp:"Experience",type:"Work type",start:"Can start",rate:"Expected monthly salary",turn:"Turnaround (1-min reel)",setup:"Own setup",more:"Notes"};
+function $(i){return document.getElementById(i)}
+function chips(id,list){var h="";list.forEach(function(x){h+='<label class="chip"><input type="checkbox" value="'+x+'"><span>'+x+'</span></label>'});$(id).innerHTML=h}
+chips("types",TYPES);chips("tools",TOOLS);chips("extras",EXTRAS);
+
+/* ---------- validators: return "" if OK, else message ---------- */
+var TYPO={"gmial.com":"gmail.com","gmai.com":"gmail.com","gamil.com":"gmail.com","gmal.com":"gmail.com","gmail.con":"gmail.com","gmail.co":"gmail.com","gmail.in":"gmail.com","gmaill.com":"gmail.com","gmail.cm":"gmail.com","yaho.com":"yahoo.com","yahooo.com":"yahoo.com","yahoo.con":"yahoo.com","hotmial.com":"hotmail.com","hotmail.con":"hotmail.com","outlok.com":"outlook.com","outlook.con":"outlook.com","icloud.con":"icloud.com"};
+var suggestion=null;
+function vEmail(v){
+  suggestion=null;
+  if(!v)return"Please enter your email address.";
+  if(/\s/.test(v))return"Email cannot contain spaces.";
+  if((v.match(/@/g)||[]).length!==1)return"Email must contain one @ symbol, like name@gmail.com.";
+  var p=v.toLowerCase().split("@"),l=p[0],d=p[1];
+  if(!l)return"Add your name before the @.";
+  if(!d||d.indexOf(".")<0)return"Add a domain after the @, like gmail.com.";
+  if(TYPO[d]){suggestion=l+"@"+TYPO[d];return"Did you mean "}
+  if(/\.\./.test(v)||l[0]==="."||l.slice(-1)==="."||!/^[a-z0-9._%+\-]+$/.test(l))return"This email has invalid characters or dots.";
+  if(!/^[a-z0-9\-]+(\.[a-z0-9\-]+)*\.[a-z]{2,}$/.test(d)||/(^-|-\.|\.-|-$)/.test(d))return"The part after @ looks wrong. Use something like gmail.com.";
+  if(/^(test|abc|xyz|asdf|qwerty|none|na|no)$/.test(l))return"Please use your real email address.";
+  return"";
+}
+function vPhone(v){
+  if(!v)return"Please enter your phone number.";
+  if(/[^\d\s+\-().]/.test(v))return"Phone number can only contain digits.";
+  var s=v.replace(/[\s\-().]/g,""),d,intl=false;
+  if(s.charAt(0)==="+"){intl=true;d=s.slice(1);if(!/^\d+$/.test(d))return"Enter a valid phone number.";
+    if(d.slice(0,2)==="91"&&d.length===12)d=d.slice(2),intl=false;
+    else if(d.length<8||d.length>15)return"Enter a valid number with country code, like +971 50 123 4567."}
+  else{if(!/^\d+$/.test(s))return"Enter a valid phone number.";d=s;
+    if(d.length===12&&d.slice(0,2)==="91")d=d.slice(2);
+    else if(d.length===11&&d[0]==="0")d=d.slice(1);
+    if(d.length!==10)return"Enter a 10-digit mobile number. For other countries, start with + and country code."}
+  if(!intl&&!/^[6-9]/.test(d))return"Indian mobile numbers start with 6, 7, 8 or 9.";
+  if(/^(\d)\1+$/.test(d)||"01234567890123456789".indexOf(d)>=0||"98765432109876543210".indexOf(d)>=0||/^(\d{2})\1+$/.test(d)||/^(\d{5})\1$/.test(d))return"This looks like a dummy number. Please enter your real one.";
+  return"";
+}
+function vUrl(v,req){
+  if(!v)return req?"Please add a link to your work.":"";
+  var u;try{u=new URL(v)}catch(e){return"Enter a full link starting with https://"}
+  if(!/^https?:$/.test(u.protocol)||u.hostname.indexOf(".")<0||/\s/.test(v)||!/\.[a-z]{2,}$/i.test(u.hostname))return"Enter a valid link, like https://youtube.com/…";
+  return"";
+}
+function vLen(v,n,what){
+  if(!v)return"Please fill this in.";
+  if(v.length<n)return"Please write a little more about "+what+" (at least "+n+" characters).";
+  if(/^(.)\1+$/.test(v.replace(/\s/g,"")))return"Please write a proper answer.";
+  return"";
+}
+var V={
+  name:function(v){if(!v)return"Please enter your name.";if(/\d/.test(v))return"Name cannot contain numbers.";if(v.replace(/[^A-Za-z\u0900-\u0DFF]/g,"").length<2)return"Please enter your full name.";if(!/^[A-Za-z\u0900-\u0DFF][A-Za-z\u0900-\u0DFF .'’\-]*$/.test(v))return"Name has invalid characters.";return""},
+  email:vEmail,phone:vPhone,
+  city:function(v){if(!v)return"Please enter your town or village.";if(v.replace(/[^A-Za-z\u0900-\u0DFF]/g,"").length<3||/\d/.test(v))return"Enter a valid town or village name.";return""},
+  lang:function(v){return v&&/\d/.test(v)?"Languages cannot contain numbers.":""},
+  office:function(v){if(!v)return"Please answer this question.";return v==="Yes"?"":"Sorry, this role is only for candidates who can work from our Amalapuram office."},
+  level:function(v){return v?"":"Please select your experience level."},
+  port:function(v){return vUrl(v,true)},port2:function(v){return vUrl(v,false)},
+  exp:function(){return""},
+  type:function(v){return v?"":"Please select a work type."},
+  start:function(v){return v?"":"Please select when you can start."},
+  turn:function(v){return v?"":"Please select your turnaround time."},
+  rate:function(v){if(!v)return"Please enter your expected rate.";if(!/\d/.test(v))return"Include an amount, like ₹20,000.";return""},
+  types:function(){return checked("types")?"":"Pick at least one video type."},
+  tools:function(){return checked("tools")?"":"Pick at least one tool."}
+};
+var MULTIPLE=["types","tools","extras"];
+function selected(id){return Array.from(document.querySelectorAll("#"+id+" input:checked"),function(e){return e.value})}
+function checked(id){return selected(id).join(", ")}
+function val(k){
+  if(MULTIPLE.includes(k))return checked(k);
+  if(k==="setup"||k==="office"){var r=document.querySelector("input[name="+k+"]:checked");return r?r.value:""}
+  return $(k).value.trim();
+}
+function check(f,quiet){
+  var id=f.dataset.id,m=V[id](val(id)),msg=f.querySelector(".msg"),filled=!!val(id);
+  f.classList.toggle("bad",!!m&&!quiet);
+  f.classList.toggle("ok",!m&&filled&&!quiet);
+  if(m&&!quiet){
+    msg.textContent=m;
+    if(id==="email"&&suggestion){var a=document.createElement("a"),sg=suggestion;a.textContent=sg+"?";a.onclick=function(){$("email").value=sg;check(f)};msg.appendChild(a)}
+  }
+  return !m;
+}
+document.querySelectorAll(".f[data-id]").forEach(function(f){
+  var id=f.dataset.id,touched=false;
+  f.addEventListener("focusout",function(e){if(!f.contains(e.relatedTarget)&&val(id)||touched){touched=true;check(f)}});
+  f.addEventListener("input",function(){if(touched||f.classList.contains("bad"))check(f)});
+  f.addEventListener("change",function(){if(touched||f.classList.contains("bad"))check(f)});
+});
+[].forEach(function(p){
+  var c=document.querySelector('[data-for="'+p[0]+'"]'),t=$(p[0]);
+  function u(){var n=t.value.trim().length;c.textContent=n<p[1]?n+" / "+p[1]+" min":n+" characters"}
+  t.addEventListener("input",u);u();
+});
+
+/* ---------- steps ---------- */
+var step=0,N=5,names=["About you","Skills & tools","Portfolio","Availability & pay","Review"];
+var secs=document.querySelectorAll("section");
+function show(dir){
+  secs.forEach(function(s,i){
+    s.classList.toggle("hide",i!==step);
+    if(i===step){s.classList.toggle("back",dir<0);s.style.animation="none";void s.offsetWidth;s.style.animation=""}
+  });
+  $("fill").style.width=((step+1)/N*100)+"%";
+  $("stepLabel").textContent="Step "+(step+1)+" of "+N;$("stepName").textContent=names[step];
+  $("back").style.visibility=step?"visible":"hidden";
+  $("next").textContent=step===N-1?"Submit application ✓":"Continue →";
+  if(step===N-1)summary($("sum"));
+  $("card").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function validate(){
+  var ok=true,first=null;
+  secs[step].querySelectorAll(".f[data-id]").forEach(function(f){
+    if(!check(f)){ok=false;if(!first)first=f}
+  });
+  if(!ok){first.scrollIntoView({behavior:"smooth",block:"center"});
+    var i=first.querySelector("input,select,textarea");if(i)i.focus({preventScroll:true});
+    var c=$("steps");c.classList.remove("shake");void c.offsetWidth;c.classList.add("shake")}
+  return ok;
+}
+function summary(s){
+  s.textContent="";
+  Object.keys(LABELS).forEach(function(k){
+    var v=val(k);if(!v)return;
+    var d=document.createElement("div"),b=document.createElement("b"),p=document.createElement("span");
+    b.textContent=LABELS[k];p.textContent=v;d.appendChild(b);d.appendChild(p);s.appendChild(d);
+  });
+}
+var ref="",submissionId="",lastAnswers="";
+function submitError(message){
+  $("submitError").textContent=message;
+  if(message)$("submitError").focus();
+}
+async function submitApplication(){
+  var next=$("next"),back=$("back");
+  next.disabled=true;
+  back.disabled=true;
+  next.textContent="Submitting…";
+  submitError("");
+
+  var controller=new AbortController();
+  var timeout=setTimeout(function(){controller.abort()},20000);
+  try{
+    var answers={};
+    Object.keys(LABELS).forEach(function(k){answers[k]=MULTIPLE.includes(k)?selected(k):val(k)});
+    var snapshot=JSON.stringify(answers);
+    if(snapshot!==lastAnswers){
+      submissionId=crypto.randomUUID();
+      lastAnswers=snapshot;
+    }
+    var response=await fetch("/public/video-editor-applications",{
+      method:"POST",
+      credentials:"omit",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({submission_id:submissionId,...answers}),
+      signal:controller.signal
+    });
+    var result=await response.json().catch(function(){return null});
+    if(response.status===429){
+      submitError("Too many attempts. Wait a minute, then try again.");
+      return;
+    }
+    if(response.status===422&&typeof result?.detail==="string"){
+      submitError(result.detail);
+      return;
+    }
+    if(!response.ok||typeof result?.reference!=="string"||!result.reference){
+      throw new Error("Missing application receipt");
+    }
+    ref=result.reference;
+    $("dn").textContent=val("name").split(" ")[0];
+    $("ref").textContent="Reference "+ref;
+    summary($("sum2"));
+    $("formArea").classList.add("hide");
+    $("doneArea").classList.remove("hide");
+    $("successTitle").focus({preventScroll:true});
+    $("card").scrollIntoView({behavior:"smooth",block:"start"});
+  }catch(error){
+    submitError("We couldn’t confirm your submission. Your answers are still here. Please try again.");
+  }finally{
+    clearTimeout(timeout);
+    next.disabled=false;
+    back.disabled=false;
+    next.textContent="Submit application ✓";
+  }
+}
+$("next").addEventListener("click",function(){
+  if(this.disabled||ref||!validate())return;
+  if(step<N-1){step++;show(1)}
+  else submitApplication();
+});
+$("back").addEventListener("click",function(){if(step){submitError("");step--;show(-1)}});
+
+/* ---------- PDF + done ---------- */
+function say(m){$("cmsg").textContent=m}
+function clean(t){return String(t).replace(/\u20B9/g,"Rs. ").replace(/[^\x20-\x7E\xA0-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\n]/g,"")}
+function makePDF(){
+  var J=window.jspdf&&window.jspdf.jsPDF;if(!J)return null;
+  var d=new J({unit:"mm",format:"a4"}),W=210,M=18,y=0,B=[8,118,237],INK=[15,27,45],MUT=[107,122,146];
+  function band(){
+    d.setFillColor(B[0],B[1],B[2]);d.rect(0,0,W,40,"F");
+    var cx=27,cy=20,k=0.26;
+    d.setDrawColor(255,255,255);d.setLineWidth(0.6);d.setFillColor(255,255,255);
+    d.circle(cx,cy,38*k,"S");d.circle(cx,cy,25*k,"S");d.circle(cx,cy,11*k,"F");
+    d.setDrawColor(B[0],B[1],B[2]);d.setLineWidth(1);
+    [[50,25,5.5],[28.4,62.5,5.5],[79.1,74.4,7]].forEach(function(o){d.circle(cx+(o[0]-50)*k,cy+(o[1]-50)*k,o[2]*k,"FD")});
+    d.setTextColor(255,255,255);d.setFont("helvetica","bold");d.setFontSize(24);d.text("adverse",44,24);
+    d.setFontSize(11);d.text("Video Editor Application",W-M,18,{align:"right"});
+    d.setFont("helvetica","normal");d.setFontSize(9);
+    d.text("Ref: "+ref,W-M,25,{align:"right"});
+    d.text(new Date().toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}),W-M,30.5,{align:"right"});
+  }
+  band();
+  y=56;
+  d.setTextColor(INK[0],INK[1],INK[2]);d.setFont("helvetica","bold");d.setFontSize(21);
+  d.text(clean(val("name"))||"Applicant",M,y);y+=7;
+  d.setFont("helvetica","normal");d.setFontSize(10);d.setTextColor(MUT[0],MUT[1],MUT[2]);
+  d.text("Applying for Video Editor  |  On-site, Amalapuram, Andhra Pradesh, India",M,y);y+=10;
+  var G=[["Contact",["email","phone","city","lang","office"]],["Skills & tools",["level","types","tools","extras"]],["Portfolio & experience",["port","port2","exp"]],["Availability & pay",["type","start","rate","turn","setup","more"]]];
+  G.forEach(function(g){
+    var rows=g[1].filter(function(k){return val(k)});if(!rows.length)return;
+    if(y>250){d.addPage();y=20}
+    d.setFont("helvetica","bold");d.setFontSize(9.5);d.setTextColor(B[0],B[1],B[2]);d.text(g[0].toUpperCase(),M,y);
+    d.setDrawColor(B[0],B[1],B[2]);d.setLineWidth(0.5);d.line(M,y+2,W-M,y+2);y+=8;
+    rows.forEach(function(k,i){
+      var v=clean(val(k)),isLink=(k==="port"||k==="port2");
+      d.setFont("helvetica","normal");d.setFontSize(10.5);
+      var lines=d.splitTextToSize(v,W-M-68),h=lines.length*5.2+4.5;
+      if(y+h>278){d.addPage();y=20}
+      if(i%2===0){d.setFillColor(243,247,252);d.rect(M-3,y-5,W-2*M+6,h,"F")}
+      d.setFontSize(9);d.setTextColor(MUT[0],MUT[1],MUT[2]);d.text(clean(LABELS[k]),M,y);
+      d.setFontSize(10.5);
+      if(isLink){d.setTextColor(B[0],B[1],B[2]);lines.forEach(function(l,j){d.textWithLink(l,66,y+j*5.2,{url:val(k)})})}
+      else{d.setTextColor(INK[0],INK[1],INK[2]);d.text(lines,66,y)}
+      y+=h;
+    });
+    y+=6;
+  });
+  var n=d.getNumberOfPages();
+  for(var i=1;i<=n;i++){
+    d.setPage(i);d.setDrawColor(219,228,240);d.setLineWidth(0.3);d.line(M,285,W-M,285);
+    d.setFont("helvetica","normal");d.setFontSize(8.5);d.setTextColor(MUT[0],MUT[1],MUT[2]);
+    d.text("adverse  |  Amalapuram, Andhra Pradesh, India",M,290);
+    d.text("Page "+i+" of "+n,W-M,290,{align:"right"});
+  }
+  return d.output("arraybuffer");
+}
+$("dl").addEventListener("click",function(){
+  var buf;try{buf=makePDF()}catch(e){buf=null}
+  if(!buf){say("Could not create the PDF. Please check your connection and try again.");return}
+  var nm=clean(val("name")).trim().replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"")||"Applicant";
+  var url=URL.createObjectURL(new Blob([buf],{type:"application/pdf"}));
+  var link=document.createElement("a");
+  link.href=url;
+  link.download="Adverse-Application-"+nm+".pdf";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},30000);
+});
+$("done").addEventListener("click",function(){location.reload()});
+show(1);
+</script>
+</body>
+</html>

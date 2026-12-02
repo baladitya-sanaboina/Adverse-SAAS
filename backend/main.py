@@ -12,6 +12,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import JSONResponse
 
 from app.api.agenda import router as agenda_router
+from app.api.applications import (
+    ADMIN_APPLICATIONS_PATH,
+    APPLICATION_FORM_PATH,
+    PUBLIC_APPLICATIONS_PATH,
+)
+from app.api.applications import public_router as public_applications_router
+from app.api.applications import router as applications_router
 from app.api.audit_logs import router as audit_logs_router
 from app.api.authentication import router as authentication_router
 from app.api.calendar import client_router as client_calendar_router
@@ -240,6 +247,10 @@ app = FastAPI(
             "name": "finance",
             "description": "Company Admin money: revenue, margin, budgets, client payments, salaries, payouts and reports.",
         },
+        {
+            "name": "applications",
+            "description": "Public Video Editor applications and read-only access for the hiring admin.",
+        },
     ],
 )
 
@@ -349,6 +360,8 @@ app.include_router(imports_router, prefix=settings.api_prefix)
 app.include_router(public_onboarding_router, prefix=settings.api_prefix)
 app.include_router(crm_router, prefix=settings.api_prefix)
 app.include_router(audit_logs_router, prefix=settings.api_prefix)
+app.include_router(applications_router, prefix=settings.api_prefix)
+app.include_router(public_applications_router, prefix=settings.api_prefix)
 # Public logos and profile pictures. The folder only appears after the first upload, and a
 # missing folder made every /storage request a 500, so create it up front.
 PUBLIC_STORAGE = Path("storage")
@@ -384,6 +397,9 @@ app.add_middleware(
     },
     exempt_paths={
         f"{settings.api_prefix}/health",
+        f"{settings.api_prefix}{ADMIN_APPLICATIONS_PATH}",
+        f"{settings.api_prefix}{APPLICATION_FORM_PATH}",
+        f"{settings.api_prefix}{PUBLIC_APPLICATIONS_PATH}",
         "/docs",
         "/redoc",
         "/openapi.json",
@@ -417,4 +433,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
-app.add_middleware(RateLimitMiddleware)
+app.add_middleware(
+    RateLimitMiddleware,
+    public_submission_path=f"{settings.api_prefix}{PUBLIC_APPLICATIONS_PATH}",
+)
