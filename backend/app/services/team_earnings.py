@@ -1,9 +1,11 @@
 """The Admin's Earnings page (owner request 2026-11-28): for every approved video, what the
-client pays, what the person who made it is paid, and what the Admin keeps.
+client pays for it, the commission the manager who made it earns, and what the Admin keeps.
 
-- Manager: paid the commission on each video.
-- Employee: paid a monthly salary, counted here for the days of the period (up to today).
-- Admin: paid nothing, so the whole video is profit.
+Work only (owner decision 2026-12-02): salaries, manager top-ups and client payments are money
+moving in and out, shown on the Dashboard, not here.
+- Manager: earns the commission on each video.
+- Employee: on a monthly salary, so no commission; the whole video counts for the Admin.
+- Admin: the whole video is the Admin's.
 
 Pure calculation over rows the repository already loaded, so it is easy to test.
 """
@@ -18,7 +20,6 @@ from typing import Literal
 from uuid import UUID
 
 from app.repositories.finance_repository import TeamWorkRow
-from app.repositories.task_repository import PersonRow
 from app.schemas.production import (
     PeriodResponse,
     TeamEarningLine,
@@ -26,7 +27,7 @@ from app.schemas.production import (
     TeamEarningPoint,
     TeamEarningsResponse,
 )
-from app.services.production_rules import SalaryRate, money, salary_cost_in_range
+from app.services.production_rules import money
 
 ZERO = Decimal("0")
 Bucket = Literal["day", "week", "month"]
@@ -67,30 +68,24 @@ def _role(value: str | None) -> Role:
     return value if value in ("ADMIN", "MANAGER", "EMPLOYEE") else "NONE"  # type: ignore[return-value]
 
 
+def _commission(row: TeamWorkRow) -> Decimal:
+    return Decimal(row.commission) if row.person_role == "MANAGER" else ZERO
+
+
 def build_team_earnings(
     *,
     period: PeriodResponse,
     currency: str,
     rows: Sequence[TeamWorkRow],
-    staff: Sequence[PersonRow],
-    salaries: dict[UUID, list[SalaryRate]],
     today: date,
     bucket: Bucket | None = None,
 ) -> TeamEarningsResponse:
     """`bucket`: group the graph by day, week or month (owner request 2026-11-29); by default
     by day up to a month, by week up to half a year, else by month."""
-    # The range the money is counted over: an "all time" view starts at the first video, and
-    # salaries are never counted for days that have not happened yet.
+    # An "all time" view starts at the first video; nothing is counted after today.
     start = period.start or min((row.day for row in rows), default=today)
     end = max(start, min(period.end or today, today))
 
-    def salary(user_id: UUID, from_day: date, to_day: date) -> Decimal:
-        rates = salaries.get(user_id)
-        if not rates or to_day < from_day:
-            return ZERO
-        return salary_cost_in_range(rates, from_day, to_day)
-
-    # Everyone with approved work, plus salaried employees who cost money in the period.
     tallies: dict[UUID | None, _Tally] = {}
     for row in rows:
         tally = tallies.setdefault(
@@ -98,22 +93,12 @@ def build_team_earnings(
         )
         tally.videos += 1
         tally.value += Decimal(row.value)
-        if tally.role == "MANAGER":
-            tally.commission += Decimal(row.commission)
-    for member in staff:
-        if member.role == "EMPLOYEE" and member.id not in tallies:
-            if salary(member.id, start, end) > 0:
-                tallies[member.id] = _Tally(member.name, "EMPLOYEE")
+        tally.commission += _commission(row)
 
     people: list[TeamEarningPerson] = []
     for key, tally in tallies.items():
         value = money(tally.value)
-        if tally.role == "MANAGER":
-            pay, kind = money(tally.commission), "COMMISSION"
-        elif tally.role == "EMPLOYEE" and key is not None:
-            pay, kind = money(salary(key, start, end)), "SALARY"
-        else:
-            pay, kind = money(ZERO), "NONE"
+        pay = money(tally.commission)
         people.append(
             TeamEarningPerson(
                 id=key,
@@ -122,34 +107,32 @@ def build_team_earnings(
                 videos=tally.videos,
                 value=value,
                 pay=pay,
-                pay_kind=kind,
+                pay_kind=(
+                    "COMMISSION"
+                    if tally.role == "MANAGER"
+                    else "SALARY" if tally.role == "EMPLOYEE" else "NONE"
+                ),
                 profit=value - pay,
             )
         )
     order = {"ADMIN": 0, "MANAGER": 1, "EMPLOYEE": 2, "NONE": 3}
     people.sort(key=lambda item: (order[item.role], -item.value, item.name))
 
-    # The graph: what came in, what the team got and what the Admin kept, per day/week/month.
+    # The graph: what came in, the managers' commission and what the Admin kept.
     bucket = bucket or _bucket_for(start, end)
-    employees = [key for key, tally in tallies.items() if tally.role == "EMPLOYEE" and key]
     points: list[TeamEarningPoint] = []
     at = _bucket_start(bucket, start)
     while at <= end and len(points) < 400:
         following = _next(bucket, at)
         inside = [row for row in rows if at <= row.day < following]
         value = sum((Decimal(row.value) for row in inside), ZERO)
-        pay = sum((Decimal(row.commission) for row in inside if row.person_role == "MANAGER"), ZERO)
-        first, last = max(at, start), min(following - timedelta(days=1), end)
-        pay += sum((salary(key, first, last) for key in employees if key), ZERO)
+        pay = sum((_commission(row) for row in inside), ZERO)
         points.append(
             TeamEarningPoint(
                 start=at, value=money(value), pay=money(pay), profit=money(value - pay)
             )
         )
         at = following
-
-    def line_pay(row: TeamWorkRow) -> Decimal | None:
-        return money(row.commission) if row.person_role == "MANAGER" else None
 
     lines = [
         TeamEarningLine(
@@ -161,13 +144,13 @@ def build_team_earnings(
             service_name=row.service_name,
             person_id=row.person_id,
             value=money(row.value),
-            pay=line_pay(row),
-            profit=money(Decimal(row.value) - (line_pay(row) or ZERO)),
+            pay=money(row.commission) if row.person_role == "MANAGER" else None,
+            profit=money(Decimal(row.value) - _commission(row)),
         )
         for row in rows
     ]
     value = sum((item.value for item in people), ZERO)
-    team_pay = sum((item.pay for item in people), ZERO)
+    commission = sum((item.pay for item in people), ZERO)
     own = [item for item in people if item.role == "ADMIN"]
     return TeamEarningsResponse(
         period=PeriodResponse(period=period.period, start=start, end=end),
@@ -175,8 +158,8 @@ def build_team_earnings(
         bucket=bucket,
         videos=len(rows),
         value=money(value),
-        team_pay=money(team_pay),
-        profit=money(value - team_pay),
+        team_pay=money(commission),
+        profit=money(value - commission),
         own_work=money(sum((item.value for item in own), ZERO)),
         own_videos=sum(item.videos for item in own),
         people=people,

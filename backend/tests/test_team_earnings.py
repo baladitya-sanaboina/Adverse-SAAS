@@ -1,6 +1,6 @@
 """The Admin's Earnings page (owner request 2026-11-28), using the owner's own example: a client
 pays ₹700 a video, a manager gets ₹300 commission a video, an employee is on a monthly salary
-and the Admin does some videos too."""
+and the Admin does some videos too. Work only: no salary is counted (owner decision 2026-12-02)."""
 
 import unittest
 from datetime import date
@@ -8,9 +8,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from app.repositories.finance_repository import TeamWorkRow
-from app.repositories.task_repository import PersonRow
 from app.schemas.production import PeriodResponse
-from app.services.production_rules import SalaryRate
 from app.services.team_earnings import build_team_earnings
 
 MANAGER, EMPLOYEE, ADMIN = uuid4(), uuid4(), uuid4()
@@ -41,12 +39,6 @@ class TeamEarningsTest(unittest.TestCase):
             period=PeriodResponse(period="custom", start=date(2026, 11, 1), end=date(2026, 11, 10)),
             currency="INR",
             rows=rows,
-            staff=[
-                PersonRow(MANAGER, "Suresh", "MANAGER", "MGR-1", "s@x.in"),
-                PersonRow(EMPLOYEE, "Ravi", "EMPLOYEE", "EMP-1", "r@x.in"),
-            ],
-            # ₹30,000 a month = ₹1,000 a day in November.
-            salaries={EMPLOYEE: [SalaryRate(Decimal("30000"), date(2026, 1, 1), None)]},
             today=date(2026, 11, 10),
         )
 
@@ -59,12 +51,12 @@ class TeamEarningsTest(unittest.TestCase):
             (suresh.videos, suresh.value, suresh.pay), (10, Decimal("7000.00"), Decimal("3000.00"))
         )
         self.assertEqual((suresh.pay_kind, suresh.profit), ("COMMISSION", Decimal("4000.00")))
-        # Employee: ₹7,000 in, salary for the 10 days ₹10,000, so ₹3,000 less than it cost.
+        # Employee: on salary, so no commission; the ₹7,000 of work counts for the Admin.
         self.assertEqual(
             (ravi.value, ravi.pay, ravi.pay_kind),
-            (Decimal("7000.00"), Decimal("10000.00"), "SALARY"),
+            (Decimal("7000.00"), Decimal("0.00"), "SALARY"),
         )
-        self.assertEqual(ravi.profit, Decimal("-3000.00"))
+        self.assertEqual(ravi.profit, Decimal("7000.00"))
         # Admin: the whole video is profit.
         self.assertEqual(
             (me.role, me.value, me.pay, me.profit),
@@ -76,16 +68,17 @@ class TeamEarningsTest(unittest.TestCase):
         result = self.build()
         self.assertEqual(result.videos, 21)  # type: ignore[attr-defined]
         self.assertEqual(result.value, Decimal("14700.00"))  # type: ignore[attr-defined]
-        self.assertEqual(result.team_pay, Decimal("13000.00"))  # type: ignore[attr-defined]
-        self.assertEqual(result.profit, Decimal("1700.00"))  # type: ignore[attr-defined]
+        # Only the manager's commission; salaries are not counted here.
+        self.assertEqual(result.team_pay, Decimal("3000.00"))  # type: ignore[attr-defined]
+        self.assertEqual(result.profit, Decimal("11700.00"))  # type: ignore[attr-defined]
         self.assertEqual((result.own_work, result.own_videos), (Decimal("700.00"), 1))  # type: ignore[attr-defined]
         self.assertEqual(result.bucket, "day")  # type: ignore[attr-defined]
         self.assertEqual(len(result.points), 10)  # type: ignore[attr-defined]
         day_five = result.points[4]  # type: ignore[attr-defined]
-        # Day 5: three videos (₹2,100) in; ₹300 commission + ₹1,000 salary out.
+        # Day 5: three videos (₹2,100) in; ₹300 commission on the manager's one.
         self.assertEqual(
             (day_five.value, day_five.pay, day_five.profit),
-            (Decimal("2100.00"), Decimal("1300.00"), Decimal("800.00")),
+            (Decimal("2100.00"), Decimal("300.00"), Decimal("1800.00")),
         )
         self.assertEqual(sum(point.profit for point in result.points), result.profit)  # type: ignore[attr-defined]
 
@@ -97,8 +90,6 @@ class TeamEarningsTest(unittest.TestCase):
             period=PeriodResponse(period="custom", start=date(2026, 11, 1), end=date(2026, 11, 10)),
             currency="INR",
             rows=[video(day, MANAGER, "MANAGER", "300") for day in range(1, 11)],
-            staff=[],
-            salaries={},
             today=date(2026, 11, 10),
             bucket="week",
         )

@@ -1100,22 +1100,18 @@ class FinanceService:
     def team_earnings(
         self, context: AuthContext, query: PeriodQuery, bucket: str | None = None
     ) -> TeamEarningsResponse:
-        """Admin only: the Earnings page (owner request 2026-11-28). For each person, what
-        their approved work brought in, what they were paid for it and what the Admin kept."""
+        """Admin only: the Earnings page (owner request 2026-11-28). For each person, what their
+        approved work brought in, the manager commission on it and what the Admin kept. Work
+        only: salaries and payments are on the Dashboard (owner decision 2026-12-02)."""
         from app.services.team_earnings import build_team_earnings
 
         company_id = self._admin(context, "FINANCE", "VIEW")
         tz, today = self._zone(company_id)
         start, end, period = self._period(query, today)
-        salaries: dict[UUID, list[SalaryRecordRow]] = {}
-        for record in self.repository.list_salary_records(company_id, None):
-            salaries.setdefault(record.user_id, []).append(record)
         return build_team_earnings(
             period=period,
             currency=self.repository.company_currency(company_id),
             rows=self.repository.team_work(company_id, tz, start, end),
-            staff=self.tasks.list_people(company_id),
-            salaries={user: _rates(records) for user, records in salaries.items()},
             today=today,
             bucket=bucket if bucket in ("day", "week", "month") else None,  # type: ignore[arg-type]
         )

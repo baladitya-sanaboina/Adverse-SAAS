@@ -2,7 +2,8 @@
 
 /*
  * Earnings (owner request 2026-11-28, Admin only): for every approved video, what came in from
- * the client, what the person who made it was paid, and what the Admin kept. Built so anyone can
+ * the client, the manager's commission on it, and what the Admin kept. Work only: salaries and
+ * payments are on the Dashboard (owner decision 2026-12-02). Built so anyone can
  * read it at a glance: four big numbers, one picture per day/week/month, and one card per person
  * with a split bar (blue = paid to them, green = yours).
  * Data: GET /company/finance/team-earnings (the server refuses everyone but the Admin).
@@ -115,7 +116,7 @@ export function EarningsPage() {
     const timer = window.setTimeout(() => void load(), 200);
     return () => window.clearTimeout(timer);
   }, [load]);
-  useLiveRefresh(["task.", "payment.", "salary."], () => void load());
+  useLiveRefresh(["task."], () => void load());
 
   const currency = data?.currency ?? "INR";
   const show = useCallback<Show>((amount) => money(amount, currency), [currency]);
@@ -130,7 +131,7 @@ export function EarningsPage() {
       <DashboardHero
         title=""
         highlight="Earnings"
-        description="What every video brought in, what the team was paid for it, and what you kept."
+        description="What every video brought in, the managers' commission on it, and what you kept."
         compact
       />
       <div className="dash-content">
@@ -219,9 +220,9 @@ function BigNumbers({ data, show }: { data: Earnings; show: Show }) {
         <span className="earn-big-icon team">
           <HandCoins aria-hidden="true" />
         </span>
-        <small>Paid to the team</small>
+        <small>Manager commission</small>
         <strong>{show(data.team_pay)}</strong>
-        <em>Commission and salaries</em>
+        <em>Earned by managers on their videos</em>
       </article>
       <article className={`kept${kept < 0 ? " loss" : ""}`}>
         <span className="earn-big-icon kept">
@@ -260,7 +261,7 @@ function TodayStrip({ data, show }: { data: Earnings; show: Show }) {
         <b>{show(data.value)}</b>
       </p>
       <p>
-        <small>Paid to the team</small>
+        <small>Manager commission</small>
         <b>{show(data.team_pay)}</b>
       </p>
       <p className={kept < 0 ? "loss" : "kept"}>
@@ -304,7 +305,7 @@ function ProfitTable({ data, show }: { data: Earnings; show: Show }) {
               <tr>
                 <th>{data.bucket === "day" ? "Day" : data.bucket === "week" ? "Week" : "Month"}</th>
                 <th className="num">Came in</th>
-                <th className="num">Paid to the team</th>
+                <th className="num">Manager commission</th>
                 <th className="num">You kept</th>
               </tr>
             </thead>
@@ -343,7 +344,7 @@ function Chart({
       <header>
         <div>
           <span>{BUCKET_TEXT[data.bucket]}</span>
-          <h2>Came in, paid out and kept</h2>
+          <h2>Came in, commission and kept</h2>
         </div>
         <div className="earn-views" role="tablist" aria-label="Group by">
           {(["day", "week", "month"] as const).map((item) => (
@@ -364,10 +365,10 @@ function Chart({
             <i className="kept" /> You kept
           </span>
           <span>
-            <i className="team" /> Paid to the team
+            <i className="team" /> Manager commission
           </span>
           <span>
-            <i className="loss" /> Cost more than the work
+            <i className="loss" /> Commission more than the price
           </span>
         </div>
       </header>
@@ -423,7 +424,7 @@ function PersonCard({
     person.pay_kind === "COMMISSION"
       ? `${show(pay)} to ${first} (commission)`
       : person.pay_kind === "SALARY"
-        ? `${show(pay)} to ${first} (salary for these days)`
+        ? "On salary · no commission per video"
         : person.role === "ADMIN"
           ? "Nothing to pay: you did it"
           : "Nobody to pay";
@@ -453,7 +454,7 @@ function PersonCard({
         </li>
         <li className={kept < 0 ? "loss" : "kept"}>
           <i className={kept < 0 ? "loss" : "kept"} aria-hidden="true" />
-          {kept < 0 ? `${show(-kept)} more than their work brought in` : `${show(kept)} for you`}
+          {kept < 0 ? `${show(-kept)} more commission than the price` : `${show(kept)} for you`}
         </li>
       </ul>
       {lines.length > 0 && (
@@ -491,11 +492,6 @@ function PersonCard({
               ))}
             </tbody>
           </table>
-          {person.pay_kind === "SALARY" && (
-            <p className="production-muted">
-              Salary is paid for the month, not per video, so it is counted once above.
-            </p>
-          )}
         </div>
       )}
     </article>
