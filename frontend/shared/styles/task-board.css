@@ -934,3 +934,30 @@
   color: #fff;
   background: #0876ed;
 }
+
+/* The round chat button sat on top of an open task sheet on phones (owner report 2026-12-02). */
+body:has(.production-sheet-layer) .chat-launcher {
+  display: none;
+}
+
+/* Phones (owner report 2026-12-02): Delete / Edit took half the sheet header and squeezed the
+   title. Icon-only there; the word stays as the button's name for screen readers. */
+@media (max-width: 720px) {
+  .production-sheet-tools {
+    gap: 6px;
+  }
+
+  .production-sheet-tools .management-secondary-action {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    font-size: 0;
+  }
+
+  .production-sheet-tools .management-secondary-action svg {
+    width: 16px;
+    height: 16px;
+  }
+}

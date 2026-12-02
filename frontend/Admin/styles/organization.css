@@ -367,7 +367,8 @@
 
 @media (max-width: 620px) {
   .organization-tools,
-  .organization-form-grid {
+  .organization-form-grid,
+  .management-editor form.organization-form-grid {
     grid-template-columns: 1fr;
   }
 
