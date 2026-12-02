@@ -22,7 +22,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:26px}
 .hero p{color:var(--muted);font-size:15px;max-width:560px}
 .pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .loc{display:flex;gap:12px;align-items:flex-start;margin-top:16px;padding:14px 16px;border-radius:14px;background:var(--tint);border:1px solid color-mix(in srgb,var(--blue) 28%,transparent);font-size:14px;max-width:600px}
-.loc b{display:block;font-weight:600;color:var(--blue)}.loc small{color:var(--muted);font-size:13px}.loc .pin{font-size:22px;line-height:1.2}
+.loc b{display:block;font-weight:600;color:var(--blue)}.loc small{color:var(--muted);font-size:13px}.loc .pin{width:22px;height:22px;flex:none;color:var(--blue)}
 .pills span{font-size:12.5px;font-weight:500;color:var(--blue);background:var(--tint);padding:4px 12px;border-radius:999px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(20px,4.5vw,36px);margin-top:26px;box-shadow:0 8px 30px -12px rgba(8,118,237,.18)}
 .track{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
@@ -129,7 +129,13 @@ summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--blue);margin-b
     <h1>Join us as a Video Editor</h1>
     <p>Tell us about yourself and your work. It takes about 5 minutes and every application is reviewed by our team.</p>
     <div class="pills"><span>⏱ 5 minutes</span><span>5 simple steps</span><span>Reply within a few days</span></div>
-    <div class="loc"><span class="pin">📍</span><div><b>On-site role · Amalapuram, Andhra Pradesh, India</b><small>This is a work-from-office position. We are hiring only editors who can work from our Amalapuram office.</small></div></div>
+    <div class="loc">
+      <svg class="pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/>
+        <circle cx="12" cy="10" r="3"/>
+      </svg>
+      <div><b>On-site role · Amalapuram, Andhra Pradesh, India</b><small>This is a work-from-office position. We are hiring only editors who can work from our Amalapuram office.</small></div>
+    </div>
   </div>
 
   <div class="card" id="card">
@@ -357,6 +363,23 @@ function submitError(message){
   $("submitError").textContent=message;
   if(message)$("submitError").focus();
 }
+async function postApplication(body){
+  var controller=new AbortController();
+  var timeout=setTimeout(function(){controller.abort()},12000);
+  try{
+    var response=await fetch("/public/video-editor-applications",{
+      method:"POST",
+      credentials:"omit",
+      headers:{"Content-Type":"application/json"},
+      body:body,
+      signal:controller.signal
+    });
+    var result=await response.json().catch(function(){return null});
+    return {response:response,result:result};
+  }finally{
+    clearTimeout(timeout);
+  }
+}
 async function submitApplication(){
   var next=$("next"),back=$("back");
   next.disabled=true;
@@ -364,8 +387,6 @@ async function submitApplication(){
   next.textContent="Submitting…";
   submitError("");
 
-  var controller=new AbortController();
-  var timeout=setTimeout(function(){controller.abort()},20000);
   try{
     var answers={};
     Object.keys(LABELS).forEach(function(k){answers[k]=MULTIPLE.includes(k)?selected(k):val(k)});
@@ -374,16 +395,17 @@ async function submitApplication(){
       submissionId=crypto.randomUUID();
       lastAnswers=snapshot;
     }
-    var response=await fetch("/public/video-editor-applications",{
-      method:"POST",
-      credentials:"omit",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({submission_id:submissionId,...answers}),
-      signal:controller.signal
-    });
-    var result=await response.json().catch(function(){return null});
+    var body=JSON.stringify({submission_id:submissionId,...answers});
+    var attempt=await postApplication(body).catch(function(){return null});
+    if(!attempt||[500,502,503,504].includes(attempt.response.status)){
+      await new Promise(function(resolve){setTimeout(resolve,800+Math.random()*500)});
+      attempt=await postApplication(body);
+    }
+    var response=attempt.response,result=attempt.result;
     if(response.status===429){
-      submitError("Too many attempts. Wait a minute, then try again.");
+      var seconds=Number(response.headers.get("Retry-After"));
+      var wait=seconds>0&&seconds<=60?Math.ceil(seconds)+" seconds":"a minute";
+      submitError("There are many submissions from your network. Wait "+wait+", then try again.");
       return;
     }
     if(response.status===422&&typeof result?.detail==="string"){
@@ -404,7 +426,6 @@ async function submitApplication(){
   }catch(error){
     submitError("We couldn’t confirm your submission. Your answers are still here. Please try again.");
   }finally{
-    clearTimeout(timeout);
     next.disabled=false;
     back.disabled=false;
     next.textContent="Submit application ✓";

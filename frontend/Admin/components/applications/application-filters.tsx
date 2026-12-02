@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
+import { useRef, useState } from "react";
+import { RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { LooplessDate } from "@/components/foundation/loopless-date";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 
@@ -14,6 +14,8 @@ export const emptyApplicationFilters = {
   turn: "",
   setup: "",
   city: "",
+  lang: "",
+  salary_min: "",
   salary_max: "",
   date_from: "",
   date_to: "",
@@ -21,17 +23,34 @@ export const emptyApplicationFilters = {
 
 type ApplicationFilterValues = typeof emptyApplicationFilters;
 export type ApplicationFilter = keyof ApplicationFilterValues;
+type Facet = Exclude<ApplicationFilter, "search" | "sort">;
+
+const facetLabels: Record<Facet, string> = {
+  level: "Experience",
+  tool: "Software",
+  video_type: "Video type",
+  extra: "Extra skill",
+  start: "Can start",
+  turn: "Reel turnaround",
+  setup: "Own editing setup",
+  city: "Town or village",
+  lang: "Languages",
+  salary_min: "Minimum salary",
+  salary_max: "Maximum salary",
+  date_from: "Submitted from",
+  date_to: "Submitted through",
+};
+
+const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 
 const selectFilters = [
   {
     key: "level",
-    label: "Experience",
     any: "Any experience",
     values: ["Beginner (under 1 year)", "Intermediate (1–3 years)", "Advanced (3–5 years)", "Expert (5+ years)"],
   },
   {
     key: "tool",
-    label: "Software",
     any: "Any software",
     values: [
       "Premiere Pro",
@@ -45,8 +64,12 @@ const selectFilters = [
     ],
   },
   {
+    key: "start",
+    any: "Any start time",
+    values: ["Immediately", "Within 1 week", "Within 2–4 weeks", "More than a month"],
+  },
+  {
     key: "video_type",
-    label: "Video type",
     any: "Any video type",
     values: [
       "Reels / Shorts",
@@ -61,7 +84,6 @@ const selectFilters = [
   },
   {
     key: "extra",
-    label: "Extra skill",
     any: "Any extra skill",
     values: [
       "Motion graphics",
@@ -75,33 +97,45 @@ const selectFilters = [
     ],
   },
   {
-    key: "start",
-    label: "Can start",
-    any: "Any start time",
-    values: ["Immediately", "Within 1 week", "Within 2–4 weeks", "More than a month"],
-  },
-  {
     key: "turn",
-    label: "Reel turnaround",
     any: "Any turnaround",
     values: ["Within 24 hours", "1–2 days", "3–5 days", "Over 5 days"],
   },
-  { key: "setup", label: "Own editing setup", any: "Any setup", values: ["Yes", "No"] },
+  { key: "setup", any: "Any setup", values: ["Yes", "No", "Unanswered"] },
 ] as const;
+
+const quickFilters = selectFilters.slice(0, 3);
+const moreFilters = selectFilters.slice(3);
+const facets = Object.keys(facetLabels) as Facet[];
 
 export function ApplicationFilters({
   filters,
   onChange,
   onReset,
+  salaryRangeInvalid,
 }: {
   filters: ApplicationFilterValues;
   onChange: (key: ApplicationFilter, value: string) => void;
   onReset: () => void;
+  salaryRangeInvalid: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const filterCount = Object.entries(filters).filter(
-    ([key, value]) => key !== "search" && key !== "sort" && value,
-  ).length;
+  const moreFiltersButton = useRef<HTMLButtonElement>(null);
+  const activeFacets = facets.filter((key) => filters[key].trim());
+
+  function renderSelect({ key, any, values }: (typeof selectFilters)[number]) {
+    return (
+      <div className="management-field" key={key}>
+        <span aria-hidden="true">{facetLabels[key]}</span>
+        <LooplessSelect
+          value={filters[key]}
+          onValueChange={(value) => onChange(key, value)}
+          ariaLabel={facetLabels[key]}
+          options={[{ value: "", label: any }, ...values.map((value) => ({ value, label: value }))]}
+        />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -112,8 +146,8 @@ export function ApplicationFilters({
             id="application-search"
             value={filters.search}
             onChange={(event) => onChange("search", event.target.value)}
-            maxLength={100}
-            placeholder="Search by name, email, phone, town or reference"
+            maxLength={160}
+            placeholder="Search name, contact, software, language or reference"
             aria-label="Search applications"
           />
         </label>
@@ -128,12 +162,13 @@ export function ApplicationFilters({
         />
         <button
           type="button"
+          ref={moreFiltersButton}
           className="employee-directory-reset"
           aria-expanded={expanded}
           aria-controls="application-filters"
           onClick={() => setExpanded((value) => !value)}
         >
-          <SlidersHorizontal aria-hidden="true" /> Filters{filterCount > 0 ? ` (${filterCount})` : ""}
+          <SlidersHorizontal aria-hidden="true" /> {expanded ? "Fewer filters" : "More filters"}
         </button>
         <button
           type="button"
@@ -141,38 +176,37 @@ export function ApplicationFilters({
           disabled={!Object.values(filters).some(Boolean)}
           onClick={onReset}
         >
-          <RotateCcw aria-hidden="true" /> Reset
+          <RotateCcw aria-hidden="true" /> Reset filters
         </button>
       </div>
+      <div className="applications-quick-filters" role="group" aria-label="Quick filters">
+        {quickFilters.map(renderSelect)}
+      </div>
       <div id="application-filters" className="applications-filter-panel management-form" hidden={!expanded}>
-        {selectFilters.map(({ key, label, any, values }) => (
-          <div className="management-field" key={key}>
-            <span aria-hidden="true">{label}</span>
-            <LooplessSelect
-              value={filters[key]}
-              onValueChange={(value) => onChange(key, value)}
-              ariaLabel={label}
-              options={[{ value: "", label: any }, ...values.map((value) => ({ value, label: value }))]}
-            />
-          </div>
+        {moreFilters.map(renderSelect)}
+        {(["city", "lang"] as const).map((key) => (
+          <label className="management-field" key={key}>
+            {facetLabels[key]}
+            <span className="management-input">
+              <input value={filters[key]} maxLength={160} onChange={(event) => onChange(key, event.target.value)} />
+            </span>
+          </label>
         ))}
-        <label className="management-field">
-          Town or village
-          <span className="management-input">
-            <input value={filters.city} maxLength={100} onChange={(event) => onChange("city", event.target.value)} />
-          </span>
-        </label>
-        <label className="management-field">
-          Max monthly salary (₹)
-          <span className="management-input">
-            <input
-              value={filters.salary_max}
-              inputMode="numeric"
-              onChange={(event) => onChange("salary_max", event.target.value.replace(/\D/g, "").slice(0, 9))}
-              placeholder="e.g. 20000"
-            />
-          </span>
-        </label>
+        {(["salary_min", "salary_max"] as const).map((key) => (
+          <label className="management-field" key={key}>
+            {facetLabels[key]} (₹ per month)
+            <span className="management-input">
+              <input
+                value={filters[key]}
+                inputMode="numeric"
+                onChange={(event) => onChange(key, event.target.value.replace(/\D/g, "").slice(0, 9))}
+                aria-invalid={salaryRangeInvalid}
+                aria-describedby={salaryRangeInvalid ? "application-salary-error" : undefined}
+                placeholder="e.g. 20000"
+              />
+            </span>
+          </label>
+        ))}
         <div className="management-field">
           <span aria-hidden="true">Submitted from (IST)</span>
           <LooplessDate
@@ -192,6 +226,37 @@ export function ApplicationFilters({
           />
         </div>
       </div>
+      {activeFacets.length > 0 && (
+        <ul className="application-active-filters" aria-label="Active filters">
+          {activeFacets.map((key) => {
+            const value =
+              key === "salary_min" || key === "salary_max" ? rupees.format(Number(filters[key])) : filters[key];
+            return (
+              <li key={key}>
+                <button
+                  type="button"
+                  className="management-secondary-action"
+                  aria-label={`Remove ${facetLabels[key]} filter: ${value}`}
+                  onClick={(event) => {
+                    onChange(key, "");
+                    if (event.detail === 0) moreFiltersButton.current?.focus();
+                  }}
+                >
+                  <span>
+                    {facetLabels[key]} · {value}
+                  </span>
+                  <X aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {salaryRangeInvalid && (
+        <div id="application-salary-error" className="management-form-message" role="alert">
+          Set the maximum salary at or above the minimum salary.
+        </div>
+      )}
     </>
   );
 }

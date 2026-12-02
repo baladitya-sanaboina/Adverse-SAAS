@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft, FileSearch } from "lucide-react";
+import type { ReactNode } from "react";
+import { FileSearch } from "lucide-react";
 
 export type Application = {
   id: string;
@@ -54,10 +54,8 @@ function portfolioLink(value: string) {
   return value;
 }
 
-export function ApplicationDetails({ application, onBack }: { application: Application; onBack: () => void }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus(), []);
-
+export function ApplicationDetails({ application }: { application: Application }) {
+  const titleId = `application-title-${application.id}`;
   const sections: { title: string; fields: [string, ReactNode][] }[] = [
     {
       title: "Contact and location",
@@ -106,49 +104,40 @@ export function ApplicationDetails({ application, onBack }: { application: Appli
         ["Own editing setup", application.setup],
       ],
     },
+    { title: "Additional information", fields: [["Anything else we should know?", application.more]] },
   ];
-  if (application.more) sections.push({ title: "Notes", fields: [["Additional information", application.more]] });
 
   return (
-    <>
-      <button type="button" className="management-secondary-action application-back" onClick={onBack}>
-        <ArrowLeft aria-hidden="true" /> Back to applications
-      </button>
-      <article className="management-editor application-detail">
-        <header>
-          <i aria-hidden="true">
-            <FileSearch />
-          </i>
-          <div>
-            <h2 ref={title} tabIndex={-1}>
-              {application.name}
-            </h2>
-            <p>
-              {application.reference} ·{" "}
-              <time dateTime={application.submitted_at}>
-                {formatApplicationDate(application.submitted_at, true)} IST
-              </time>
-            </p>
-          </div>
-        </header>
-        <div className="employee-profile-sections application-answers">
-          {sections.map((section) => (
-            <section key={section.title}>
-              <div className="employee-profile-section-title">
-                <h3>{section.title}</h3>
-              </div>
-              <dl>
-                {section.fields.map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value || "—"}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
+    <section aria-labelledby={titleId} className="management-editor application-detail">
+      <header>
+        <i aria-hidden="true">
+          <FileSearch />
+        </i>
+        <div>
+          <h2 id={titleId}>{application.name}</h2>
+          <p>
+            {application.reference} ·{" "}
+            <time dateTime={application.submitted_at}>{formatApplicationDate(application.submitted_at, true)} IST</time>
+          </p>
         </div>
-      </article>
-    </>
+      </header>
+      <div className="employee-profile-sections application-answers">
+        {sections.map((section) => (
+          <section key={section.title}>
+            <div className="employee-profile-section-title">
+              <h3>{section.title}</h3>
+            </div>
+            <dl>
+              {section.fields.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value || "—"}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </section>
   );
 }

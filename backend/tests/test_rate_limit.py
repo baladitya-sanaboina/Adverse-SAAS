@@ -101,6 +101,11 @@ class RateLimitTest(unittest.TestCase):
         self.assertEqual(api.call("POST", address="127.0.0.2")[0], 200)
         self.assertEqual(api.call("GET")[0], 200)
 
+    def test_public_form_accepts_a_batch_from_the_same_address(self) -> None:
+        api = Api(FakeRedis(), public_form=True)
+        with patch("app.middleware.rate_limit.time.time", return_value=60):
+            self.assertEqual([api.call("POST")[0] for _ in range(100)], [200] * 100)
+
     def test_redis_down_lets_requests_through(self) -> None:
         api = Api(FakeRedis(broken=True), limit=1)
         self.assertEqual([api.call("POST", "session-a")[0] for _ in range(3)], [200] * 3)

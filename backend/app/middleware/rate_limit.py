@@ -29,7 +29,8 @@ WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # A busy person (chat, a call with several people sending network candidates, quick edits)
 # stays far below this; a script hammering the API does not.
 WRITE_LIMIT = 300
-PUBLIC_SUBMISSION_LIMIT = 30
+# Allow a hiring batch to submit behind the same office or mobile carrier address.
+PUBLIC_SUBMISSION_LIMIT = 120
 WINDOW_SECONDS = 60
 
 

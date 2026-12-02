@@ -5,11 +5,13 @@ delete forever, drafts, schedule send, and tickets raised from mail."""
 from __future__ import annotations
 
 import builtins
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from app.database.connectivity import database_pool
@@ -221,13 +223,21 @@ class MailRepository:
         card: dict[str, Any] | None = None,
         starred: bool = False,
         category: str | None = None,
+        *,
+        connection: Connection[Any] | None = None,
     ) -> UUID:
         """recipients: user ids (all To) or (user id, TO|CC|BCC) pairs. `card` is the mail's
         structured layout (title, rows, table, button) for app mails. `starred`: already
-        starred for the recipients (a priority mail). `category`: PRIMARY or UPDATES tab."""
+        starred for the recipients (a priority mail). `category`: PRIMARY or UPDATES tab.
+        A supplied connection keeps the new message in the caller's transaction."""
         pairs = [item if isinstance(item, tuple) else (item, "TO") for item in recipients]
         message_id = uuid4()
-        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+        transaction = (
+            nullcontext(connection)
+            if connection is not None
+            else database_pool.connection(timeout=3)
+        )
+        with transaction as active_connection, active_connection.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO mail_messages (id, company_id, sender_id, thread_id, reply_to_id, kind, "
                 "subject, body, link, status, scheduled_at, card, category, created_at) "

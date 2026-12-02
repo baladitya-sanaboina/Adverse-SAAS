@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from unittest.mock import create_autospec
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from app.repositories.application_repository import ApplicationRepository
 from app.repositories.authentication_repository import (
     AuthenticationRepository,
@@ -12,6 +14,20 @@ from app.schemas.applications import ApplicationFilters, ApplicationList
 from app.schemas.authentication import AuthContext
 from app.services.application_service import APPLICATION_ADMIN_EMAIL, ApplicationService
 from app.services.authentication_service import AuthenticationError
+
+
+class ApplicationFilterTests(unittest.TestCase):
+    def test_accepts_a_salary_range_and_unanswered_setup(self):
+        filters = ApplicationFilters(
+            salary_min=0, salary_max=20000, setup="Unanswered", lang=" తెలుగు "
+        )
+        self.assertEqual((filters.salary_min, filters.salary_max), (0, 20000))
+        self.assertEqual(filters.setup, "Unanswered")
+        self.assertEqual(filters.lang, "తెలుగు")
+
+    def test_rejects_reversed_salary_range(self):
+        with self.assertRaisesRegex(ValidationError, "minimum salary"):
+            ApplicationFilters(salary_min=30000, salary_max=20000)
 
 
 class ApplicationAccessTests(unittest.TestCase):
@@ -71,3 +87,14 @@ class ApplicationAccessTests(unittest.TestCase):
                 self.assertEqual(error.exception.status_code, 403)
 
         self.repository.list.assert_not_called()
+
+    def test_only_the_named_admin_can_delete_an_application_in_their_company(self):
+        application_id = uuid4()
+        owner = self.context(APPLICATION_ADMIN_EMAIL, "COMPANY_ADMIN")
+        self.service.delete_for_admin(owner, application_id)
+
+        other_admin = self.context("other-admin@adverseindia.com", "COMPANY_ADMIN")
+        with self.assertRaises(AuthenticationError) as error:
+            self.service.delete_for_admin(other_admin, application_id)
+        self.assertEqual(error.exception.status_code, 403)
+        self.repository.delete.assert_called_once_with(self.company_id, application_id)

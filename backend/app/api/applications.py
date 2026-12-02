@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
@@ -61,3 +62,9 @@ def list_applications(
 ) -> ApplicationList:
     response.headers["Cache-Control"] = "no-store"
     return application_service.list_for_admin(context, filters)
+
+
+@router.delete("/{application_id}", status_code=204, summary="Delete a Video Editor application")
+def delete_application(application_id: UUID, context: AuthenticatedContext) -> Response:
+    application_service.delete_for_admin(context, application_id)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
