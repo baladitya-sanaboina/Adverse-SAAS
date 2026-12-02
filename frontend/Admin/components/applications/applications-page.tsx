@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, FileSearch, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, FileSearch, RefreshCw } from "lucide-react";
+import { SheetHeader, TaskSheet } from "@loopless-shared/production/task-board-ui";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
@@ -42,7 +43,9 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
   const resultKey = `${revision}:${requestUrl}`;
   const current = result?.key === resultKey ? result : null;
   const data = current?.data;
-  const openId = expandedId === undefined && data?.total === 1 ? data.items[0]?.id : expandedId;
+  // The full application opens in the side sheet, like Tasks and Invoices (owner request 2026-12-02).
+  const openId = expandedId ?? null;
+  const openApplication = data?.items.find((item) => item.id === openId) ?? null;
   const start = data?.total ? (data.page - 1) * data.page_size + 1 : 0;
   const end = data ? Math.min(data.page * data.page_size, data.total) : 0;
   const hasFilters = Object.entries(filters).some(([key, value]) => key !== "sort" && value.trim());
@@ -276,7 +279,6 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
                   </div>
                   {data.items.map((application) => {
                     const isOpen = application.id === openId;
-                    const detailsId = `application-details-${application.id}`;
                     return (
                       <div key={application.id} className="application-result" role="rowgroup">
                         <article role="row">
@@ -308,17 +310,13 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
                             <button
                               type="button"
                               className="management-secondary-action application-details-toggle"
-                              aria-controls={detailsId}
+                              aria-haspopup="dialog"
                               aria-expanded={isOpen}
-                              aria-label={
-                                isOpen
-                                  ? `Hide full application for ${application.name}`
-                                  : `View full application for ${application.name}`
-                              }
-                              onClick={() => setExpandedId(isOpen ? null : application.id)}
+                              aria-label={`View full application for ${application.name}`}
+                              onClick={() => setExpandedId(application.id)}
                             >
-                              {isOpen ? "Hide full application" : "View full application"}
-                              <ChevronDown aria-hidden="true" />
+                              <Eye aria-hidden="true" />
+                              View application
                             </button>
                             <CrudActionButtons
                               remove={{
@@ -328,11 +326,6 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
                             />
                           </div>
                         </article>
-                        <div id={detailsId} className="application-detail-row" role="row" hidden={!isOpen}>
-                          <div role="cell" aria-colspan={6}>
-                            {isOpen && <ApplicationDetails application={application} />}
-                          </div>
-                        </div>
                       </div>
                     );
                   })}
@@ -363,6 +356,18 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
           if (event.key === "Escape") cancelDeletion();
         }}
       >
+        {openApplication && (
+          <TaskSheet label="Application" onClose={() => setExpandedId(null)}>
+            <SheetHeader
+              eyebrow={`APPLICATION · ${openApplication.reference}`}
+              title={openApplication.name}
+              onClose={() => setExpandedId(null)}
+            />
+            <div className="application-sheet-body">
+              <ApplicationDetails application={openApplication} />
+            </div>
+          </TaskSheet>
+        )}
         <ConfirmationDialog
           open={Boolean(deleteTarget)}
           title={`Delete application from ${deleteTarget?.name ?? "this candidate"}?`}

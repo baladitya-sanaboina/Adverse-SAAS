@@ -223,3 +223,8 @@
     grid-column: 1 / -1;
   }
 }
+
+/* The full application opens in the side sheet (owner request 2026-12-02). */
+.application-sheet-body {
+  padding: 0 24px 24px;
+}
