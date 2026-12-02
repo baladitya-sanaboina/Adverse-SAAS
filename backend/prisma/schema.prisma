@@ -70,6 +70,8 @@ model Company {
   subscriptionPlan    String                         @map("subscription_plan")
   status              CompanyStatus                  @default(ACTIVE)
   contactEmail        String?                        @unique @map("contact_email")
+  /// The Admin dashboard's "Show amounts" password, hashed (2026-12-02); empty = 3422.
+  moneyPasswordHash   String?                        @map("money_password_hash") @db.VarChar(255)
   phone               String?
   address             String?
   website             String?

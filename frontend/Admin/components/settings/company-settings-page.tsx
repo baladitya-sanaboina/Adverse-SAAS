@@ -22,6 +22,7 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { IntegrationsSettings, WorkflowSettings } from "@/components/settings/integrations-workflow-settings";
 import { ServicesPricingSettings } from "@/components/settings/services-pricing-settings";
 import { PhoneInput } from "@loopless-shared/forms/phone-input";
+import { MoneyPasswordSettings } from "@/components/settings/money-password-settings";
 
 type Settings = {
   company_id: string;
@@ -388,6 +389,7 @@ export function CompanySettingsPage() {
                         />
                       </Field>
                     </Fields>
+                    <MoneyPasswordSettings />
                   </>
                 )}
                 {tab === "regional" && (

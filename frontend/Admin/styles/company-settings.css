@@ -1192,3 +1192,82 @@
     margin: 0;
   }
 }
+
+/* Show amounts password (owner request 2026-12-02). */
+.money-password-card {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.money-password-card > header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.money-password-card > header svg {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  color: #0876ed;
+}
+
+.money-password-card h3 {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.money-password-card header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.money-password-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.money-password-fields label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.money-password-fields input {
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--foreground);
+  background: var(--surface);
+}
+
+.money-password-message {
+  margin: 0;
+  color: #b74858;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.money-password-message.ok {
+  color: #287150;
+}
+
+.money-password-card > button {
+  justify-self: start;
+}
+
+@media (max-width: 760px) {
+  .money-password-fields {
+    grid-template-columns: 1fr;
+  }
+}

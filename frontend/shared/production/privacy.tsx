@@ -28,7 +28,15 @@ export const MASK = "••••";
 type Privacy = { hidden: boolean; toggle: () => void };
 const PrivacyContext = createContext<Privacy>({ hidden: false, toggle: () => {} });
 
-export function MoneyPrivacy({ children, password }: { children: ReactNode; password?: string }) {
+export function MoneyPrivacy({
+  children,
+  password,
+}: {
+  children: ReactNode;
+  /** A fixed password, or a check done by the server (2026-12-02: the Admin's is changed in
+   * Company settings and checked by the server). */
+  password?: string | ((value: string) => Promise<boolean>);
+}) {
   const [hidden, setHidden] = useState(true);
   const [asking, setAsking] = useState(false);
   const toggle = useCallback(() => {
@@ -58,12 +66,13 @@ function PasswordGate({
   onClose,
   onUnlock,
 }: {
-  password: string;
+  password: string | ((value: string) => Promise<boolean>);
   onClose: () => void;
   onUnlock: () => void;
 }) {
   const [value, setValue] = useState("");
   const [wrong, setWrong] = useState(false);
+  const [checking, setChecking] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -75,9 +84,12 @@ function PasswordGate({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (value === password) onUnlock();
+    setChecking(true);
+    const right = typeof password === "string" ? value === password : await password(value).catch(() => false);
+    setChecking(false);
+    if (right) onUnlock();
     else {
       setWrong(true);
       setValue("");
@@ -96,7 +108,7 @@ function PasswordGate({
         role="dialog"
         aria-modal="true"
         aria-labelledby="privacy-gate-title"
-        onSubmit={submit}
+        onSubmit={(event) => void submit(event)}
       >
         <button type="button" className="privacy-gate-close" aria-label="Cancel" onClick={onClose}>
           <X aria-hidden="true" />
@@ -125,7 +137,7 @@ function PasswordGate({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={!value}>
+          <button type="submit" className="primary" disabled={!value || checking}>
             Show
           </button>
         </div>
