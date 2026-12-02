@@ -35,7 +35,7 @@ _TASK_COLUMNS = """
     t.assigned_at, t.started_at, t.submitted_at, t.approved_at, t.completed_at, t.cancelled_at,
     (SELECT COUNT(*) FROM task_files tf WHERE tf.task_id = t.id)::int,
     (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id)::int,
-    t.package_id
+    t.package_id, t.submission_url
 """
 _TASK_FROM = """
     FROM tasks t
@@ -71,6 +71,7 @@ _UPDATABLE_COLUMNS = frozenset(
         "approved_at",
         "completed_at",
         "cancelled_at",
+        "submission_url",
     }
 )
 _ENUM_CASTS = {
@@ -121,6 +122,7 @@ class TaskRow:
     files_count: int = 0
     comments_count: int = 0
     package_id: UUID | None = None  # set when a monthly package covered this video
+    submission_url: str | None = None  # link to the finished video, or "N/A" (2026-12-02)
 
     @property
     def code(self) -> str:

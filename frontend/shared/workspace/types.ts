@@ -10,6 +10,8 @@ import type {
 } from "../production/types";
 
 export type WorkerTask = {
+  /** Link to the finished video, or "N/A", given at submission (2026-12-02). */
+  submission_url?: string | null;
   id: string;
   code: string;
   title: string;

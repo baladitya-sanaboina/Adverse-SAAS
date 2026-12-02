@@ -1317,6 +1317,8 @@ model Task {
   createdById        String                 @map("created_by_id") @db.Uuid
   /// TASKS_PAGE, CALENDAR or IMPORT (2026-11-28): only Tasks-page tasks may be deleted.
   source             String                 @default("TASKS_PAGE") @db.VarChar(12)
+  /// Link to the finished video, or "N/A", given when the task is submitted (2026-12-02).
+  submissionUrl      String?                @map("submission_url") @db.VarChar(1000)
   assignedAt         DateTime?              @map("assigned_at")
   startedAt          DateTime?              @map("started_at")
   submittedAt        DateTime?              @map("submitted_at")

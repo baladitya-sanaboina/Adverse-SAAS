@@ -284,7 +284,7 @@ export function CalendarSheet({
   const [adding, setAdding] = useState(false);
   const readOnly = role === "STAFF";
   const showTicket = role !== "CLIENT";
-  const columns = 12 + (showClient ? 1 : 0) + (showTicket ? 1 : 0) + 1;
+  const columns = 13 + (showClient ? 1 : 0) + (showTicket ? 1 : 0) + 1;
 
   async function add() {
     const values = { ...draft, entry_date: draft.entry_date || nextDate, title: draft.title.trim() };
@@ -320,6 +320,7 @@ export function CalendarSheet({
             <th>Youtube-Post</th>
             <th>Script</th>
             <th>PDF&apos;s LINKS</th>
+            <th>Delivered link</th>
             {showTicket && <th>Ticket</th>}
             <th aria-label="Open" />
           </tr>
@@ -340,15 +341,10 @@ export function CalendarSheet({
                 className={rowClass || undefined}
                 title={entry.added_by_team ? `Added by ${entry.created_by_name} (team)` : undefined}
               >
-                <EditCell
-                  value={entry.entry_date}
-                  display={sheetDate(entry.entry_date)}
-                  type="date"
-                  disabled={locked}
-                  disabledTitle={lockedTitle}
-                  className="date"
-                  onSave={(value) => value && onEdit(entry, "entry_date", value)}
-                />
+                {/* The date changes only from the opened entry (owner request 2026-12-02). */}
+                <td className="sheet-cell date" title="Open the row to change its date">
+                  {sheetDate(entry.entry_date)}
+                </td>
                 <td className="sheet-cell muted">Week-{week}</td>
                 <td className="sheet-cell muted">{day}</td>
                 {showClient && <td className="sheet-cell muted">{entry.client.name}</td>}
@@ -416,6 +412,23 @@ export function CalendarSheet({
                     />
                   </>
                 )}
+                {/* The finished video, from the task's submission (owner request 2026-12-02). */}
+                <td className="sheet-cell delivered">
+                  {entry.task?.delivered_url === "N/A" ? (
+                    <span className="sheet-placeholder">N/A</span>
+                  ) : entry.task?.delivered_url ? (
+                    <a
+                      href={entry.task.delivered_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="sheet-delivered"
+                    >
+                      Open video
+                    </a>
+                  ) : entry.no_post ? null : (
+                    <span className="sheet-placeholder">—</span>
+                  )}
+                </td>
                 {showTicket && (
                   <td className="sheet-cell ticket">
                     {entry.task ? (
@@ -492,6 +505,7 @@ export function CalendarSheet({
                 </div>
                 {hint && <small className="sheet-new-hint">{hint}</small>}
               </td>
+              <td className="sheet-cell" />
               {showTicket && <td className="sheet-cell" />}
               <td className="sheet-cell more">
                 <button type="button" aria-label="Add row" disabled={adding} onClick={() => void add()}>

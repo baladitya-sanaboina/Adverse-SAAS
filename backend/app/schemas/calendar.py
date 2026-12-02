@@ -32,6 +32,8 @@ class CalendarTaskRef(BaseModel):
     code: str
     title: str
     status: TaskStatus
+    # The finished video's link, or "N/A", given when the task was submitted (2026-12-02).
+    delivered_url: str | None = None
 
 
 class CalendarScriptRef(BaseModel):

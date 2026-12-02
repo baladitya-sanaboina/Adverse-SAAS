@@ -44,6 +44,8 @@ class CalendarEntryRow:
     service_name: str | None = None
     # Added by a manager or employee (owner request 2026-11-26: shown in another colour).
     added_by_team: bool = False
+    # The finished video's link (or "N/A") from its task's submission (2026-12-02).
+    delivered_url: str | None = None
 
 
 _SELECT = """
@@ -53,7 +55,7 @@ SELECT e.id, e.client_id, c.name, c.code, e.entry_date, e.title, e.reference_url
   e.task_id, t.number, t.title, t.status::text,
   COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.email, ''),
   e.created_at, e.updated_at, e.script_url, e.pdf_url, e.service_id, sv.name,
-  COALESCE(ur.code IN ('COMPANY_MANAGER', 'COMPANY_EMPLOYEE'), FALSE)
+  COALESCE(ur.code IN ('COMPANY_MANAGER', 'COMPANY_EMPLOYEE'), FALSE), t.submission_url
 FROM content_calendar_entries e
 JOIN clients c ON c.id = e.client_id
 LEFT JOIN company_services sv ON sv.id = e.service_id

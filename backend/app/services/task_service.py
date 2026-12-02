@@ -257,6 +257,7 @@ class TaskService:
             id=row.id,
             code=row.code,
             title=row.title,
+            submission_url=row.submission_url,
             description=row.description,
             priority=row.priority,
             status=row.status,
@@ -370,6 +371,7 @@ class TaskService:
             id=row.id,
             code=row.code,
             title=row.title,
+            submission_url=row.submission_url,
             description=row.description,
             priority=row.priority,
             status=row.status,
@@ -891,6 +893,24 @@ class TaskService:
                 approved_at=row.approved_at,
             )
         )
+        if target == "SUBMITTED":
+            # The finished video's link, or N/A (owner request 2026-12-02).
+            link = (request.submission_url or "").strip()
+            if link.upper() in ("N/A", "NA"):
+                link = "N/A"
+            elif not link:
+                raise AuthenticationError(
+                    422,
+                    "SUBMISSION_LINK_REQUIRED",
+                    "Add the link to the finished video, or choose N/A.",
+                )
+            elif not link.lower().startswith(("http://", "https://")):
+                raise AuthenticationError(
+                    422,
+                    "SUBMISSION_LINK_INVALID",
+                    "The link should start with https:// (or choose N/A).",
+                )
+            updates["submission_url"] = link
         return TaskMutation(updates=updates, status_change=(row.status, target, request.note))
 
     def _mutate(self, company_id: UUID, task_id: UUID, actor_id: UUID, plan: object) -> None:

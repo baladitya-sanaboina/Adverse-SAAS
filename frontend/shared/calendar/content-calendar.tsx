@@ -64,7 +64,8 @@ export type CalendarEntry = {
   edited: boolean;
   edited_manual: boolean;
   script: { file_name: string; size_bytes: number } | null;
-  task: { id: string; code: string; title: string; status: TaskStatus } | null;
+  /** delivered_url: the finished video's link, or "N/A", given at submission (2026-12-02). */
+  task: { id: string; code: string; title: string; status: TaskStatus; delivered_url?: string | null } | null;
   // Added by a manager or employee: shown in the team colour (owner request 2026-11-26).
   added_by_team?: boolean;
   created_by_name: string;
@@ -247,6 +248,14 @@ export function ContentCalendarPage({ role }: { role: Role }) {
   }, [load]);
 
   useLiveRefresh(["calendar.", "task."], () => void load());
+
+  // Refresh button (owner request 2026-12-02): reload rows and ticks on demand.
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
 
   useEffect(() => {
     if (role === "STAFF") {
@@ -488,6 +497,16 @@ export function ContentCalendarPage({ role }: { role: Role }) {
                   />
                 </div>
               )}
+              <button
+                type="button"
+                className="cal-btn"
+                onClick={() => void refresh()}
+                disabled={refreshing}
+                aria-label="Refresh the calendar"
+                title="Refresh"
+              >
+                <RefreshCw className={refreshing ? "spin" : undefined} /> Refresh
+              </button>
               <div className="cal-view-toggle" role="group" aria-label="View">
                 <button
                   type="button"
@@ -772,8 +791,9 @@ export function ContentCalendarPage({ role }: { role: Role }) {
           defaultClient={!staff || createClients.has(clientFilter) ? clientFilter : ""}
           onClose={() => setEditor(null)}
           onSaved={(entry, message) => {
-            saved(entry, message);
-            setEditor({ entry, date: entry.entry_date });
+            // Saved: say so and close the box (owner request 2026-12-02).
+            saved(entry, `✓ ${message}`);
+            setEditor(null);
           }}
           onCreated={(entry) => {
             saved(entry, "Entry added.");
