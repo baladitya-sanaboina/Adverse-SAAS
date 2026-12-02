@@ -104,3 +104,18 @@ The GitHub Actions workflow deploys only a `main` commit that passed both CI job
 The first release can also be deployed manually after configuring the GitHub SSH key and repository secrets described in [CI/CD](CI-CD.md). The VPS has no GitHub token and does not clone the repository; the workflow remains compatible when the repo becomes private.
 
 Persistent uploads live in `/opt/adverse/shared/storage` and `/opt/adverse/shared/private-storage` across releases. Back up those directories and the PostgreSQL database outside the VPS.
+
+## Video editor application form
+
+Deploy the release through `dev` and `main` as usual so it includes the form and its database migration. The form is available for testing at `https://dev-api.adverseindia.com/public/video-editor-application-form` after the `dev` deploy.
+
+Add an A record named `form` to `adverseindia.com` with the same VPS IP as `admin.adverseindia.com`. After the production deploy, install the form site on the VPS once:
+
+```bash
+sudo install -D -o root -g root -m 0644 /opt/adverse/current/ops/caddy/adverse-form.caddy /etc/caddy/sites.d/adverse-form.caddy
+sudo bash -c 'set -a; . /etc/adverse/domains.env; set +a; caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile'
+sudo systemctl reload caddy
+curl --fail --silent --show-error -o /dev/null https://form.adverseindia.com/
+```
+
+Applicants use `https://form.adverseindia.com/`. The existing backend stores their answers in PostgreSQL, and `admin@adverseindia.com` can review them in **Applications** in the Admin sidebar.

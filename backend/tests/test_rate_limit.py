@@ -5,6 +5,7 @@ import json
 import unittest
 from collections.abc import MutableMapping
 from typing import Any
+from unittest.mock import patch
 
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
@@ -31,15 +32,22 @@ class FakeRedis:
 class Api:
     """Sends requests straight through the ASGI app (no test client package needed)."""
 
-    def __init__(self, redis: FakeRedis, limit: int = 3) -> None:
+    def __init__(self, redis: FakeRedis, limit: int = 3, public_form: bool = False) -> None:
         async def ok(_: Any) -> PlainTextResponse:
             return PlainTextResponse("ok")
 
         app = Starlette(routes=[Route("/thing", ok, methods=["GET", "POST"])])
-        app.add_middleware(RateLimitMiddleware, limit=limit, redis=redis)  # type: ignore[arg-type]
+        app.add_middleware(
+            RateLimitMiddleware,
+            limit=limit,
+            redis=redis,  # type: ignore[arg-type]
+            public_submission_path="/thing" if public_form else None,
+        )
         self.app = app
 
-    def call(self, method: str, token: str | None = None) -> tuple[int, dict[str, str], bytes]:
+    def call(
+        self, method: str, token: str | None = None, address: str = "127.0.0.1"
+    ) -> tuple[int, dict[str, str], bytes]:
         sent: list[MutableMapping[str, Any]] = []
 
         async def receive() -> dict[str, Any]:
@@ -59,7 +67,7 @@ class Api:
             "raw_path": b"/thing",
             "query_string": b"",
             "headers": headers,
-            "client": ("127.0.0.1", 1),
+            "client": (address, 1),
             "server": ("test", 80),
         }
         asyncio.run(self.app(scope, receive, send))
@@ -84,6 +92,14 @@ class RateLimitTest(unittest.TestCase):
     def test_requests_without_a_token_are_left_to_the_flow_limits(self) -> None:
         api = Api(FakeRedis(), limit=1)
         self.assertEqual([api.call("POST")[0] for _ in range(3)], [200, 200, 200])
+
+    @patch("app.middleware.rate_limit.PUBLIC_SUBMISSION_LIMIT", 2)
+    def test_public_form_submissions_have_an_address_limit(self) -> None:
+        api = Api(FakeRedis(), public_form=True)
+        self.assertEqual([api.call("POST")[0] for _ in range(3)], [200, 200, 429])
+        self.assertEqual(api.call("POST", token="different-token")[0], 429)
+        self.assertEqual(api.call("POST", address="127.0.0.2")[0], 200)
+        self.assertEqual(api.call("GET")[0], 200)
 
     def test_redis_down_lets_requests_through(self) -> None:
         api = Api(FakeRedis(broken=True), limit=1)
