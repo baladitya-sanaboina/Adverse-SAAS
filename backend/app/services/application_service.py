@@ -1,5 +1,6 @@
 import re
 from decimal import Decimal
+from uuid import UUID
 
 from app.repositories.application_repository import ApplicationRepository, SubmissionConflict
 from app.repositories.authentication_repository import AuthenticationRepository
@@ -11,6 +12,7 @@ from app.schemas.applications import (
     VideoEditorSubmission,
 )
 from app.schemas.authentication import AuthContext
+from app.services import realtime
 from app.services.authentication_service import AuthenticationError
 
 APPLICATION_ADMIN_EMAIL = "admin@adverseindia.com"
@@ -62,11 +64,12 @@ class ApplicationService:
                 "Applications are temporarily unavailable. Please try again later.",
             )
         try:
-            return self.repository.create(
+            receipt, message_id = self.repository.create(
                 owner.company_id,
                 submission.submission_id,
                 submission.model_dump(exclude={"submission_id"}, mode="json"),
                 _salary_amount(submission.rate),
+                owner.id,
             )
         except SubmissionConflict as error:
             raise AuthenticationError(
@@ -74,8 +77,25 @@ class ApplicationService:
                 "APPLICATION_ANSWERS_CHANGED",
                 "These answers differ from the previous submission. Please try again.",
             ) from error
+        if message_id is not None:
+            realtime.publish(
+                [owner.id],
+                "mail.new",
+                {
+                    "message_id": str(message_id),
+                    "subject": f"New Video Editor application · {receipt.reference}",
+                    "title": "New mail from Adverse",
+                },
+            )
+        return receipt
 
     def list_for_admin(self, context: AuthContext, filters: ApplicationFilters) -> ApplicationList:
+        return self.repository.list(self._admin_company(context), filters)
+
+    def delete_for_admin(self, context: AuthContext, application_id: UUID) -> None:
+        self.repository.delete(self._admin_company(context), application_id)
+
+    def _admin_company(self, context: AuthContext) -> UUID:
         if context.role == "COMPANY_ADMIN" and context.company_id is not None:
             owner = self.users.find_user_by_id(context.user_id)
             if (
@@ -83,11 +103,11 @@ class ApplicationService:
                 and owner.email.lower() == APPLICATION_ADMIN_EMAIL
                 and owner.company_id == context.company_id
             ):
-                return self.repository.list(context.company_id, filters)
+                return context.company_id
         raise AuthenticationError(
             403,
             "APPLICATIONS_ACCESS_REQUIRED",
-            "This account cannot view job applications.",
+            "This account cannot manage job applications.",
         )
 
 

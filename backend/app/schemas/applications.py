@@ -57,7 +57,7 @@ StartAvailability = Literal[
     "More than a month",
 ]
 Turnaround = Literal["Within 24 hours", "1–2 days", "3–5 days", "Over 5 days"]
-YesNo = Literal["Yes", "No"]
+SetupFilter = Literal["Yes", "No", "Unanswered"]
 MAX_SALARY_AMOUNT = 2_147_483_647
 
 
@@ -139,11 +139,13 @@ class ApplicationFilters(BaseModel):
     level: ExperienceLevel | None = None
     start: StartAvailability | None = None
     turn: Turnaround | None = None
-    setup: YesNo | None = None
+    setup: SetupFilter | None = None
     tool: EditingTool | None = None
     video_type: VideoType | None = None
     extra: ExtraSkill | None = None
     city: str = Field(default="", max_length=160)
+    lang: str = Field(default="", max_length=240)
+    salary_min: int | None = Field(default=None, ge=0, le=MAX_SALARY_AMOUNT)
     salary_max: int | None = Field(default=None, ge=0, le=MAX_SALARY_AMOUNT)
     date_from: date | None = None
     date_to: date | None = None
@@ -152,13 +154,19 @@ class ApplicationFilters(BaseModel):
     page_size: int = Field(default=25, ge=1, le=100)
 
     @model_validator(mode="after")
-    def valid_dates(self) -> Self:
+    def valid_ranges(self) -> Self:
         if (
             self.date_from is not None
             and self.date_to is not None
             and self.date_from > self.date_to
         ):
             raise ValueError("The start date must be on or before the end date.")
+        if (
+            self.salary_min is not None
+            and self.salary_max is not None
+            and self.salary_min > self.salary_max
+        ):
+            raise ValueError("The minimum salary must be at or below the maximum salary.")
         return self
 
 

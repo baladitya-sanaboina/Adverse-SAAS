@@ -1,4 +1,8 @@
+import logging
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -7,12 +11,35 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.database.connectivity import database_pool
+from app.repositories.mail_repository import MailRepository
 from app.schemas.applications import (
     ApplicationFilters,
     ApplicationList,
     ApplicationReceipt,
     VideoEditorApplication,
 )
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ApplicationNotice:
+    application_id: UUID
+    reference: str
+    name: str
+
+    @property
+    def subject(self) -> str:
+        return f"New Video Editor application · {self.reference}"
+
+    @property
+    def summary(self) -> str:
+        name = " ".join(self.name.split())
+        return f"{name} submitted a Video Editor application."
+
+    @property
+    def link(self) -> str:
+        return f"/applications?search={self.reference}"
 
 
 class SubmissionConflict(Exception):
@@ -26,7 +53,8 @@ class ApplicationRepository:
         submission_id: UUID,
         answers: dict[str, Any],
         salary_amount: int | None,
-    ) -> ApplicationReceipt:
+        inbox_recipient_id: UUID,
+    ) -> tuple[ApplicationReceipt, UUID | None]:
         application_id = uuid4()
         reference = f"ADV-{application_id.hex[:16].upper()}"
         parameters = {
@@ -44,9 +72,10 @@ class ApplicationRepository:
             cursor.execute(
                 """
                 INSERT INTO video_editor_applications
-                  (id, company_id, submission_id, reference, answers, salary_amount)
+                  (id, company_id, submission_id, reference, answers, salary_amount,
+                   careers_email_due_at)
                 VALUES (%(id)s, %(company_id)s, %(submission_id)s,
-                        %(reference)s, %(answers)s, %(salary_amount)s)
+                        %(reference)s, %(answers)s, %(salary_amount)s, NOW())
                 ON CONFLICT (company_id, submission_id) DO NOTHING
                 RETURNING reference, submitted_at
                 """,
@@ -54,23 +83,97 @@ class ApplicationRepository:
             )
             row = cursor.fetchone()
             if row is not None:
-                return ApplicationReceipt.model_validate(row)
+                notice = ApplicationNotice(application_id, reference, answers["name"])
+                message_id = MailRepository().create(
+                    company_id,
+                    None,
+                    [inbox_recipient_id],
+                    notice.subject,
+                    f"{notice.summary}\n\nReference: {reference}",
+                    kind="SYSTEM",
+                    link=notice.link,
+                    category="PRIMARY",
+                    connection=connection,
+                )
+                return ApplicationReceipt.model_validate(row), message_id
 
             cursor.execute(
                 """
                 SELECT reference, submitted_at FROM video_editor_applications
                 WHERE company_id = %(company_id)s AND submission_id = %(submission_id)s
-                  AND answers = %(answers)s
+                  AND (deleted_at IS NOT NULL OR answers = %(answers)s)
                 """,
                 parameters,
             )
             row = cursor.fetchone()
             if row is None:
                 raise SubmissionConflict
-            return ApplicationReceipt.model_validate(row)
+            return ApplicationReceipt.model_validate(row), None
+
+    def delete(self, company_id: UUID, application_id: UUID) -> None:
+        # Keep the receipt identity so a concurrent or late retry cannot recreate the answers.
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE video_editor_applications
+                SET deleted_at = clock_timestamp(), answers = '{}'::jsonb,
+                    salary_amount = NULL, careers_email_due_at = NULL
+                WHERE company_id = %s AND id = %s AND deleted_at IS NULL
+                """,
+                (company_id, application_id),
+            )
+
+    def deliver_next_careers_email(self, send: Callable[[ApplicationNotice], bool]) -> bool:
+        """Claim one due email for this worker and retain it for retry on SMTP failure."""
+        with (
+            database_pool.connection(timeout=3) as connection,
+            connection.cursor(row_factory=dict_row) as cursor,
+        ):
+            cursor.execute(
+                """
+                SELECT id, reference, answers ->> 'name' AS name, careers_email_attempts
+                FROM video_editor_applications
+                WHERE careers_email_due_at <= NOW()
+                ORDER BY careers_email_due_at, id
+                LIMIT 1 FOR UPDATE SKIP LOCKED
+                """
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return False
+
+            notice = ApplicationNotice(row["id"], row["reference"], row["name"])
+            try:
+                delivered = send(notice)
+            except Exception:
+                logger.warning("Careers email failed for %s", notice.reference, exc_info=True)
+                delay = timedelta(seconds=30 * 2 ** min(row["careers_email_attempts"], 7))
+                cursor.execute(
+                    """
+                    UPDATE video_editor_applications
+                    SET careers_email_due_at = clock_timestamp() + %s,
+                        careers_email_attempts = careers_email_attempts + 1
+                    WHERE id = %s
+                    """,
+                    (delay, notice.application_id),
+                )
+            else:
+                cursor.execute(
+                    """
+                    UPDATE video_editor_applications
+                    SET careers_email_due_at = NULL,
+                        careers_email_sent_at = CASE WHEN %s THEN clock_timestamp() ELSE NULL END
+                    WHERE id = %s
+                    """,
+                    (delivered, notice.application_id),
+                )
+            return True
 
     def list(self, company_id: UUID, filters: ApplicationFilters) -> ApplicationList:
-        conditions: list[sql.Composable] = [sql.SQL("company_id = %(company_id)s")]
+        conditions: list[sql.Composable] = [
+            sql.SQL("company_id = %(company_id)s"),
+            sql.SQL("deleted_at IS NULL"),
+        ]
         parameters = {
             **filters.model_dump(),
             "company_id": company_id,
@@ -81,9 +184,13 @@ class ApplicationRepository:
                 sql.SQL(
                     """
                     (
-                        STRPOS(LOWER(CONCAT_WS(' ', reference, answers ->> 'name',
-                          answers ->> 'email', answers ->> 'phone', answers ->> 'city')),
-                          LOWER(%(search)s)) > 0
+                        NOT EXISTS (
+                            SELECT 1 FROM unnest(%(search_terms)s::text[]) AS terms(term)
+                            WHERE STRPOS(LOWER(CONCAT_WS(' ', reference, answers ->> 'name',
+                              answers ->> 'email', answers ->> 'phone', answers ->> 'city',
+                              answers ->> 'lang', answers ->> 'types', answers ->> 'tools',
+                              answers ->> 'extras', answers ->> 'level')), LOWER(term)) = 0
+                        )
                         OR (%(phone_search)s <> '' AND
                             STRPOS(REGEXP_REPLACE(answers ->> 'phone', '[^0-9]', '', 'g'),
                               %(phone_search)s) > 0)
@@ -91,18 +198,28 @@ class ApplicationRepository:
                     """
                 )
             )
+            parameters["search_terms"] = filters.search.split()
             parameters["phone_search"] = (
                 re.sub(r"[^0-9]", "", filters.search)
                 if re.fullmatch(r"[0-9+() .-]+", filters.search)
                 else ""
             )
-        if filters.city:
-            conditions.append(sql.SQL("STRPOS(LOWER(answers ->> 'city'), LOWER(%(city)s)) > 0"))
-        for key in ("level", "start", "turn", "setup"):
+        for key in ("city", "lang"):
+            if parameters[key]:
+                conditions.append(
+                    sql.SQL("STRPOS(LOWER(answers ->> {}), LOWER({})) > 0").format(
+                        sql.Literal(key), sql.Placeholder(key)
+                    )
+                )
+        for key in ("level", "start", "turn"):
             if parameters[key] is not None:
                 conditions.append(
                     sql.SQL("answers ->> {} = {}").format(sql.Literal(key), sql.Placeholder(key))
                 )
+        if filters.setup is not None:
+            conditions.append(sql.SQL("COALESCE(answers ->> 'setup', '') = %(setup)s"))
+            if filters.setup == "Unanswered":
+                parameters["setup"] = ""
         for field, key in (("types", "video_type"), ("tools", "tool"), ("extras", "extra")):
             if parameters[key] is not None:
                 conditions.append(
@@ -110,6 +227,8 @@ class ApplicationRepository:
                         sql.Literal(field), sql.Placeholder(key)
                     )
                 )
+        if filters.salary_min is not None:
+            conditions.append(sql.SQL("salary_amount >= %(salary_min)s"))
         if filters.salary_max is not None:
             conditions.append(sql.SQL("salary_amount <= %(salary_max)s"))
         if filters.date_from is not None:

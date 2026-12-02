@@ -130,7 +130,8 @@ class EmailService:
         except Exception:  # noqa: BLE001 - without Redis, send rather than lose the mail
             return True
 
-    def _send(self, message: EmailMessage, *, once_key: str | None = None) -> None:
+    def _send(self, message: EmailMessage, *, once_key: str | None = None) -> bool:
+        """Return whether SMTP accepted the message for delivery."""
         recipients = self._real_recipients(message)
         if not settings.mail_delivery_enabled:
             allowed = {
@@ -141,15 +142,15 @@ class EmailService:
             recipients = [address for address in recipients if address.lower() in allowed]
             if not recipients:
                 logger.info("Mail '%s' not sent: delivery is off on this site.", message["Subject"])
-                return
+                return False
         if not recipients:
             logger.info(
                 "Mail '%s' not sent: only test accounts were addressed.", message["Subject"]
             )
-            return
+            return False
         if not self._first_time(once_key):
             logger.info("Mail '%s' skipped: already sent recently.", message["Subject"])
-            return
+            return False
         if "From" in message:
             message.replace_header("From", self._sender())
         else:
@@ -186,6 +187,7 @@ class EmailService:
             if username:
                 client.login(username, password)
             client.send_message(message, to_addrs=recipients)
+        return True
 
     def is_ready(self) -> bool:
         if not settings.mail_delivery_enabled:

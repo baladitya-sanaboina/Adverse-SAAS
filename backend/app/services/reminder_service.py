@@ -17,7 +17,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.database.connectivity import database_pool
-from app.services import realtime
+from app.services import application_mail_service, realtime
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +197,9 @@ _stop = threading.Event()
 def start() -> None:
     threading.Thread(target=_loop, args=(_stop,), name="reminders", daemon=True).start()
     threading.Thread(target=_mail_loop, args=(_stop,), name="mail-schedule", daemon=True).start()
+    threading.Thread(
+        target=application_mail_service.run, args=(_stop,), name="careers-mail", daemon=True
+    ).start()
 
 
 def stop() -> None:
