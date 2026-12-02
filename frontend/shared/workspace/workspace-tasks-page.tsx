@@ -49,6 +49,7 @@ import { useLiveRefresh } from "../realtime/realtime";
 import "../styles/organization.css";
 import "../styles/service-pricing-settings.css";
 import "../styles/production.css";
+import { Toast } from "../feedback/toast";
 
 const COLUMNS: TaskStatus[] = ["ASSIGNED", "IN_PROGRESS", "SUBMITTED", "REVIEW", "APPROVED", "COMPLETED", "CANCELLED"];
 const CLOSED: TaskStatus[] = ["APPROVED", "COMPLETED", "CANCELLED"];
@@ -252,7 +253,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
             ]}
           />
         </QuickFilters>
-        {notice && !openId && <div className="organization-notice">{notice}</div>}
+        <Toast message={notice} onClose={() => setNotice("")} />
         {error && <div className="organization-form-error">{error}</div>}
         {loading && items.length === 0 ? (
           <TableSkeleton />
@@ -411,7 +412,6 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
 
 function TaskDetail({
   id,
-  notice,
   onClose,
   onNotice,
   onChanged,
@@ -475,7 +475,7 @@ function TaskDetail({
         }
       />
       <StatusProgress status={task.status} />
-      {notice && <div className="organization-notice">{notice}</div>}
+
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">

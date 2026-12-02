@@ -10,6 +10,7 @@ import { ApplicationDetails, formatApplicationDate, type Application } from "./a
 import { ApplicationFilters, emptyApplicationFilters, type ApplicationFilter } from "./application-filters";
 import "@/styles/employee-directory.css";
 import "@/styles/applications.css";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type ApplicationsResponse = { items: Application[]; total: number; page: number; page_size: number };
 type ListResult = { key: string; data: ApplicationsResponse | null; error: string };
@@ -202,11 +203,7 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
               {deleteError}
             </div>
           )}
-          {notice && (
-            <div role="status" className="employee-directory-notice">
-              {notice}
-            </div>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
           <ApplicationFilters
             filters={filters}
             onChange={updateFilter}

@@ -15,6 +15,7 @@ import "@/styles/organization.css";
 import "@/styles/production.css";
 import "@/styles/payment-sheets-page.css";
 import "@/styles/client-access.css";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Level = "READ" | "WRITE" | "CREATE";
 type Person = { id: string; name: string; role: "MANAGER" | "EMPLOYEE"; code: string };
@@ -110,14 +111,7 @@ export function ClientAccessPage() {
       />
       <div className="dash-content">
         <section className="organization-workspace production-workspace" aria-live="polite">
-          {notice && (
-            <p className="sheets-notice" role="status">
-              {notice}
-              <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-                ×
-              </button>
-            </p>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {error ? (
             <div className="organization-state">
               <h3>{error}</h3>

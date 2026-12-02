@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   BellRing,
-  Check,
   ClipboardCheck,
   FolderKanban,
   LoaderCircle,
@@ -13,6 +12,7 @@ import {
   Unplug,
 } from "lucide-react";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Provider = "GOOGLE_DRIVE" | "SLACK" | "STRIPE";
 type Configuration = {
@@ -173,12 +173,7 @@ export function IntegrationsSettings() {
             : "Configure company-level integration behavior without storing provider secrets."}
         </p>
       </header>
-      {notice && (
-        <div className="day38-notice">
-          <Check />
-          {notice}
-        </div>
-      )}
+      <Toast message={notice} onClose={() => setNotice("")} />
       {error && <div className="day38-error">{error}</div>}
       {!draft ? (
         <div className="integration-grid">
@@ -354,12 +349,7 @@ export function WorkflowSettings() {
         </div>
         <p>Basic company workflow switches only. Automation rules and triggers are implemented later.</p>
       </header>
-      {notice && (
-        <div className="day38-notice">
-          <Check />
-          {notice}
-        </div>
-      )}
+      <Toast message={notice} onClose={() => setNotice("")} />
       {error && <div className="day38-error">{error}</div>}
       <div className="workflow-list">
         {options.map(([key, Icon, label, text]) => (

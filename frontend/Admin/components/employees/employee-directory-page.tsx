@@ -21,6 +21,7 @@ import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog"
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import type { CurrentUser } from "@/lib/auth/types";
 import "@/styles/employee-directory.css";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Employee = {
   id: string;
@@ -267,7 +268,7 @@ export function EmployeeDirectoryPage() {
               <RotateCcw /> Reset
             </button>
           </div>
-          {notice && <div className="employee-directory-notice">{notice}</div>}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {loading ? (
             <div className="employee-directory-loading" aria-label="Loading employees">
               {[0, 1, 2, 3].map((item) => (

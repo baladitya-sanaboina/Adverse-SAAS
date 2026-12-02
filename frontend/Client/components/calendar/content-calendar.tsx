@@ -33,6 +33,7 @@ import { MeetingCard, localDay, meetingTime, useMeetings } from "./meetings";
 import "@/styles/content-calendar.css";
 import { OrbitLoader } from "@/components/loader/orbit-loader";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@/components/feedback/toast";
 
 // STAFF: a manager or employee with access to some clients (owner request 2026-11-26). They see
 // those clients' calendars and, with Create access, add videos whose tickets are theirs.
@@ -616,14 +617,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
             </p>
           )}
 
-          {notice && (
-            <div className="cal-notice" role="status">
-              <span>{notice}</span>
-              <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-                <X />
-              </button>
-            </div>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
 
           {noAccess ? (
             <div className="cal-state">

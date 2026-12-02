@@ -30,6 +30,7 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import type { CurrentUser } from "@/lib/auth/types";
 import { PhoneInput } from "../forms/phone-input";
 import "@loopless-shared/styles/client-management.css";
+import { Toast } from "../feedback/toast";
 
 // Internal logins (Adverse IDs) use this domain (INTERNAL_EMAIL_DOMAIN on the server).
 const INTERNAL_DOMAIN = "adverseindia.com";
@@ -1014,11 +1015,7 @@ export function ClientManagementPage({
       />
       <div className="dash-content">
         <section className="client-management" aria-live="polite">
-          {notice && (
-            <div className="client-notice" role="status">
-              {notice}
-            </div>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {mode === "list" ? (
             <>
               <header className="management-toolbar">

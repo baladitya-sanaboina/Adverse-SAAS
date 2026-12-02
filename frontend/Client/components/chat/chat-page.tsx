@@ -72,6 +72,7 @@ import { STATUS_EVENT, announceStatus } from "./topbar-status";
 import "@/styles/chat.css";
 import { OrbitLoader } from "@/components/loader/orbit-loader";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@/components/feedback/toast";
 
 type Folder = "INBOX" | "CLIENTS" | "TEAM" | "DIRECT";
 type Tab = "ALL" | "UNREAD" | "MINE";
@@ -299,14 +300,7 @@ export function ChatPage({ role }: { role: ChatRole }) {
   return (
     <>
       <div className="chat-screen">
-        {notice && (
-          <div className="chat-notice" role="status">
-            <span>{notice}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-              <X />
-            </button>
-          </div>
-        )}
+        <Toast message={notice} onClose={() => setNotice("")} />
         <section className={`chat-app${active ? " thread-open" : ""}${isStaff ? "" : " client"}`} aria-label="Chat">
           {isStaff && (
             <nav className="chat-folders" aria-label="Chat folders">

@@ -9,6 +9,7 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { PermissionSelector, type PermissionModule } from "@/components/roles/permission-selector";
 import type { CurrentUser } from "@/lib/auth/types";
 import "@/styles/role-management.css";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Role = {
   id: string;
@@ -193,7 +194,7 @@ export function RoleManagementPage() {
       />
       <div className="dash-content">
         <section className="role-workspace" aria-live="polite">
-          {notice && <div className="role-notice">{notice}</div>}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {error && (
             <div className="role-error">
               <span>{error}</span>

@@ -7,6 +7,7 @@ import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog"
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import "@/styles/organization.css";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Kind = "departments" | "branches";
 type Item = {
@@ -197,7 +198,7 @@ export function OrganizationPage({ kind }: { kind: Kind }) {
       />
       <div className="dash-content">
         <section className="organization-workspace" aria-live="polite">
-          {notice && <div className="organization-notice">{notice}</div>}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {formOpen ? (
             <>
               <header className="management-toolbar">

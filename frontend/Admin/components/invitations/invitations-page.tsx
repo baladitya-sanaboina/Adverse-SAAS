@@ -9,6 +9,7 @@ import { ManagementModal } from "@/components/foundation/management-modal";
 import "@/styles/invitations.css";
 import { PhoneInput } from "@loopless-shared/forms/phone-input";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type InvitationRoleCode = "COMPANY_EMPLOYEE" | "COMPANY_MANAGER" | "COMPANY_CLIENT";
 type Invitation = {
@@ -243,7 +244,7 @@ export function InvitationsPage() {
               <MailPlus /> Invite user
             </button>
           </header>
-          {notice && <div className="invite-notice">{notice}</div>}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {error && <div className="invite-error">{error}</div>}
           {loading ? (
             <div className="invite-state">

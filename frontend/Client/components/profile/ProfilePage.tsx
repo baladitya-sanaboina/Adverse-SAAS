@@ -8,6 +8,7 @@ import { PhotoCropper } from "@/components/profile/photo-cropper";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
+import { Toast } from "@/components/feedback/toast";
 
 type Tab = "profile" | "settings" | "password";
 type PasswordField = "current_password" | "new_password" | "confirm_password";
@@ -208,7 +209,7 @@ export function ProfilePage({ initialTab = "profile" }: { initialTab?: Tab }) {
 
           <main className="profile-main">
             {error && <div className="profile-alert error">{error}</div>}
-            {message && <div className="profile-alert success">{message}</div>}
+            <Toast message={message} tone="success" onClose={() => setMessage("")} />
             {loading && !profile ? (
               <div className="profile-loading">Loading profile…</div>
             ) : (

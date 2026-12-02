@@ -7,6 +7,7 @@ import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { ManagementModal } from "@/components/foundation/management-modal";
 import "@/styles/company-users.css";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type User = {
   id: string;
@@ -108,7 +109,7 @@ export function CompanyUsersPage() {
       />
       <div className="dash-content">
         <section className="company-users-workspace" aria-live="polite">
-          {message && <div className="company-users-notice">{message}</div>}
+          <Toast message={message} onClose={() => setMessage("")} />
           {error && <div className="company-users-error">{error}</div>}
           {loading ? (
             <div className="company-users-state">

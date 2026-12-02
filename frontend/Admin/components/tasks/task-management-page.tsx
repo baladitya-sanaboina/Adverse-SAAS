@@ -68,6 +68,7 @@ import "@/styles/organization.css";
 import "@/styles/service-pricing-settings.css";
 import "@/styles/production.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type ChoiceItem = { id: string; name: string; code?: string; status?: string };
 /** What the slide-in panel shows; null when it is closed and only the board is visible. */
@@ -295,7 +296,7 @@ export function TaskManagementPage() {
             options={clientOptions}
           />
         </QuickFilters>
-        {notice && !sheet && <div className="organization-notice">{notice}</div>}
+        <Toast message={notice} onClose={() => setNotice("")} />
         {error ? (
           <div className="organization-state">
             <h3>{error}</h3>
@@ -1142,7 +1143,6 @@ function DeleteTaskDialog({
 function TaskDetail({
   id,
   people,
-  notice,
   onClose,
   onEdit,
   onNotice,
@@ -1257,7 +1257,7 @@ function TaskDetail({
         }}
       />
       <StatusProgress status={task.status} />
-      {notice && <div className="organization-notice">{notice}</div>}
+
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">

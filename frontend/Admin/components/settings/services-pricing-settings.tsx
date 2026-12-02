@@ -8,6 +8,7 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { ManagementModal } from "@/components/foundation/management-modal";
 import "@/styles/service-pricing-settings.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type ServiceStatus = "ACTIVE" | "INACTIVE";
 type PricingModeCode = "PER_VIDEO" | "PER_PIECE" | "MONTHLY_FIXED" | "MONTHLY_PACKAGE" | "COMMISSION_PER_DELIVERABLE";
@@ -600,7 +601,7 @@ export function ServicesPricingSettings({ currency }: { currency: string }) {
         })}
       </nav>
 
-      {notice && <div className="services-pricing-notice">{notice}</div>}
+      <Toast message={notice} onClose={() => setNotice("")} />
       {error && <div className="services-pricing-error">{error}</div>}
 
       {activeTab === "services" ? (

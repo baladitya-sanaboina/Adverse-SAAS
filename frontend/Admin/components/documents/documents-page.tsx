@@ -29,6 +29,7 @@ import "@/styles/organization.css";
 import "@/styles/production.css";
 import "@/styles/documents.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Status = "SENT" | "OPENED" | "COMPLETED" | "CANCELLED" | "EXPIRED";
 type Role = "CLIENT" | "EMPLOYEE" | "MANAGER";
@@ -193,14 +194,7 @@ export function DocumentsPage() {
             ))}
           </nav>
 
-          {notice && (
-            <p className="documents-notice" role="status">
-              {notice}
-              <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-                <X />
-              </button>
-            </p>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
 
           {error ? (
             <div className="organization-state">
