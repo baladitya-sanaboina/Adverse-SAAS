@@ -30,6 +30,12 @@ STATUS_LABELS = {
 BILLABLE = {"APPROVED", "COMPLETED"}
 
 
+def _video_link(row: TaskRow) -> str | None:
+    """The finished video's link given on submit, or None when it was N/A or missing."""
+    link = (row.submission_url or "").strip()
+    return link if link.lower().startswith(("http://", "https://")) else None
+
+
 def _link(row: TaskRow) -> str:
     return f"/tasks?task={row.id}"
 
@@ -230,20 +236,30 @@ class TaskEvents:
             from app.services.outbound_mail import app_url, deliver
 
             day = f"{datetime.now(timezone.utc):%d %b %Y}"
+            # The finished video's link goes in the mail too (owner request 2026-12-03).
+            link = _video_link(row)
+            lines = [
+                f"Hello {row.client_name}, the team has finished editing \u201c{row.title}\u201d.",
+                "It is now with us for a final check. You will see it in your portal as soon "
+                "as it is approved.",
+            ]
+            if link:
+                lines.append(f"Watch it here: {link}")
             deliver(
                 company_id,
                 to_email=None,
                 user_id=client_user,
                 subject=f"Your video is edited: {row.title}",
                 title="Your video is edited",
-                lines=[
-                    f"Hello {row.client_name}, the team has finished editing \u201c{row.title}\u201d.",
-                    "It is now with us for a final check. You will see it in your portal as soon "
-                    "as it is approved.",
+                lines=lines,
+                rows=[
+                    ("Video", row.title),
+                    ("Service", row.service_name),
+                    ("Submitted", day),
+                    *([("Video link", link)] if link else []),
                 ],
-                rows=[("Video", row.title), ("Service", row.service_name), ("Submitted", day)],
-                action_label="Open your portal",
-                action_url=app_url("client", "/dashboard"),
+                action_label="Watch the video" if link else "Open your portal",
+                action_url=link or app_url("client", "/dashboard"),
                 once_key=f"task-submitted-client:{row.id}",
                 mailbox_user=client_user,
                 eyebrow="Update",
@@ -293,7 +309,10 @@ class TaskEvents:
                     company_id,
                     [*self.notifier.admins(company_id), row.monitor_user_id],
                     f"Work submitted: {row.code} {row.title}",
-                    [f"{row.assignee_name or 'The assignee'} sent this task for review."],
+                    [
+                        f"{row.assignee_name or 'The assignee'} sent this task for review.",
+                        f"Video link: {_video_link(row) or 'N/A (no link shared)'}",
+                    ],
                     row,
                     f"task-submitted:{row.id}",
                     actor_id,
