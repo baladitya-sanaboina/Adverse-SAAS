@@ -1038,15 +1038,23 @@ function Thread({
   const stick = useRef(true);
   const focusTries = useRef(0);
 
+  // The parent passes a new onRead on every render. Kept in a ref so markRead only changes with the
+  // chat: before (found 2026-12-03), every read re-rendered the parent, made a new markRead, reloaded
+  // the messages and posted "read" again, hundreds of times a minute, until the server's write limit
+  // refused everything else, call signals included.
+  const onReadRef = useRef(onRead);
+  useEffect(() => {
+    onReadRef.current = onRead;
+  }, [onRead]);
   const markRead = useCallback(async () => {
     if (document.hidden) return;
     try {
       await chatApi(`/conversations/${chat.id}/read`, { method: "POST" });
-      onRead();
+      onReadRef.current();
     } catch {
       // Read receipts are best effort.
     }
-  }, [chat.id, onRead]);
+  }, [chat.id]);
 
   useEffect(() => {
     let cancelled = false;

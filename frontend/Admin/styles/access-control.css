@@ -20,6 +20,68 @@
   padding: 0 16px;
 }
 
+/* Rows look like the Payment Sheets owner table: full width, left aligned, a line between rows. */
+.organization-table.ac-table button {
+  width: 100%;
+  min-height: 64px;
+  padding-block: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--foreground);
+  background: var(--surface);
+  font-family: inherit;
+  font-size: 0.65rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.organization-table.ac-table button:last-child {
+  border-bottom: 0;
+}
+
+.organization-table.ac-table button:hover {
+  background: color-mix(in srgb, var(--surface-muted) 64%, transparent);
+}
+
+.organization-table.ac-table button.ac-everyone {
+  background: color-mix(in srgb, var(--surface-muted) 40%, var(--surface));
+}
+
+.organization-table.ac-table button:hover .sheets-row-open {
+  color: #0876ed;
+  transform: translateX(2px);
+}
+
+.organization-table.ac-table .production-cell {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  justify-items: start;
+}
+
+.organization-table.ac-table .production-cell :is(strong, small) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organization-table.ac-table .production-cell strong {
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.organization-table.ac-table .production-cell small {
+  color: var(--muted);
+  font-size: 0.6rem;
+  font-weight: 500;
+}
+
+.organization-table.ac-table .organization-table-head > span:last-child,
+.organization-table.ac-table button > span {
+  text-align: left;
+}
+
 .ac-tag {
   display: inline-flex;
   padding: 3px 9px;
@@ -132,7 +194,10 @@
   border: 0;
   color: #0876ed;
   background: transparent;
-  font: 600 0.58rem var(--font-poppins), Arial, sans-serif;
+  font:
+    600 0.58rem var(--font-poppins),
+    Arial,
+    sans-serif;
   cursor: pointer;
 }
 
@@ -161,7 +226,10 @@
   border-radius: 7px;
   color: var(--muted);
   background: transparent;
-  font: 600 0.62rem/1 var(--font-poppins), Arial, sans-serif;
+  font:
+    600 0.62rem/1 var(--font-poppins),
+    Arial,
+    sans-serif;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -207,7 +275,10 @@
   outline: 0;
   color: var(--foreground);
   background: transparent;
-  font: 500 0.66rem var(--font-poppins), Arial, sans-serif;
+  font:
+    500 0.66rem var(--font-poppins),
+    Arial,
+    sans-serif;
 }
 
 .ac-empty {

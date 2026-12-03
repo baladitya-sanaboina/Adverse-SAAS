@@ -80,7 +80,7 @@ type Prefill = { client_id: string; title: string; description: string; due_date
 type Sheet =
   | { mode: "create"; prefill?: Prefill; draft?: TaskDraft }
   | { mode: "edit"; task: AdminTaskDetail }
-  | { mode: "detail"; id: string; submit?: boolean }
+  | { mode: "detail"; id: string; moveTo?: TaskStatus }
   | null;
 
 const BILLING_STATUSES: TaskStatus[] = ["APPROVED", "COMPLETED", "CANCELLED"];
@@ -373,7 +373,7 @@ export function TaskManagementPage() {
             onOpenDraft={(draft) => openSheet({ mode: "create", draft })}
             onDeleteDraft={(draft) => void deleteDraft(draft)}
             onOpen={(id) => openSheet({ mode: "detail", id })}
-            onSubmit={(id) => openSheet({ mode: "detail", id, submit: true })}
+            onMoveInSheet={(id, target) => openSheet({ mode: "detail", id, moveTo: target })}
             onMoved={(message) => {
               setNotice(message);
               void load();
@@ -391,7 +391,7 @@ export function TaskManagementPage() {
               <TaskDetail
                 key={sheet.id}
                 id={sheet.id}
-                startSubmit={sheet.submit}
+                startMove={sheet.moveTo}
                 people={people}
                 notice={notice}
                 onClose={closeSheet}
@@ -487,7 +487,7 @@ function TaskBoard({
   onOpenDraft,
   onDeleteDraft,
   onOpen,
-  onSubmit,
+  onMoveInSheet,
   onMoved,
 }: {
   items: AdminTask[];
@@ -497,13 +497,14 @@ function TaskBoard({
   onOpenDraft: (draft: TaskDraft) => void;
   onDeleteDraft: (draft: TaskDraft) => void;
   onOpen: (id: string) => void;
-  /** Dropped on Submitted: open the task to ask for the video link there (2026-12-03). */
-  onSubmit: (id: string) => void;
+  /** Dropped on Submitted, Approved, Completed or Cancelled: the task opens with that status chosen,
+   * so the video link or the approval is done in the task box and any error shows there
+   * (owner requests 2026-12-03). */
+  onMoveInSheet: (id: string, target: TaskStatus) => void;
   onMoved: (message: string) => void;
 }) {
   const [dragging, setDragging] = useState<AdminTask | null>(null);
   const [hover, setHover] = useState<TaskStatus | null>(null);
-  const [pending, setPending] = useState<{ task: AdminTask; target: TaskStatus } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -516,11 +517,6 @@ function TaskBoard({
     Boolean(dragging && dragging.status !== status && dragging.allowed_statuses.includes(status));
 
   async function move(task: AdminTask, target: TaskStatus) {
-    // Submitting needs the finished video's link: the task opens with the link box ready.
-    if (target === "SUBMITTED") {
-      onSubmit(task.id);
-      return;
-    }
     setSaving(true);
     setError("");
     try {
@@ -528,11 +524,9 @@ function TaskBoard({
         method: "POST",
         json: { status: target, note: "" },
       });
-      setPending(null);
       const warning = result.budget.exceeds_with_new_task ? ` ${result.budget.message}` : "";
       onMoved(`${task.code} moved to ${STATUS_LABELS[target]}.${warning}`);
     } catch (requestError) {
-      setPending(null);
       setError(errorText(requestError, "Unable to move the task."));
     } finally {
       setSaving(false);
@@ -544,7 +538,7 @@ function TaskBoard({
     setDragging(null);
     setHover(null);
     if (!task || !canDropFor(task, target)) return;
-    if (BILLING_STATUSES.includes(target)) setPending({ task, target });
+    if (target === "SUBMITTED" || BILLING_STATUSES.includes(target)) onMoveInSheet(task.id, target);
     else void move(task, target);
   }
 
@@ -663,22 +657,6 @@ function TaskBoard({
         })}
       </div>
       <p className="production-muted">Drag a card to another column to change its status, or open it for details.</p>
-      <ConfirmationDialog
-        open={Boolean(pending)}
-        title={`Move ${pending?.task.code ?? "task"} to ${pending ? STATUS_LABELS[pending.target] : ""}?`}
-        description={
-          pending?.target === "CANCELLED"
-            ? "The task will stop counting toward the budget, billing and commission."
-            : `${pending ? money(pending.task.client_price, pending.task.currency) : ""} will be billed to ${
-                pending?.task.client.name ?? "the client"
-              }${pending?.task.commission ? " and the manager's commission recorded" : ""}.`
-        }
-        confirmLabel={`Move to ${pending ? STATUS_LABELS[pending.target] : ""}`}
-        tone={pending?.target === "CANCELLED" ? "danger" : "primary"}
-        loading={saving}
-        onCancel={() => setPending(null)}
-        onConfirm={() => pending && void move(pending.task, pending.target)}
-      />
     </>
   );
 }
@@ -1265,14 +1243,14 @@ function DeleteTaskDialog({
 function TaskDetail({
   id,
   people,
-  startSubmit = false,
+  startMove,
   onClose,
   onEdit,
   onNotice,
   onChanged,
 }: {
   id: string;
-  startSubmit?: boolean;
+  startMove?: TaskStatus;
   people: AssigneeOption[];
   notice: string;
   onClose: () => void;
@@ -1449,7 +1427,7 @@ function TaskDetail({
         people={people}
         onSaved={applyWrite}
       />
-      <StatusPanel key={task.status} task={task} startSubmit={startSubmit} onSaved={applyWrite} />
+      <StatusPanel key={task.status} task={task} startMove={startMove} onSaved={applyWrite} />
       <FilesPanel
         task={task}
         onChange={(files) => {
@@ -1472,15 +1450,21 @@ function TaskDetail({
 
 function StatusPanel({
   task,
-  startSubmit = false,
+  startMove,
   onSaved,
 }: {
   task: AdminTaskDetail;
-  startSubmit?: boolean;
+  startMove?: TaskStatus;
   onSaved: (result: TaskWrite, message: string) => void;
 }) {
-  const canSubmit = task.allowed_statuses.includes("SUBMITTED");
-  const [target, setTarget] = useState(startSubmit && canSubmit ? "SUBMITTED" : "");
+  const ready = startMove && task.allowed_statuses.includes(startMove) ? startMove : "";
+  const startSubmit = ready === "SUBMITTED";
+  const [target, setTarget] = useState<string>(ready);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Opened from a drop on Approved, Completed or Cancelled: bring the status box into view.
+  useEffect(() => {
+    if (ready && ready !== "SUBMITTED") panelRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [ready]);
   const [link, setLink] = useState("");
   const [linkProblem, setLinkProblem] = useState("");
   // Opened from a drop on Submitted: the link box gets the focus, which scrolls it into view.
@@ -1529,7 +1513,7 @@ function StatusPanel({
       title={STATUS_LABELS[task.status]}
       description="Approving makes the task billable: it counts toward the client's budget and the manager's commission."
     >
-      <div className="production-panel-body">
+      <div className="production-panel-body" ref={panelRef}>
         {error && <div className="management-form-message">{error}</div>}
         {!task.assignee && <p className="production-muted">Assign someone before moving this task forward.</p>}
         <Field label="Move to">

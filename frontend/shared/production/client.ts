@@ -20,6 +20,8 @@ function messageFrom(data: unknown, status: number): string {
   }
   if (status === 401) return "Your session has expired. Please sign in again.";
   if (status === 403) return "You do not have permission to do this.";
+  // 502-504: the app is restarting for an update (a deploy takes about a minute).
+  if (status >= 502 && status <= 504) return "Adverse is updating. Please try again in a minute.";
   return "Something went wrong. Please try again.";
 }
 

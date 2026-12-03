@@ -1,7 +1,6 @@
 import {
   CalendarClock,
   CalendarDays,
-  ChartColumn,
   ChartNoAxesCombined,
   ClipboardList,
   Contact,
@@ -45,7 +44,6 @@ export const navigationItems = [
   { href: "/payments", label: "Payments", icon: Wallet, module: "FINANCE" },
   { href: "/sheets", label: "Payment Sheets", icon: NotebookTabs, module: "FINANCE" },
   { href: "/invoices", label: "Invoices", icon: ReceiptText, module: "FINANCE" },
-  { href: "/reports", label: "Reports", icon: ChartColumn, module: "REPORTS" },
   // What each person's work brought in and what the Admin kept (owner request 2026-11-28).
   { href: "/earnings", label: "Earnings", icon: PiggyBank, module: "FINANCE" },
   // Onboarding documents (owner request 2026-11-15): Admin only; the API refuses other roles.

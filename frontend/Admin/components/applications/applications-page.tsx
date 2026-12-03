@@ -71,7 +71,12 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
           return;
         }
         if (!response.ok) {
-          throw new Error("Please try again.");
+          // 502-504 only happen while a new version starts (about a minute); the list retries itself.
+          throw new Error(
+            response.status >= 502 && response.status <= 504
+              ? "Adverse is updating. The list comes back by itself in a minute."
+              : "Please try again.",
+          );
         }
         const data = (await response.json()) as ApplicationsResponse;
         if (!controller.signal.aborted) setResult({ key: resultKey, data, error: "" });

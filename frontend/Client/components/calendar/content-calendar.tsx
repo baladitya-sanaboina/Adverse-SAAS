@@ -170,7 +170,9 @@ async function send<T>(url: string, init?: RequestInit): Promise<T> {
         ? detail
         : Array.isArray(detail) && detail[0] && typeof detail[0] === "object" && "msg" in detail[0]
           ? String((detail[0] as { msg: string }).msg).replace(/^Value error, /, "")
-          : "Something went wrong. Please try again.";
+          : response.status >= 502 && response.status <= 504
+            ? "Adverse is updating. Please try again in a minute."
+            : "Something went wrong. Please try again.";
     throw new Error(text);
   }
   return body as T;

@@ -36,12 +36,18 @@ export function PhotoCropper({
   const drag = useRef<{ start: Point; from: Point } | null>(null);
 
   useEffect(() => {
+    // `live` guards against a load that was already thrown away (React runs this twice in dev,
+    // and the first, revoked URL then fails): only the current load may set the result.
+    let live = true;
     const url = URL.createObjectURL(file);
     const image = new window.Image();
-    image.onload = () => setSize({ url, width: image.naturalWidth, height: image.naturalHeight });
-    image.onerror = () => setFailed(true);
+    image.onload = () => live && setSize({ url, width: image.naturalWidth, height: image.naturalHeight });
+    image.onerror = () => live && setFailed(true);
     image.src = url;
-    return () => URL.revokeObjectURL(url);
+    return () => {
+      live = false;
+      URL.revokeObjectURL(url);
+    };
   }, [file]);
 
   useEffect(() => {
