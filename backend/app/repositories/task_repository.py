@@ -432,12 +432,14 @@ class TaskRepository:
     def budget_totals(
         self, company_id: UUID, client_id: UUID, exclude_task_id: UUID | None = None
     ) -> BudgetTotals:
-        """Budget total, used (approved work) and committed (open work) for one client."""
+        """Budget total, used (approved work) and committed (open work) for one client.
+        The budget is the money the client paid (owner decision 2026-11-28); the task form still
+        read the old budget entries and said "No budget is set" (owner report 2026-12-03)."""
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
                 f"""
                 SELECT
-                  (SELECT COALESCE(SUM(amount),0) FROM client_budget_entries
+                  (SELECT COALESCE(SUM(amount),0) FROM client_payments
                      WHERE company_id=%(company)s AND client_id=%(client)s),
                   COALESCE(SUM(client_price_final) FILTER (
                      WHERE status IN ('APPROVED','COMPLETED')),0)

@@ -183,6 +183,12 @@ class CallRulesTest(unittest.TestCase):
         self.chat = ChatService(self.chat_repo, storage=object())  # type: ignore[arg-type]
         self.calls = FakeCalls()
         self.service = CallService(self.chat, self.calls, FakeFinance())  # type: ignore[arg-type]
+        # The ring is also a Web Push; tests never reach real devices.
+        from unittest.mock import patch as _patch
+
+        pusher = _patch("app.services.push_service.push_service.send")
+        pusher.start()
+        self.addCleanup(pusher.stop)
 
     def room(self, chat_realtime: Any) -> Any:
         chat_realtime.online.return_value = set()
@@ -249,6 +255,20 @@ class CallRulesTest(unittest.TestCase):
         self.assertEqual(shaped[1].call and shaped[1].call.event, "ENDED")
         missed = notes.notify.call_args
         self.assertEqual((missed.args[1], missed.args[2]), ([ADMIN.id], "chat.missed_call"))
+
+    def test_only_the_host_or_an_admin_ends_the_call_for_everyone(
+        self, chat_rt: Any, _: Any, __: Any, ___: Any
+    ) -> None:
+        # Owner request 2026-12-03.
+        room = self.room(chat_rt)
+        call = self.service.start(context(EMPLOYEE), room.id, CallStartRequest(kind="VIDEO"))
+        self.service.join(context(CLIENT), call.id)
+        with self.assertRaises(AuthenticationError):
+            self.service.end(context(CLIENT), call.id)
+        self.assertIsNone(self.calls.calls[call.id].ended_at)
+        self.service.end(context(EMPLOYEE), call.id)
+        self.assertIsNotNone(self.calls.calls[call.id].ended_at)
+        self.assertEqual(self.calls.seats(call.id), [])
 
     def test_meetings(self, chat_rt: Any, _: Any, __: Any, notes: Any) -> None:
         chat_rt.online.return_value = set()

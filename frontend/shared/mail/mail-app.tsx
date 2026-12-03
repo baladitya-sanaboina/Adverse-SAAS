@@ -99,6 +99,7 @@ import {
 } from "./mail-types";
 import { photoSrc } from "../chat/chat-types";
 import "../styles/mail-app.css";
+import "../styles/alerts.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
 
 type Folder = "INBOX" | "UPDATES" | "STARRED" | "SENT" | "SCHEDULED" | "DRAFTS" | "TICKETS" | "ALL" | "TRASH";
@@ -390,6 +391,7 @@ export function MailApp({ homeHref = "/dashboard" }: { homeHref?: string }) {
   const [ticketFilter, setTicketFilter] = useState<TicketStatus | "">("");
   const [help, setHelp] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [dark, setDark] = useState(false);
   const [scheduling, setScheduling] = useState<{ draft: Draft; inline: boolean } | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -958,7 +960,7 @@ export function MailApp({ homeHref = "/dashboard" }: { homeHref?: string }) {
   const inboxView = folder === "INBOX" || folder === "UPDATES";
 
   return (
-    <div className={`mailx${drawer ? " drawer-open" : ""}`}>
+    <div className={`mailx${drawer ? " drawer-open" : ""}${searching ? " searching" : ""}`}>
       <header className="mailx-top">
         <button
           type="button"
@@ -973,6 +975,18 @@ export function MailApp({ homeHref = "/dashboard" }: { homeHref?: string }) {
           <img src={getBrandLogo("light", "wordmark")} alt="Adverse" />
           <span>Mail</span>
         </a>
+        {/* Phones (owner request 2026-12-03): search is an icon; it opens over the logo. */}
+        <button
+          type="button"
+          className="mailx-icon mailx-search-toggle"
+          aria-label="Search mail"
+          onClick={() => {
+            setSearching(true);
+            window.setTimeout(() => searchBox.current?.focus(), 0);
+          }}
+        >
+          <Search />
+        </button>
         <form className="mailx-search" role="search" onSubmit={submitSearch}>
           <Search aria-hidden="true" />
           <input
@@ -981,10 +995,14 @@ export function MailApp({ homeHref = "/dashboard" }: { homeHref?: string }) {
             placeholder="Search mail"
             aria-label="Search mail"
             onChange={(event) => setQuery(event.target.value)}
+            onBlur={() => {
+              if (!query) setSearching(false);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 setQuery("");
                 setSearch("");
+                setSearching(false);
                 (event.target as HTMLInputElement).blur();
               }
             }}
@@ -996,6 +1014,7 @@ export function MailApp({ homeHref = "/dashboard" }: { homeHref?: string }) {
               onClick={() => {
                 setQuery("");
                 setSearch("");
+                setSearching(false);
               }}
             >
               <X />

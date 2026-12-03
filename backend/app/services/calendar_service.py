@@ -282,8 +282,9 @@ class CalendarService:
         self, company_id: UUID, row: CalendarEntryRow, task_id: UUID, actor_id: UUID
     ) -> None:
         """A manager or employee added a video and took the ticket (owner request 2026-11-26).
-        No approval is needed, but every admin gets a starred mail from that person (so it is in
-        Primary) and a bell. Never raises."""
+        No approval is needed, but every admin gets a mail from that person (Primary) and a bell.
+        Not starred any more (owner request 2026-12-03: every mail landed in Starred). Never
+        raises."""
         try:
             from app.repositories.chat_repository import ChatRepository
             from app.services.mail_service import mail_card, mail_service
@@ -315,7 +316,7 @@ class CalendarService:
                 kind="TASK",
                 notify=True,
                 sender_id=actor_id,
-                starred=True,
+                category="PRIMARY",
                 card=mail_card(
                     "New ticket from the team",
                     lines=[body, *notes],

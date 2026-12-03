@@ -275,6 +275,24 @@ class CallService:
                     "code": code,
                 },
             )
+            # The ring also reaches phones and closed tabs as a Web Push (owner report
+            # 2026-12-03: incoming calls were missed when the web app was not open).
+            from app.services.push_service import push_service
+
+            caller = me.name if me else "Someone"
+            where = (
+                "" if row.type == "DIRECT" else f" in {row.title or row.client_name or 'a chat'}"
+            )
+            push_service.send(
+                [u for u in self.chat._audience(company_id, row) if u != context.user_id],
+                {
+                    "title": f"Incoming {label.lower()} from {caller}",
+                    "body": f"Tap to join{where}.",
+                    "link": f"/call/{code}" if code else f"/chat?c={row.id}",
+                    "type": "call.ring",
+                    "tag": f"call-{call.id}",
+                },
+            )
         return self._update(company_id, row, call)
 
     def active(self, context: AuthContext, conversation_id: UUID) -> ActiveCallResponse:
@@ -304,6 +322,21 @@ class CallService:
             return ActiveCallResponse(call=None)
         if call.ended_at is None:
             self._update(company_id, row, call)
+        return ActiveCallResponse(call=None)
+
+    def end(self, context: AuthContext, call_id: UUID) -> ActiveCallResponse:
+        """End the call for everyone (owner request 2026-12-03): the host, or an admin."""
+        company_id, _, row, call = self._live(call_id, context)
+        if call.started_by_id != context.user_id and context.role != "COMPANY_ADMIN":
+            raise AuthenticationError(
+                403,
+                "HOST_REQUIRED",
+                "Only the person who started the call can end it for everyone.",
+            )
+        if call.ended_at is None:
+            for seat in self.repository.seats(call_id):
+                self.repository.leave(call_id, seat.user_id)
+            self._finish(company_id, row, call)
         return ActiveCallResponse(call=None)
 
     def ping(self, context: AuthContext, call_id: UUID) -> CallResponse:

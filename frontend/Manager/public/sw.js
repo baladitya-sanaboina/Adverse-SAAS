@@ -44,11 +44,16 @@ self.addEventListener("push", (event) => {
       // pushes that show nothing. When the app is open in front, the page already chimes, so
       // this one is silent.
       const inFront = windows.some((client) => client.visibilityState === "visible" && client.focused);
+      // An incoming call stays on screen and vibrates until it is answered or dismissed
+      // (owner report 2026-12-03); the in-page ring card covers the app when it is open.
+      const ringing = data.type === "call.ring";
       await self.registration.showNotification(data.title || "Adverse", {
         body: data.body || "",
         tag: data.tag || undefined,
         renotify: Boolean(data.tag) && !inFront,
         silent: inFront,
+        requireInteraction: ringing && !inFront,
+        vibrate: ringing && !inFront ? [400, 200, 400, 200, 400, 200, 400] : undefined,
         icon: "/logos/adverse-favicon-192.png",
         badge: "/logos/adverse-favicon-192.png",
         data: { link: data.link || "/" },

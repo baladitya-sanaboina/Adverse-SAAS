@@ -91,6 +91,19 @@ export type TaskFile = {
   created_at: string;
 };
 
+/** A task form left unfinished (owner request 2026-12-03). */
+export type TaskDraft = {
+  id: string;
+  title: string;
+  client_id: string | null;
+  client_name: string | null;
+  service_name: string | null;
+  due_date: string | null;
+  calendar_entry_id: string | null;
+  values: Record<string, string>;
+  updated_at: string;
+};
+
 export type AdminTaskDetail = AdminTask & {
   status_history: StatusHistory[];
   price_changes: PriceChange[];

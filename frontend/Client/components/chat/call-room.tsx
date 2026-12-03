@@ -44,9 +44,10 @@ import {
   Minimize2,
   MonitorUp,
   Paperclip,
-  PhoneOff,
+  Phone,
   Pin,
   PinOff,
+  Search,
   SendHorizontal,
   Settings,
   Smile,
@@ -501,6 +502,8 @@ export function CallRoom({
   const [speakers, setSpeakers] = useState<Device[]>([]);
   const [speakerId, setSpeakerId] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
+  const [peopleQuery, setPeopleQuery] = useState("");
+  const [askLeave, setAskLeave] = useState(false);
   const [lastSpeaker, setLastSpeaker] = useState<string | null>(null);
 
   const peers = useRef(new Map<string, RTCPeerConnection>());
@@ -971,17 +974,28 @@ export function CallRoom({
       });
     }, 10_000);
     const lobbyTimer = window.setInterval(() => void loadLobby(), 15_000);
+    // Closing the tab: the browser asks first; if the host closes it anyway, the call ends for
+    // everyone (owner request 2026-12-03). Anyone else just leaves.
     const bye = () => {
       const current = callRef.current;
-      if (current) navigator.sendBeacon?.(`/api/chat/calls/${current.id}/leave`);
+      if (!current) return;
+      const host = current.started_by_id === meRef.current?.id;
+      navigator.sendBeacon?.(`/api/chat/calls/${current.id}/${host ? "end" : "leave"}`);
+    };
+    const ask = (event: BeforeUnloadEvent) => {
+      if (!callRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
     };
     window.addEventListener("pagehide", bye);
+    window.addEventListener("beforeunload", ask);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(tick);
       window.clearInterval(ping);
       window.clearInterval(lobbyTimer);
       window.removeEventListener("pagehide", bye);
+      window.removeEventListener("beforeunload", ask);
     };
   }, [phase, loadLobby, loadLines, leave, notify]);
 
@@ -1372,6 +1386,14 @@ export function CallRoom({
   // -- view ----------------------------------------------------------------------------------
 
   const others = useMemo(() => (call?.participants ?? []).filter((seat) => seat.id !== me?.id), [call, me]);
+  const isHost = Boolean(call && me && call.started_by_id === me.id);
+
+  async function endForEveryone() {
+    const current = callRef.current;
+    setAskLeave(false);
+    if (current) await chatApi(`/calls/${current.id}/end`, { method: "POST" }).catch(() => undefined);
+    void leave("ended");
+  }
   const meters = useMemo(() => {
     const streams: Record<string, MediaStream | null> = { ...remote };
     if (me) streams[me.id] = local;
@@ -1744,31 +1766,10 @@ export function CallRoom({
         {panel && (
           <aside className="callroom-panel" aria-label="Call details">
             <header>
-              <div className="callroom-tabs" role="tablist" aria-label="Call panel">
-                {(
-                  [
-                    ["people", "People", <Users key="i" />],
-                    ["chat", "Chat", <MessageSquareText key="i" />],
-                    ["info", "Info", <Info key="i" />],
-                  ] as const
-                ).map(([value, label, icon]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="tab"
-                    aria-selected={panel === value}
-                    className={panel === value ? "active" : undefined}
-                    onClick={() => {
-                      setPanel(value);
-                      if (value === "chat") setUnread(0);
-                    }}
-                  >
-                    {icon}
-                    {label}
-                    {value === "chat" && unread > 0 && <span className="callroom-dot">{unread}</span>}
-                  </button>
-                ))}
-              </div>
+              {/* One panel at a time with its own title, like Meet (owner request 2026-12-03). */}
+              <h2 className="callroom-panel-title">
+                {panel === "people" ? "People" : panel === "chat" ? "In-call messages" : "Meeting details"}
+              </h2>
               <button type="button" className="callroom-icon" aria-label="Close" onClick={() => setPanel(null)}>
                 <X />
               </button>
@@ -1808,6 +1809,15 @@ export function CallRoom({
                     </ul>
                   </>
                 )}
+                <label className="callroom-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    value={peopleQuery}
+                    onChange={(event) => setPeopleQuery(event.target.value)}
+                    placeholder="Search for people"
+                    aria-label="Search for people"
+                  />
+                </label>
                 <div className="callroom-panel-row">
                   <h2>In the call · {call?.participants.length ?? 0}</h2>
                   {canMute && others.some((seat) => peerState[seat.id]?.mic ?? true) && (
@@ -1821,52 +1831,57 @@ export function CallRoom({
                   )}
                 </div>
                 <ul>
-                  {seats.map((seat) => {
-                    const mine = seat.id === me?.id;
-                    const mic = mine ? micOn : (peerState[seat.id]?.mic ?? true);
-                    const raised = mine ? hand : Boolean(peerState[seat.id]?.hand);
-                    return (
-                      <li key={seat.id}>
-                        <Avatar name={seat.name} image={seat.image} />
-                        <span>
-                          {seat.name}
-                          {mine ? " (you)" : ""}
-                          <small>
-                            {ROLE_LABEL[seat.role]}
-                            {seat.id === call?.started_by_id ? " · Host" : ""}
-                            {raised ? " · Hand raised" : ""}
-                          </small>
-                        </span>
-                        {raised && <Hand aria-label="Hand raised" className="hand" />}
-                        {canPin && (
-                          <button
-                            type="button"
-                            className="callroom-icon small"
-                            aria-label={pinnedHere === seat.id ? `Unpin ${seat.name}` : `Pin ${seat.name}`}
-                            title={pinnedHere === seat.id ? "Unpin" : "Pin to the main screen"}
-                            onClick={() => pin(seat.id)}
-                          >
-                            {pinnedHere === seat.id ? <PinOff /> : <Pin />}
-                          </button>
-                        )}
-                        {!mine && canMute && mic ? (
-                          <button
-                            type="button"
-                            className="callroom-icon small"
-                            aria-label={`Mute ${seat.name}`}
-                            title={`Mute ${seat.name} (only they can turn it back on)`}
-                            onClick={() => askToMute(seat.id)}
-                          >
-                            <Mic />
-                          </button>
-                        ) : mic ? (
-                          <Mic aria-label="Microphone on" />
-                        ) : (
-                          <MicOff aria-label="Muted" className="off" />
-                        )}
-                      </li>
-                    );
-                  })}
+                  {seats
+                    .filter(
+                      (seat) =>
+                        !peopleQuery.trim() || seat.name.toLowerCase().includes(peopleQuery.trim().toLowerCase()),
+                    )
+                    .map((seat) => {
+                      const mine = seat.id === me?.id;
+                      const mic = mine ? micOn : (peerState[seat.id]?.mic ?? true);
+                      const raised = mine ? hand : Boolean(peerState[seat.id]?.hand);
+                      return (
+                        <li key={seat.id}>
+                          <Avatar name={seat.name} image={seat.image} />
+                          <span>
+                            {seat.name}
+                            {mine ? " (you)" : ""}
+                            <small>
+                              {ROLE_LABEL[seat.role]}
+                              {seat.id === call?.started_by_id ? " · Host" : ""}
+                              {raised ? " · Hand raised" : ""}
+                            </small>
+                          </span>
+                          {raised && <Hand aria-label="Hand raised" className="hand" />}
+                          {canPin && (
+                            <button
+                              type="button"
+                              className="callroom-icon small"
+                              aria-label={pinnedHere === seat.id ? `Unpin ${seat.name}` : `Pin ${seat.name}`}
+                              title={pinnedHere === seat.id ? "Unpin" : "Pin to the main screen"}
+                              onClick={() => pin(seat.id)}
+                            >
+                              {pinnedHere === seat.id ? <PinOff /> : <Pin />}
+                            </button>
+                          )}
+                          {!mine && canMute && mic ? (
+                            <button
+                              type="button"
+                              className="callroom-icon small"
+                              aria-label={`Mute ${seat.name}`}
+                              title={`Mute ${seat.name} (only they can turn it back on)`}
+                              onClick={() => askToMute(seat.id)}
+                            >
+                              <Mic />
+                            </button>
+                          ) : mic ? (
+                            <Mic aria-label="Microphone on" />
+                          ) : (
+                            <MicOff aria-label="Muted" className="off" />
+                          )}
+                        </li>
+                      );
+                    })}
                 </ul>
               </div>
             )}
@@ -2038,6 +2053,43 @@ export function CallRoom({
           <p key={item.id}>{item.text}</p>
         ))}
       </div>
+
+      {askLeave && (
+        <div className="callroom-dialog-backdrop" onClick={() => setAskLeave(false)}>
+          <section
+            className="callroom-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Leave the call"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header>
+              <strong>Leave the call?</strong>
+              <button type="button" className="callroom-icon" aria-label="Close" onClick={() => setAskLeave(false)}>
+                <X />
+              </button>
+            </header>
+            <p className="callroom-leave-text">
+              You started this call. End it for everyone, or leave and let the others carry on.
+            </p>
+            <div className="callroom-leave-actions">
+              <button
+                type="button"
+                className="callroom-button"
+                onClick={() => {
+                  setAskLeave(false);
+                  void leave("left");
+                }}
+              >
+                Just leave
+              </button>
+              <button type="button" className="callroom-button danger" onClick={() => void endForEveryone()}>
+                End call for everyone
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {settings && (
         <div className="callroom-dialog-backdrop" onClick={() => setSettings(false)}>
@@ -2271,9 +2323,9 @@ export function CallRoom({
             className="callroom-round leave"
             aria-label="Leave call"
             title="Leave call"
-            onClick={() => void leave("left")}
+            onClick={() => (isHost && others.length > 0 ? setAskLeave(true) : void leave("left"))}
           >
-            <PhoneOff />
+            <Phone className="hang-up" />
           </button>
         </div>
         <div className="callroom-bar-side end">

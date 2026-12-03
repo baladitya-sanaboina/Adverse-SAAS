@@ -123,6 +123,9 @@ class TaskCreateRequest(_Strict):
     monitor_user_id: UUID | None = None
     commission: Decimal | None = _optional_money()
     commission_reason: str = Field(default="", max_length=500)
+    # A content calendar entry this task takes over (a draft's "Draft" entry, or the entry the
+    # form was opened from), instead of adding a new one (owner request 2026-12-03).
+    calendar_entry_id: UUID | None = None
 
     _strip_text = field_validator(
         "title", "description", "client_price_reason", "commission_reason"

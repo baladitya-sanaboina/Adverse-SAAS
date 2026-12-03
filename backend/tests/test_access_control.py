@@ -185,5 +185,28 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.service.values(context("COMPANY_MANAGER", mona))["page.mail"], "ON")
 
 
+class AccessMailTests(unittest.TestCase):
+    def test_people_hear_only_about_real_changes(self) -> None:
+        sent: list[tuple[str, list[UUID], list[str]]] = []
+        repo = FakeRepository()
+        service = AccessControlService(
+            repo,  # type: ignore[arg-type]
+            mailer=lambda company, role, ids, lines, by: sent.append((role, ids, lines)),
+        )
+        admin = context("COMPANY_ADMIN")
+        mona = repo.staff["MANAGER"][0].id
+        service.change(admin, AccessChange(role="MANAGER", key="page.crm", value="OFF"))
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][1], [mona])
+        self.assertIn("CRM: Hide", sent[0][2][0])
+        service.change(admin, AccessChange(role="MANAGER", key="page.crm", value="OFF"))
+        self.assertEqual(len(sent), 1)  # nothing changed, no mail
+        service.change(
+            admin, AccessChange(role="MANAGER", user_id=mona, key="page.crm", value="ON")
+        )
+        self.assertEqual(len(sent), 2)
+        self.assertIn("CRM: Show", sent[1][2][0])
+
+
 if __name__ == "__main__":
     unittest.main()

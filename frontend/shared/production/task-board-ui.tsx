@@ -640,3 +640,54 @@ export function TaskAssetsFacts({ assets, scriptHref }: { assets?: TaskAssets | 
     </div>
   );
 }
+
+/** The finished video's link, asked for inside the task's status panel when it moves to
+ *  Submitted (owner request 2026-12-03): the box turns red when it is still empty. */
+export function checkSubmissionLink(value: string): string {
+  const link = value.trim();
+  if (link.toUpperCase() === "N/A") return "";
+  if (!link) return "Add the link to the finished video, or choose N/A.";
+  if (!/^https?:\/\//i.test(link)) return "Paste the full link, starting with https://, or choose N/A.";
+  return "";
+}
+
+export function SubmissionLinkField({
+  value,
+  onChange,
+  problem,
+  autoFocus = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  problem: string;
+  autoFocus?: boolean;
+}) {
+  const na = value.trim().toUpperCase() === "N/A";
+  return (
+    <div className={`submit-link-field${problem ? " bad" : ""}`}>
+      <span>Link to the finished video *</span>
+      <div>
+        <input
+          value={na ? "" : value}
+          disabled={na}
+          autoFocus={autoFocus}
+          placeholder={na ? "No link (N/A)" : "https://drive.google.com/…"}
+          aria-invalid={Boolean(problem)}
+          aria-label="Link to the finished video"
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <button
+          type="button"
+          className={na ? "on" : undefined}
+          aria-pressed={na}
+          onClick={() => onChange(na ? "" : "N/A")}
+        >
+          N/A
+        </button>
+      </div>
+      <small role={problem ? "alert" : undefined}>
+        {problem || "It shows on the task and in the client's content calendar."}
+      </small>
+    </div>
+  );
+}

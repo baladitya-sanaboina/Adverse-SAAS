@@ -46,6 +46,27 @@ def user_email(user_id: UUID) -> str | None:
         return str(row[0]) if row and row[0] else None
 
 
+def _client_muted(company_id: UUID, address: str) -> bool:
+    """The Admin stopped notification emails for this client (owner request 2026-12-03). The bell
+    and the Adverse mailbox still get them; only the outside email is skipped. Never raises."""
+    try:
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT 1 FROM clients c LEFT JOIN users u ON u.id = c.user_id
+                WHERE c.company_id = %s AND NOT c.email_notifications
+                  AND LOWER(%s) IN (LOWER(COALESCE(c.email, '')), LOWER(COALESCE(u.email, '')),
+                                    LOWER(COALESCE(u.recovery_email, '')))
+                LIMIT 1
+                """,
+                (company_id, address),
+            )
+            return cursor.fetchone() is not None
+    except Exception:  # noqa: BLE001 - when in doubt the mail goes
+        logger.warning("Could not check the client's email setting", exc_info=True)
+        return False
+
+
 def _html(
     title: str,
     lines: Sequence[str],
@@ -166,7 +187,7 @@ def deliver(
             has_files=bool(attachments),
         )
     address = to_email or (user_email(user_id) if user_id else None)
-    if not address:
+    if not address or _client_muted(company_id, address):
         return
     message = EmailMessage()
     message["Subject"] = subject

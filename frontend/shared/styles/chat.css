@@ -2455,3 +2455,48 @@
     animation: none;
   }
 }
+
+
+/* Phones (owner request 2026-12-03): chat uses the whole screen. The app's top bar is hidden; a
+   menu button in the chat list opens the sidebar. In a thread, the rarely used Link and Schedule
+   buttons step aside so the name has room. */
+.chat-nav-open {
+  display: none !important;
+}
+
+@media (max-width: 720px) {
+  .dash-shell.is-chat .dash-topbar {
+    display: none;
+  }
+
+  .chat-screen {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .chat-nav-open {
+    display: inline-flex !important;
+  }
+
+  .chat-list > header {
+    gap: 8px;
+  }
+
+  .chat-list > header h2 {
+    flex: 1;
+  }
+
+  .chat-thread-head {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .chat-thread-head .chat-head-extra {
+    display: none;
+  }
+
+  .chat-thread-head .chat-icon-button {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+  }
+}

@@ -126,6 +126,7 @@ model Company {
   accessSettings      AccessSetting[]
   campaigns           Campaign[]
   creatorProfiles     CreatorProfile[]
+  taskDrafts          TaskDraft[]
   chatConversations   ChatConversation[]
   chatMessages        ChatMessage[]
   taskFiles           TaskFile[]
@@ -333,6 +334,27 @@ model CreatorProfile {
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@map("creator_profiles")
+}
+
+model TaskDraft {
+  id              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String                @map("company_id") @db.Uuid
+  createdById     String?               @map("created_by_id") @db.Uuid
+  clientId        String?               @map("client_id") @db.Uuid
+  serviceId       String?               @map("service_id") @db.Uuid
+  title           String                @default("") @db.VarChar(200)
+  dueDate         DateTime?             @map("due_date") @db.Date
+  data            Json                  @default("{}")
+  calendarEntryId String?               @map("calendar_entry_id") @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @default(now()) @map("updated_at")
+  company         Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy       User?                 @relation("TaskDraftCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  client          Client?               @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  calendarEntry   ContentCalendarEntry? @relation(fields: [calendarEntryId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@map("task_drafts")
 }
 
 model ClientAccess {
@@ -681,6 +703,7 @@ model User {
   accessSettings          AccessSetting[]          @relation("AccessSettingUser")
   accessSettingsUpdated   AccessSetting[]          @relation("AccessSettingUpdater")
   campaignsCreated        Campaign[]               @relation("CampaignCreator")
+  taskDrafts              TaskDraft[]              @relation("TaskDraftCreator")
   chatConversationsMade   ChatConversation[]       @relation("ChatConversationCreator")
   chatMemberships         ChatMember[]
   chatMessagesSent        ChatMessage[]            @relation("ChatMessageSender")
@@ -762,6 +785,7 @@ model Client {
   id                    String                 @id @default(uuid()) @db.Uuid
   companyId             String                 @map("company_id") @db.Uuid
   userId                String?                @unique @map("user_id") @db.Uuid
+  emailNotifications    Boolean                @default(true) @map("email_notifications")
   name                  String
   code                  String
   email                 String?
@@ -795,6 +819,7 @@ model Client {
   staffAccess           ClientAccess[]
   campaigns             Campaign[]
   creatorProfile        CreatorProfile?
+  taskDrafts            TaskDraft[]
   leads                 Lead[]
   opportunities         Opportunity[]
 
@@ -1773,6 +1798,8 @@ model ContentCalendarEntry {
   serviceId         String?         @map("service_id") @db.Uuid
   service           CompanyService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   createdBy         User            @relation("CalendarEntryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  taskDrafts TaskDraft[]
 
   @@index([companyId, entryDate])
   @@index([companyId, clientId, entryDate])

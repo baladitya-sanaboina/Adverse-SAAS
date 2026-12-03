@@ -292,8 +292,10 @@ export function InvoicesPage() {
                 clients={clients}
                 initialClient={client}
                 onClose={close}
-                onCreated={(id, message) => {
-                  open({ mode: "detail", id }, message);
+                onCreated={(_id, message) => {
+                  // Created: back to the Invoices page with the message (owner request 2026-12-03).
+                  close();
+                  setNotice(message);
                   void load();
                 }}
               />
