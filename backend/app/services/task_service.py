@@ -470,7 +470,7 @@ class TaskService:
         totals = self.repository.budget_totals(company_id, client_id, exclude_task_id)
         position = budget_position(totals.total, totals.used, totals.committed, task_amount)
         if not position.has_budget:
-            message = f"No budget is set for {client_name}."
+            message = f"No payment from {client_name} yet, so there is no budget to check."
         elif position.exceeds_with_new_task:
             message = (
                 f"This task takes {client_name} over budget by "

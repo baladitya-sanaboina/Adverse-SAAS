@@ -1010,3 +1010,80 @@ body:has(.production-sheet-layer) .chat-launcher {
 .task-asset-notes .production-description {
   margin: 0;
 }
+
+/* The finished video's link inside the status panel (owner request 2026-12-03). */
+.submit-link-field {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, #0876ed 35%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, #0876ed 5%, var(--surface));
+}
+
+.submit-link-field > span {
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.submit-link-field > div {
+  display: flex;
+  gap: 8px;
+}
+
+.submit-link-field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: 0;
+  color: var(--foreground);
+  background: var(--surface);
+  font: 500 0.7rem var(--font-poppins), Arial, sans-serif;
+}
+
+.submit-link-field input:focus {
+  border-color: #0876ed;
+}
+
+.submit-link-field button {
+  min-width: 64px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--foreground);
+  background: var(--surface);
+  font: 700 0.64rem var(--font-poppins), Arial, sans-serif;
+  cursor: pointer;
+}
+
+.submit-link-field button.on {
+  border-color: #0876ed;
+  color: #fff;
+  background: #0876ed;
+}
+
+.submit-link-field small {
+  color: var(--muted);
+  font-size: 0.6rem;
+}
+
+.submit-link-field.bad {
+  border-color: #d04a5c;
+  background: color-mix(in srgb, #d04a5c 7%, var(--surface));
+}
+
+.submit-link-field.bad input {
+  border-color: #d04a5c;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #d04a5c 18%, transparent);
+}
+
+.submit-link-field.bad small {
+  color: #c43c4c;
+  font-weight: 600;
+}
+
+.dark .submit-link-field.bad small {
+  color: #ff8b99;
+}

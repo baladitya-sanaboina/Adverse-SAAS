@@ -36,7 +36,8 @@ import {
   BoardColumnGroups,
   LinkedText,
   TaskAssetsFacts,
-  useSubmissionLink,
+  SubmissionLinkField,
+  checkSubmissionLink,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -83,8 +84,9 @@ function syncUrl(id: string | null) {
 /** "My Tasks" for Managers and Employees: only their own or monitored work, never prices. */
 export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  // Dropped on Submitted: the task opens with the video link box ready (owner request 2026-12-03).
+  const [submitFor, setSubmitFor] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const submission = useSubmissionLink();
   const [items, setItems] = useState<WorkerTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -155,8 +157,9 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
     }
   };
 
-  const open = (id: string) => {
+  const open = (id: string, submit = false) => {
     setNotice("");
+    setSubmitFor(submit ? id : null);
     setOpenId(id);
     syncUrl(id);
   };
@@ -167,14 +170,15 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
   const refresh = useCallback(() => void load(), [load]);
 
   async function move(task: WorkerTask, target: TaskStatus) {
-    // Submitting asks for the finished video's link, or N/A (owner request 2026-12-02).
-    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
-    if (link === null) return;
+    if (target === "SUBMITTED") {
+      open(task.id, true);
+      return;
+    }
     setError("");
     try {
       await api(`/api/workspace/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: "", ...(link ? { submission_url: link } : {}) },
+        json: { status: target, note: "" },
       });
       setNotice(`${task.code} moved to ${STATUS_LABELS[target]}.`);
       await load();
@@ -206,7 +210,6 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
 
   return (
     <div className="dash-content production-tasks-content">
-      {submission.dialog}
       <section className="organization-workspace production-workspace production-tasks-page" aria-live="polite">
         <TasksHeader
           title="My Tasks"
@@ -399,6 +402,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
             <TaskDetail
               key={openId}
               id={openId}
+              startSubmit={submitFor === openId}
               notice={notice}
               onClose={close}
               onNotice={setNotice}
@@ -413,11 +417,13 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
 
 function TaskDetail({
   id,
+  startSubmit = false,
   onClose,
   onNotice,
   onChanged,
 }: {
   id: string;
+  startSubmit?: boolean;
   notice: string;
   onClose: () => void;
   onNotice: (message: string) => void;
@@ -529,6 +535,7 @@ function TaskDetail({
       <StatusPanel
         key={task.status}
         task={task}
+        startSubmit={startSubmit}
         onSaved={(next, message) => {
           setTask(next);
           onNotice(message);
@@ -579,27 +586,37 @@ function TaskDetail({
 
 function StatusPanel({
   task,
+  startSubmit = false,
   onSaved,
 }: {
   task: WorkerTaskDetail;
+  startSubmit?: boolean;
   onSaved: (task: WorkerTaskDetail, message: string) => void;
 }) {
-  const [target, setTarget] = useState("");
+  const canSubmit = task.allowed_statuses.includes("SUBMITTED");
+  const [target, setTarget] = useState(startSubmit && canSubmit ? "SUBMITTED" : "");
+  const [link, setLink] = useState("");
+  const [linkProblem, setLinkProblem] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const submission = useSubmissionLink();
-
   async function submit() {
-    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
-    if (link === null) return;
+    if (target === "SUBMITTED") {
+      const problem = checkSubmissionLink(link);
+      setLinkProblem(problem);
+      if (problem) return;
+    }
     setSaving(true);
     setError("");
     try {
       const result = await api<WorkerTaskDetail>(`/api/workspace/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: note.trim(), ...(link ? { submission_url: link } : {}) },
+        json: {
+          status: target,
+          note: note.trim(),
+          ...(target === "SUBMITTED" ? { submission_url: link.trim() } : {}),
+        },
       });
       onSaved(result, `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`);
     } catch (requestError) {
@@ -622,7 +639,6 @@ function StatusPanel({
             : "You can only change the status. Only the Admin approves work."
       }
     >
-      {submission.dialog}
       <div className="production-panel-body">
         {error && <div className="management-form-message">{error}</div>}
         {task.allowed_statuses.length === 0 ? (
@@ -640,6 +656,17 @@ function StatusPanel({
                 ]}
               />
             </Field>
+            {target === "SUBMITTED" && (
+              <SubmissionLinkField
+                value={link}
+                autoFocus={startSubmit}
+                problem={linkProblem}
+                onChange={(value) => {
+                  setLink(value);
+                  setLinkProblem("");
+                }}
+              />
+            )}
             <Field label="Note (optional)">
               <span className="management-input">
                 <MessageSquare aria-hidden="true" />

@@ -26,7 +26,8 @@ import {
   BoardColumnGroups,
   LinkedText,
   TaskAssetsFacts,
-  useSubmissionLink,
+  SubmissionLinkField,
+  checkSubmissionLink,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -78,7 +79,7 @@ type Prefill = { client_id: string; title: string; description: string; due_date
 type Sheet =
   | { mode: "create"; prefill?: Prefill }
   | { mode: "edit"; task: AdminTaskDetail }
-  | { mode: "detail"; id: string }
+  | { mode: "detail"; id: string; submit?: boolean }
   | null;
 
 const BILLING_STATUSES: TaskStatus[] = ["APPROVED", "COMPLETED", "CANCELLED"];
@@ -343,6 +344,7 @@ export function TaskManagementPage() {
             items={visible}
             allColumns={quick === "all" && !status}
             onOpen={(id) => openSheet({ mode: "detail", id })}
+            onSubmit={(id) => openSheet({ mode: "detail", id, submit: true })}
             onMoved={(message) => {
               setNotice(message);
               void load();
@@ -360,6 +362,7 @@ export function TaskManagementPage() {
               <TaskDetail
                 key={sheet.id}
                 id={sheet.id}
+                startSubmit={sheet.submit}
                 people={people}
                 notice={notice}
                 onClose={closeSheet}
@@ -446,11 +449,14 @@ function TaskBoard({
   items,
   allColumns,
   onOpen,
+  onSubmit,
   onMoved,
 }: {
   items: AdminTask[];
   allColumns: boolean;
   onOpen: (id: string) => void;
+  /** Dropped on Submitted: open the task to ask for the video link there (2026-12-03). */
+  onSubmit: (id: string) => void;
   onMoved: (message: string) => void;
 }) {
   const [dragging, setDragging] = useState<AdminTask | null>(null);
@@ -468,15 +474,17 @@ function TaskBoard({
     Boolean(dragging && dragging.status !== status && dragging.allowed_statuses.includes(status));
 
   async function move(task: AdminTask, target: TaskStatus) {
-    // Submitting asks for the finished video's link, or N/A (owner request 2026-12-02).
-    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
-    if (link === null) return;
+    // Submitting needs the finished video's link: the task opens with the link box ready.
+    if (target === "SUBMITTED") {
+      onSubmit(task.id);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       const result = await api<TaskWrite>(`/api/company/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: "", ...(link ? { submission_url: link } : {}) },
+        json: { status: target, note: "" },
       });
       setPending(null);
       const warning = result.budget.exceeds_with_new_task ? ` ${result.budget.message}` : "";
@@ -489,8 +497,6 @@ function TaskBoard({
     }
   }
 
-  const submission = useSubmissionLink();
-
   function drop(target: TaskStatus) {
     const task = dragging;
     setDragging(null);
@@ -502,7 +508,6 @@ function TaskBoard({
 
   return (
     <>
-      {submission.dialog}
       {error && <div className="organization-form-error">{error}</div>}
       <div className="production-board" aria-label="Tasks by status">
         {columns.map((status) => {
@@ -1146,12 +1151,14 @@ function DeleteTaskDialog({
 function TaskDetail({
   id,
   people,
+  startSubmit = false,
   onClose,
   onEdit,
   onNotice,
   onChanged,
 }: {
   id: string;
+  startSubmit?: boolean;
   people: AssigneeOption[];
   notice: string;
   onClose: () => void;
@@ -1328,7 +1335,7 @@ function TaskDetail({
         people={people}
         onSaved={applyWrite}
       />
-      <StatusPanel key={task.status} task={task} onSaved={applyWrite} />
+      <StatusPanel key={task.status} task={task} startSubmit={startSubmit} onSaved={applyWrite} />
       <FilesPanel
         task={task}
         onChange={(files) => {
@@ -1351,28 +1358,39 @@ function TaskDetail({
 
 function StatusPanel({
   task,
+  startSubmit = false,
   onSaved,
 }: {
   task: AdminTaskDetail;
+  startSubmit?: boolean;
   onSaved: (result: TaskWrite, message: string) => void;
 }) {
-  const [target, setTarget] = useState("");
+  const canSubmit = task.allowed_statuses.includes("SUBMITTED");
+  const [target, setTarget] = useState(startSubmit && canSubmit ? "SUBMITTED" : "");
+  const [link, setLink] = useState("");
+  const [linkProblem, setLinkProblem] = useState("");
+  // Opened from a drop on Submitted: the link box gets the focus, which scrolls it into view.
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const submission = useSubmissionLink();
-
   async function submit() {
-    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
-    if (link === null) return;
+    if (target === "SUBMITTED") {
+      const problem = checkSubmissionLink(link);
+      setLinkProblem(problem);
+      if (problem) return;
+    }
     setSaving(true);
     setError("");
     try {
       const result = await api<TaskWrite>(`/api/company/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: note.trim(), ...(link ? { submission_url: link } : {}) },
+        json: {
+          status: target,
+          note: note.trim(),
+          ...(target === "SUBMITTED" ? { submission_url: link.trim() } : {}),
+        },
       });
       setConfirming(false);
       onSaved(result, `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`);
@@ -1397,13 +1415,23 @@ function StatusPanel({
       title={STATUS_LABELS[task.status]}
       description="Approving makes the task billable: it counts toward the client's budget and the manager's commission."
     >
-      {submission.dialog}
       <div className="production-panel-body">
         {error && <div className="management-form-message">{error}</div>}
         {!task.assignee && <p className="production-muted">Assign someone before moving this task forward.</p>}
         <Field label="Move to">
           <LooplessSelect value={target} onValueChange={setTarget} ariaLabel="New status" options={options} />
         </Field>
+        {target === "SUBMITTED" && (
+          <SubmissionLinkField
+            value={link}
+            autoFocus={startSubmit}
+            problem={linkProblem}
+            onChange={(value) => {
+              setLink(value);
+              setLinkProblem("");
+            }}
+          />
+        )}
         <Field label="Note (optional)">
           <span className="management-input">
             <MessageSquare aria-hidden="true" />
