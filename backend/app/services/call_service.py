@@ -275,6 +275,24 @@ class CallService:
                     "code": code,
                 },
             )
+            # The ring also reaches phones and closed tabs as a Web Push (owner report
+            # 2026-12-03: incoming calls were missed when the web app was not open).
+            from app.services.push_service import push_service
+
+            caller = me.name if me else "Someone"
+            where = (
+                "" if row.type == "DIRECT" else f" in {row.title or row.client_name or 'a chat'}"
+            )
+            push_service.send(
+                [u for u in self.chat._audience(company_id, row) if u != context.user_id],
+                {
+                    "title": f"Incoming {label.lower()} from {caller}",
+                    "body": f"Tap to join{where}.",
+                    "link": f"/call/{code}" if code else f"/chat?c={row.id}",
+                    "type": "call.ring",
+                    "tag": f"call-{call.id}",
+                },
+            )
         return self._update(company_id, row, call)
 
     def active(self, context: AuthContext, conversation_id: UUID) -> ActiveCallResponse:

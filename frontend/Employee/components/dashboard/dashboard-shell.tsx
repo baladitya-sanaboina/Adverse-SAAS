@@ -295,6 +295,12 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
   const chatMode = pathname === "/chat";
   const chatCollapsed = useRef(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Chat on phones has no top bar; its own menu button asks for the sidebar (2026-12-03).
+  useEffect(() => {
+    const openNav = () => setMobileOpen(true);
+    window.addEventListener("adverse-open-nav", openNav);
+    return () => window.removeEventListener("adverse-open-nav", openNav);
+  }, []);
   const [navigating, setNavigating] = useState(false);
   const [theme, setTheme] = useState<Theme>("dark");
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);

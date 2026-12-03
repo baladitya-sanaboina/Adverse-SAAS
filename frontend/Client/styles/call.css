@@ -1670,3 +1670,61 @@
     left: 0.9rem;
   }
 }
+
+
+/* Meet-style call (owner request 2026-12-03): one panel at a time with a plain title, a people
+   search, and the red hang-up pill with the tilted phone. */
+.callroom-panel-title {
+  margin: 0 !important;
+  padding-left: 0.4rem;
+  color: var(--foreground) !important;
+  font-size: 1.05rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
+.callroom-search {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.9rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+}
+
+.callroom-search:focus-within {
+  border-color: var(--primary);
+}
+
+.callroom-search svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--muted);
+}
+
+.callroom-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--foreground);
+  background: transparent;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.callroom-round.leave {
+  width: 4.5rem;
+}
+
+.callroom-round.leave svg.hang-up {
+  transform: rotate(135deg);
+}
+
+.callroom-chat-note {
+  margin: 0.75rem 1rem 0;
+  border-radius: 0.6rem;
+}

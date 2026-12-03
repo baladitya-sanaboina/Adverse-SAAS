@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ArrowDown,
+  Menu,
   ArrowLeft,
   CalendarPlus,
   Check,
@@ -332,6 +333,16 @@ export function ChatPage({ role }: { role: ChatRole }) {
           <>
             <div className="chat-list">
               <header>
+                {/* Phones (owner request 2026-12-03): the app's top bar is hidden in chat, so the
+                    menu opens the sidebar from here. */}
+                <button
+                  type="button"
+                  className="chat-icon-button chat-nav-open"
+                  aria-label="Open navigation menu"
+                  onClick={() => window.dispatchEvent(new Event("adverse-open-nav"))}
+                >
+                  <Menu />
+                </button>
                 <h2>{isStaff ? folders.find((item) => item.key === folder)?.label : "Messages"}</h2>
                 <NewChatMenu role={role} onPick={(kind) => setDialog({ kind })} />
               </header>
@@ -1304,7 +1315,7 @@ function Thread({
           </button>
           <button
             type="button"
-            className="chat-icon-button"
+            className="chat-icon-button chat-head-extra"
             aria-label="Copy meeting link"
             title="Copy meeting link: anyone in the company can ask to join"
             onClick={() =>
@@ -1317,7 +1328,7 @@ function Thread({
           </button>
           <button
             type="button"
-            className="chat-icon-button"
+            className="chat-icon-button chat-head-extra"
             aria-label="Schedule a meeting"
             title="Schedule a meeting"
             onClick={() => setScheduling(true)}
