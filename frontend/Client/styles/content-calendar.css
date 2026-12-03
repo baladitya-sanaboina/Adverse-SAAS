@@ -1579,15 +1579,6 @@ a.cal-card-title {
   background: color-mix(in srgb, #f59e0b 18%, var(--surface));
 }
 
-/* The new row's dropdowns (Service, Priority) open upwards, over the rows above, instead of
-   below the sheet (owner request 2026-12-03). */
-.sheet-wrap .sheet-new .loopless-select > div[role="listbox"] {
-  top: auto;
-  bottom: calc(100% + 7px);
-  max-height: 220px;
-  box-shadow: 0 -14px 36px #25172f24;
-}
-
 /* "Delivered link" column: the finished video from the task's submission (2026-12-02). */
 .sheet-delivered {
   color: #0876ed;

@@ -12,9 +12,12 @@
  * Redesign (owner feedback 2026-12-03, "UI bad, colours odd"): neutral icons, no status colours,
  * segmented buttons instead of dropdowns.
  */
-import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import {
+  ArrowLeft,
   Banknote,
+  Briefcase,
+  ChevronRight,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -24,18 +27,19 @@ import {
   Gauge,
   HandCoins,
   KeyRound,
-  LockKeyhole,
   Mail,
   Megaphone,
   MessagesSquare,
   NotebookTabs,
   ReceiptText,
+  Wallet,
   RotateCcw,
   Search,
   UserRound,
   UsersRound,
 } from "lucide-react";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
+import { Panel } from "@/components/production/production-ui";
 import { api, errorText } from "@/lib/production/client";
 import { OrbitLoader } from "@loopless-shared/branding/orbit-loader";
 import { Toast } from "@loopless-shared/feedback/toast";
@@ -76,6 +80,18 @@ const ICONS: Record<string, ComponentType<{ "aria-hidden"?: boolean }>> = {
   "page.crm": ChartNoAxesCombined,
   "page.billing": ReceiptText,
   "page.campaigns": Megaphone,
+};
+const GROUP_ICONS: Record<string, ReactNode> = {
+  Work: <Briefcase />,
+  Money: <Wallet />,
+  Talk: <MessagesSquare />,
+  People: <UsersRound />,
+};
+const GROUP_TITLES: Record<string, string> = {
+  Work: "Work pages",
+  Money: "Money pages",
+  Talk: "Chat and mail",
+  People: "People pages",
 };
 const ROLE_WORD: Record<Role, string> = { MANAGER: "managers", EMPLOYEE: "employees", CLIENT: "clients" };
 const ONE: Record<Role, string> = { MANAGER: "manager", EMPLOYEE: "employee", CLIENT: "client" };
@@ -122,7 +138,8 @@ export function ClientAccessPage() {
   const [data, setData] = useState<AccessOverview | null>(null);
   const [error, setError] = useState("");
   const [role, setRole] = useState<Role>("MANAGER");
-  const [selected, setSelected] = useState("");
+  // null = the list; "" = everyone in the role (their default); an id = one person.
+  const [opened, setOpened] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -142,21 +159,29 @@ export function ClientAccessPage() {
   }, [load]);
 
   const current = data?.roles.find((item) => item.role === role) ?? null;
-  const person = current?.people.find((item) => item.id === selected) ?? null;
+  const person = opened ? (current?.people.find((item) => item.id === opened) ?? null) : null;
 
   const term = search.trim().toLowerCase();
   const people = (current?.people ?? []).filter(
     (item) => !term || `${item.name} ${item.code} ${item.email}`.toLowerCase().includes(term),
   );
 
-  function valueOf(item: Item): string {
+  function valueFor(item: Item, who: Person | null): string {
     if (!current) return item.default;
-    return person?.overrides[item.key] ?? current.defaults[item.key] ?? item.default;
+    return who?.overrides[item.key] ?? current.defaults[item.key] ?? item.default;
+  }
+
+  function valueOf(item: Item): string {
+    return valueFor(item, person);
+  }
+
+  function onCount(who: Person | null): number {
+    return (current?.items ?? []).filter((item) => !HIDDEN.has(valueFor(item, who))).length;
   }
 
   function pickRole(next: Role) {
     setRole(next);
-    setSelected("");
+    setOpened(null);
     setSearch("");
   }
 
@@ -207,8 +232,12 @@ export function ClientAccessPage() {
   }
 
   const items = current?.items ?? [];
-  const visible = items.filter((item) => !HIDDEN.has(valueOf(item)));
   const custom = person ? Object.keys(person.overrides).length : 0;
+  const tabs: { id: Role; label: string; icon: ReactNode }[] = [
+    { id: "MANAGER", label: "Managers", icon: <UsersRound /> },
+    { id: "EMPLOYEE", label: "Employees", icon: <UserRound /> },
+    { id: "CLIENT", label: "Clients", icon: <Contact /> },
+  ];
 
   return (
     <>
@@ -220,6 +249,23 @@ export function ClientAccessPage() {
       />
       <div className="dash-content">
         <section className="organization-workspace production-workspace access-control" aria-live="polite">
+          {opened === null && (
+            <nav className="production-tabs" aria-label="Who to set access for">
+              {tabs.map((item) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className={role === item.id ? "active" : ""}
+                  aria-pressed={role === item.id}
+                  onClick={() => pickRole(item.id)}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          )}
+
           <Toast message={notice} onClose={() => setNotice("")} />
           {error ? (
             <div className="organization-state">
@@ -232,200 +278,176 @@ export function ClientAccessPage() {
             <div className="sheets-page-state">
               <OrbitLoader size={56} label="Loading Access Control" />
             </div>
-          ) : (
-            <>
-              <nav className="ac-tabs" aria-label="Who to set access for">
-                {data.roles.map((item) => (
-                  <button
-                    key={item.role}
-                    type="button"
-                    className={item.role === role ? "active" : undefined}
-                    aria-pressed={item.role === role}
-                    onClick={() => pickRole(item.role)}
-                  >
-                    {item.label}
-                    <em>{item.people.length}</em>
-                  </button>
-                ))}
-              </nav>
-
-              <div className="ac-layout">
-                <aside className="ac-people" aria-label={`Choose ${ROLE_WORD[role]}`}>
-                  <button
-                    type="button"
-                    className={`ac-person${selected === "" ? " active" : ""}`}
-                    onClick={() => setSelected("")}
-                  >
-                    <b className="everyone">
-                      <UsersRound aria-hidden="true" />
-                    </b>
-                    <span>
-                      <strong>Everyone</strong>
-                      <small>Default for all {ROLE_WORD[role]}</small>
-                    </span>
-                  </button>
-                  {current.people.length > 0 && <p className="ac-people-label">Or one person</p>}
-                  {current.people.length > 6 && (
-                    <label className="ac-search">
-                      <Search aria-hidden="true" />
-                      <input
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                        placeholder={`Search ${ROLE_WORD[role]}`}
-                        aria-label={`Search ${ROLE_WORD[role]}`}
-                      />
-                    </label>
-                  )}
-                  {current.people.length === 0 && <p className="ac-empty">No {ROLE_WORD[role]} yet.</p>}
-                  {people.map((item) => {
-                    const changes = Object.keys(item.overrides).length;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`ac-person${selected === item.id ? " active" : ""}`}
-                        onClick={() => setSelected(item.id)}
-                      >
-                        <b>{initials(item.name)}</b>
-                        <span>
-                          <strong>{item.name}</strong>
-                          <small>
-                            {changes > 0
-                              ? `${changes} own setting${changes === 1 ? "" : "s"}`
-                              : item.code || item.email}
-                          </small>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </aside>
-
-                <div className="ac-main">
-                  <header className="ac-head">
-                    <div>
-                      <h2>{person ? person.name : `All ${ROLE_WORD[role]}`}</h2>
-                      <p>
-                        {person
-                          ? custom
-                            ? `Follows the default for all ${ROLE_WORD[role]}, except ${custom} own setting${custom === 1 ? "" : "s"}.`
-                            : `Follows the default for all ${ROLE_WORD[role]}.`
-                          : `Applies to every ${ONE[role]} without their own setting, and to new ones.`}{" "}
-                        <span className="ac-count">
-                          {visible.length} of {items.length} on
-                        </span>
-                      </p>
-                    </div>
-                    {person && custom > 0 && (
-                      <button
-                        type="button"
-                        className="management-secondary-action ac-reset"
-                        disabled={saving === "reset"}
-                        onClick={() => void resetPerson()}
-                      >
-                        <RotateCcw aria-hidden="true" /> Use default for all
-                      </button>
-                    )}
-                  </header>
-
-                  {GROUPS.filter((group) => items.some((item) => item.group === group)).map((group) => (
-                    <section key={group} className="ac-group" aria-label={group}>
-                      <h3>{group}</h3>
-                      {items
-                        .filter((item) => item.group === group)
-                        .map((item) => {
-                          const value = valueOf(item);
-                          const choice = item.choices.find((entry) => entry.value === value);
-                          const own = Boolean(person && item.key in person.overrides);
-                          const base = current.defaults[item.key] ?? item.default;
-                          const baseLabel = item.choices.find((entry) => entry.value === base)?.label ?? base;
-                          const builtIn = item.choices.find((entry) => entry.value === item.default)?.label;
-                          const Icon = ICONS[item.key] ?? Gauge;
-                          return (
-                            <article key={item.key} className={`ac-row${HIDDEN.has(value) ? " off" : ""}`}>
-                              <span className="ac-icon">
-                                <Icon aria-hidden={true} />
-                              </span>
-                              <div className="ac-text">
-                                <strong>
-                                  {item.label}
-                                  {own && <em className="ac-own">Custom</em>}
-                                </strong>
-                                <small>{saving === item.key ? "Saving…" : (choice?.detail ?? item.detail)}</small>
-                                {own ? (
-                                  <button
-                                    type="button"
-                                    className="ac-undo"
-                                    disabled={saving !== null}
-                                    onClick={() => void save(item, null)}
-                                  >
-                                    Use default ({baseLabel})
-                                  </button>
-                                ) : !person && value !== item.default ? (
-                                  <button
-                                    type="button"
-                                    className="ac-undo"
-                                    disabled={saving !== null}
-                                    onClick={() => void save(item, null)}
-                                  >
-                                    Back to {builtIn}
-                                  </button>
-                                ) : null}
-                              </div>
-                              <Segmented
-                                value={value}
-                                choices={item.choices}
-                                disabled={saving !== null}
-                                onChange={(next) => void save(item, next)}
-                                label={`${item.label} for ${person?.name ?? `all ${ROLE_WORD[role]}`}`}
-                              />
-                            </article>
-                          );
-                        })}
-                    </section>
-                  ))}
-
-                  {person && role !== "CLIENT" && <StaffClientAccess personId={person.id} personName={person.name} />}
+          ) : opened !== null ? (
+            <section className="ac-detail" aria-label={person ? person.name : `All ${ROLE_WORD[role]}`}>
+              <header className="management-toolbar">
+                <button type="button" className="management-back" onClick={() => setOpened(null)}>
+                  <ArrowLeft /> Back to {ROLE_WORD[role]}
+                </button>
+                <div className="sheets-detail-title">
+                  <span>
+                    {person
+                      ? `${ONE[role][0].toUpperCase()}${ONE[role].slice(1)}${person.code ? ` · ${person.code}` : ""}`
+                      : "Default"}{" "}
+                    · {onCount(person)} of {items.length} on
+                  </span>
+                  <strong>{person ? person.name : `All ${ROLE_WORD[role]}`}</strong>
                 </div>
+                {person && custom > 0 && (
+                  <button
+                    type="button"
+                    className="management-secondary-action"
+                    disabled={saving === "reset"}
+                    onClick={() => void resetPerson()}
+                  >
+                    <RotateCcw /> Use default for all
+                  </button>
+                )}
+              </header>
+              <p className="sheets-detail-line">
+                {person
+                  ? custom
+                    ? `Follows the default for all ${ROLE_WORD[role]}, except ${custom} own setting${custom === 1 ? "" : "s"} (marked Custom).`
+                    : `Follows the default for all ${ROLE_WORD[role]}. Any change here is only for ${person.name}.`
+                  : `Applies to every ${ONE[role]} without their own setting, and to new ones.`}
+              </p>
 
-                <aside className="ac-preview" aria-label="What their sidebar shows">
-                  <h3>
-                    <LockKeyhole aria-hidden="true" /> Their sidebar
-                  </h3>
-                  <ul>
-                    <li>
-                      <Gauge aria-hidden="true" /> Dashboard
-                    </li>
+              {GROUPS.filter((group) => items.some((item) => item.group === group)).map((group) => (
+                <Panel key={group} icon={GROUP_ICONS[group]} eyebrow={group.toUpperCase()} title={GROUP_TITLES[group]}>
+                  <div className="production-panel-body ac-rows">
                     {items
-                      .filter((item) => !HIDDEN.has(valueOf(item)))
+                      .filter((item) => item.group === group)
                       .map((item) => {
                         const value = valueOf(item);
+                        const choice = item.choices.find((entry) => entry.value === value);
+                        const own = Boolean(person && item.key in person.overrides);
+                        const base = current.defaults[item.key] ?? item.default;
+                        const baseLabel = item.choices.find((entry) => entry.value === base)?.label ?? base;
+                        const builtIn = item.choices.find((entry) => entry.value === item.default)?.label;
                         const Icon = ICONS[item.key] ?? Gauge;
-                        const top = item.choices[item.choices.length - 1]?.value;
-                        const level =
-                          item.kind === "FEATURE" && value !== top
-                            ? item.choices.find((entry) => entry.value === value)?.label
-                            : null;
                         return (
-                          <li key={item.key}>
-                            <Icon aria-hidden={true} /> {item.label}
-                            {level && <em>{level}</em>}
-                          </li>
+                          <article key={item.key} className={`ac-row${HIDDEN.has(value) ? " off" : ""}`}>
+                            <span className="ac-icon">
+                              <Icon aria-hidden={true} />
+                            </span>
+                            <div className="ac-text">
+                              <strong>
+                                {item.label}
+                                {own && <em className="ac-own">Custom</em>}
+                              </strong>
+                              <small>{saving === item.key ? "Saving…" : (choice?.detail ?? item.detail)}</small>
+                              {own ? (
+                                <button
+                                  type="button"
+                                  className="ac-undo"
+                                  disabled={saving !== null}
+                                  onClick={() => void save(item, null)}
+                                >
+                                  Use default ({baseLabel})
+                                </button>
+                              ) : !person && value !== item.default ? (
+                                <button
+                                  type="button"
+                                  className="ac-undo"
+                                  disabled={saving !== null}
+                                  onClick={() => void save(item, null)}
+                                >
+                                  Back to {builtIn}
+                                </button>
+                              ) : null}
+                            </div>
+                            <Segmented
+                              value={value}
+                              choices={item.choices}
+                              disabled={saving !== null}
+                              onChange={(next) => void save(item, next)}
+                              label={`${item.label} for ${person?.name ?? `all ${ROLE_WORD[role]}`}`}
+                            />
+                          </article>
                         );
                       })}
-                    <li>
-                      <UserRound aria-hidden="true" /> Profile
-                    </li>
-                  </ul>
-                  {items.some((item) => HIDDEN.has(valueOf(item))) && (
-                    <p>
-                      Hidden:{" "}
-                      {items
-                        .filter((item) => HIDDEN.has(valueOf(item)))
-                        .map((item) => item.label)
-                        .join(", ")}
-                    </p>
-                  )}
-                </aside>
+                  </div>
+                </Panel>
+              ))}
+
+              {person && role !== "CLIENT" && <StaffClientAccess personId={person.id} personName={person.name} />}
+            </section>
+          ) : (
+            <>
+              <div className="organization-tools ac-tools">
+                <label>
+                  <Search />
+                  <input
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder={`Search ${ROLE_WORD[role]} by name or code`}
+                    aria-label={`Search ${ROLE_WORD[role]}`}
+                  />
+                </label>
+              </div>
+              <div className="organization-table ac-table" role="table" aria-label={current.label}>
+                <div className="organization-table-head" role="row">
+                  <span>{ONE[role][0].toUpperCase() + ONE[role].slice(1)}</span>
+                  <span>Pages and features</span>
+                  <span>Settings</span>
+                  <span aria-hidden="true" />
+                </div>
+                <button type="button" role="row" className="ac-everyone" onClick={() => setOpened("")}>
+                  <div className="production-cell">
+                    <strong>Everyone</strong>
+                    <small>Default for all {ROLE_WORD[role]}</small>
+                  </div>
+                  <div className="production-cell">
+                    <strong>
+                      {onCount(null)} of {items.length} on
+                    </strong>
+                    <small>New {ROLE_WORD[role]} start with this</small>
+                  </div>
+                  <span>
+                    <em className="ac-tag">Default</em>
+                  </span>
+                  <ChevronRight className="sheets-row-open" aria-hidden="true" />
+                </button>
+                {people.length === 0 && (
+                  <p className="sheets-no-match">
+                    {current.people.length === 0
+                      ? `No ${ROLE_WORD[role]} yet.`
+                      : `No ${ROLE_WORD[role]} match this search.`}
+                  </p>
+                )}
+                {people.map((item) => {
+                  const changes = Object.keys(item.overrides).length;
+                  return (
+                    <button
+                      type="button"
+                      role="row"
+                      key={item.id}
+                      onClick={() => setOpened(item.id)}
+                      aria-label={`Open ${item.name}`}
+                    >
+                      <div className="production-cell">
+                        <strong>{item.name}</strong>
+                        <small>{item.code || item.email}</small>
+                      </div>
+                      <div className="production-cell">
+                        <strong>
+                          {onCount(item)} of {items.length} on
+                        </strong>
+                        <small>{changes ? "Differs from the default" : "Same as the default"}</small>
+                      </div>
+                      <span>
+                        {changes > 0 ? (
+                          <em className="ac-tag own">
+                            {changes} own setting{changes === 1 ? "" : "s"}
+                          </em>
+                        ) : (
+                          <em className="ac-tag">Default</em>
+                        )}
+                      </span>
+                      <ChevronRight className="sheets-row-open" aria-hidden="true" />
+                    </button>
+                  );
+                })}
               </div>
             </>
           )}
@@ -509,55 +531,57 @@ function StaffClientAccess({ personId, personName }: { personId: string; personN
   }
 
   return (
-    <section className="ac-group ac-clients" aria-label="Client access">
+    <Panel
+      icon={<KeyRound />}
+      eyebrow="CLIENTS"
+      title="Clients they work on"
+      description={`Which clients' work ${personName} can see, work on or add videos for.${
+        data ? ` ${levels.size} of ${data.clients.length} clients.` : ""
+      }`}
+    >
       <Toast message={notice} onClose={() => setNotice("")} />
-      <h3>
-        <KeyRound aria-hidden="true" /> Clients they work on
-      </h3>
-      <p className="ac-clients-intro">
-        Which clients&apos; work {personName} can see, work on or add videos for.
-        {data && ` ${levels.size} of ${data.clients.length} clients.`}
-      </p>
-      {!data ? (
-        <OrbitLoader size={40} label="Loading client access" />
-      ) : data.clients.length === 0 ? (
-        <p className="ac-empty">No active clients yet.</p>
-      ) : (
-        <>
-          {data.clients.length > 6 && (
-            <label className="ac-search">
-              <Search aria-hidden="true" />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search clients by name or code"
-                aria-label="Search clients"
-              />
-            </label>
-          )}
-          {clients.map((client) => {
-            const level = levels.get(client.id) ?? "";
-            const info = LEVELS.find((item) => item.value === level) ?? LEVELS[0];
-            return (
-              <article key={client.id} className={`ac-row${level ? "" : " off"}`}>
-                <span className="ac-icon letter">{initials(client.name)}</span>
-                <div className="ac-text">
-                  <strong>{client.name}</strong>
-                  <small>{saving === client.id ? "Saving…" : `${client.code} · ${info.detail}`}</small>
-                </div>
-                <Segmented
-                  value={level}
-                  choices={LEVELS}
-                  disabled={saving === client.id}
-                  onChange={(value) => void change(client.id, client.name, value)}
-                  label={`${personName}'s access to ${client.name}`}
+      <div className="production-panel-body ac-rows">
+        {!data ? (
+          <OrbitLoader size={40} label="Loading client access" />
+        ) : data.clients.length === 0 ? (
+          <p className="ac-empty">No active clients yet.</p>
+        ) : (
+          <>
+            {data.clients.length > 6 && (
+              <label className="ac-search">
+                <Search aria-hidden="true" />
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search clients by name or code"
+                  aria-label="Search clients"
                 />
-              </article>
-            );
-          })}
-          {clients.length === 0 && <p className="ac-empty">No clients match this search.</p>}
-        </>
-      )}
-    </section>
+              </label>
+            )}
+            {clients.map((client) => {
+              const level = levels.get(client.id) ?? "";
+              const info = LEVELS.find((item) => item.value === level) ?? LEVELS[0];
+              return (
+                <article key={client.id} className={`ac-row${level ? "" : " off"}`}>
+                  <span className="ac-icon letter">{initials(client.name)}</span>
+                  <div className="ac-text">
+                    <strong>{client.name}</strong>
+                    <small>{saving === client.id ? "Saving…" : `${client.code} · ${info.detail}`}</small>
+                  </div>
+                  <Segmented
+                    value={level}
+                    choices={LEVELS}
+                    disabled={saving === client.id}
+                    onChange={(value) => void change(client.id, client.name, value)}
+                    label={`${personName}'s access to ${client.name}`}
+                  />
+                </article>
+              );
+            })}
+            {clients.length === 0 && <p className="ac-empty">No clients match this search.</p>}
+          </>
+        )}
+      </div>
+    </Panel>
   );
 }

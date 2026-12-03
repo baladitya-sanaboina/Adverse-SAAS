@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, FileSearch, RefreshCw } from "lucide-react";
-import { SheetHeader, TaskSheet } from "@loopless-shared/production/task-board-ui";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
@@ -182,170 +181,201 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
         compact
       />
       <div className="dash-content employee-directory-page" inert={Boolean(deleteTarget)}>
-        <section className="employee-directory-shell" aria-label="Video Editor applications">
-          <div className="management-toolbar applications-toolbar">
-            <div>
-              <strong ref={listTitle} tabIndex={-1}>
-                Video Editor
-              </strong>
-              {data && (
-                <span role="status">
-                  {data.total} {data.total === 1 ? "application" : "applications"}
-                </span>
-              )}
+        {openApplication ? (
+          // One application opens as its own page with a Back button, like the app's other
+          // detail pages (owner request 2026-12-03).
+          <section
+            className="employee-directory-shell application-page"
+            aria-label={`Application from ${openApplication.name}`}
+          >
+            <div className="management-toolbar applications-toolbar">
+              <button type="button" className="management-back" onClick={() => setExpandedId(null)}>
+                <ArrowLeft aria-hidden="true" /> Back to applications
+              </button>
+              <div className="application-page-title">
+                <span>Video Editor · {openApplication.reference}</span>
+                <strong>{openApplication.name}</strong>
+              </div>
+              <CrudActionButtons
+                remove={{
+                  label: `Delete application from ${openApplication.name}`,
+                  onClick: () => showDeletion(openApplication),
+                }}
+              />
             </div>
-            <button type="button" className="management-back" onClick={refresh} disabled={!current}>
-              <RefreshCw aria-hidden="true" /> Refresh
-            </button>
-          </div>
-          {deleteError && (
-            <div role="alert" className="management-form-message application-delete-message">
-              {deleteError}
+            <div className="application-page-body">
+              <ApplicationDetails application={openApplication} />
             </div>
-          )}
-          <Toast message={notice} onClose={() => setNotice("")} />
-          <ApplicationFilters
-            filters={filters}
-            onChange={updateFilter}
-            onReset={resetFilters}
-            salaryRangeInvalid={salaryRangeInvalid}
-          />
-          {!salaryRangeInvalid && (
-            <div aria-busy={!current}>
-              {!current ? (
-                <div className="employee-directory-loading" role="status" aria-label="Loading applications">
-                  {[0, 1, 2, 3].map((item) => (
-                    <i key={item} />
-                  ))}
-                </div>
-              ) : current.error ? (
-                <div className="employee-directory-state">
-                  <FileSearch aria-hidden="true" />
-                  <strong>Unable to load applications</strong>
-                  <p role="alert">{current.error}</p>
-                  <button type="button" onClick={refresh}>
-                    <RefreshCw aria-hidden="true" /> Retry
-                  </button>
-                </div>
-              ) : !data?.items.length ? (
-                <div className="employee-directory-state">
-                  <FileSearch aria-hidden="true" />
-                  <strong>
-                    {data?.total
-                      ? "This page is empty"
-                      : hasFilters
-                        ? "No matching applications"
-                        : "No applications yet"}
-                  </strong>
-                  <p>
-                    {data?.total
-                      ? "Go to the first page to see applications."
-                      : hasFilters
-                        ? "Try another search or clear your filters."
-                        : "New submissions will appear here automatically."}
-                  </p>
-                  {data?.total ? (
-                    <button type="button" onClick={() => changePage(1)}>
-                      <ArrowLeft aria-hidden="true" /> First page
-                    </button>
-                  ) : hasFilters ? (
-                    <button type="button" onClick={resetFilters}>
-                      Clear filters
-                    </button>
-                  ) : null}
-                </div>
-              ) : (
-                <div
-                  className="employee-directory-table applications-table"
-                  role="table"
-                  aria-label="Submitted applications"
-                >
-                  <div className="employee-directory-head" role="row">
-                    {[
-                      "Candidate",
-                      "Town or village",
-                      "Experience & availability",
-                      "Expected salary",
-                      "Submitted (IST)",
-                      "Action",
-                    ].map((heading) => (
-                      <span key={heading} role="columnheader">
-                        {heading}
-                      </span>
+          </section>
+        ) : (
+          <section className="employee-directory-shell" aria-label="Video Editor applications">
+            <div className="management-toolbar applications-toolbar">
+              <div>
+                <strong ref={listTitle} tabIndex={-1}>
+                  Video Editor
+                </strong>
+                {data && (
+                  <span role="status">
+                    {data.total} {data.total === 1 ? "application" : "applications"}
+                  </span>
+                )}
+              </div>
+              <button type="button" className="management-back" onClick={refresh} disabled={!current}>
+                <RefreshCw aria-hidden="true" /> Refresh
+              </button>
+            </div>
+            {deleteError && (
+              <div role="alert" className="management-form-message application-delete-message">
+                {deleteError}
+              </div>
+            )}
+            <Toast message={notice} onClose={() => setNotice("")} />
+            <ApplicationFilters
+              filters={filters}
+              onChange={updateFilter}
+              onReset={resetFilters}
+              salaryRangeInvalid={salaryRangeInvalid}
+            />
+            {!salaryRangeInvalid && (
+              <div aria-busy={!current}>
+                {!current ? (
+                  <div className="employee-directory-loading" role="status" aria-label="Loading applications">
+                    {[0, 1, 2, 3].map((item) => (
+                      <i key={item} />
                     ))}
                   </div>
-                  {data.items.map((application) => {
-                    const isOpen = application.id === openId;
-                    return (
-                      <div key={application.id} className="application-result" role="rowgroup">
-                        <article role="row">
-                          <div className="employee-directory-identity" role="cell">
-                            <b aria-hidden="true">{application.name.charAt(0).toUpperCase()}</b>
-                            <span>
-                              <strong title={application.name}>{application.name}</strong>
-                              <small title={application.email}>{application.email}</small>
-                              <small>{application.phone}</small>
+                ) : current.error ? (
+                  <div className="employee-directory-state">
+                    <FileSearch aria-hidden="true" />
+                    <strong>Unable to load applications</strong>
+                    <p role="alert">{current.error}</p>
+                    <button type="button" onClick={refresh}>
+                      <RefreshCw aria-hidden="true" /> Retry
+                    </button>
+                  </div>
+                ) : !data?.items.length ? (
+                  <div className="employee-directory-state">
+                    <FileSearch aria-hidden="true" />
+                    <strong>
+                      {data?.total
+                        ? "This page is empty"
+                        : hasFilters
+                          ? "No matching applications"
+                          : "No applications yet"}
+                    </strong>
+                    <p>
+                      {data?.total
+                        ? "Go to the first page to see applications."
+                        : hasFilters
+                          ? "Try another search or clear your filters."
+                          : "New submissions will appear here automatically."}
+                    </p>
+                    {data?.total ? (
+                      <button type="button" onClick={() => changePage(1)}>
+                        <ArrowLeft aria-hidden="true" /> First page
+                      </button>
+                    ) : hasFilters ? (
+                      <button type="button" onClick={resetFilters}>
+                        Clear filters
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div
+                    className="employee-directory-table applications-table"
+                    role="table"
+                    aria-label="Submitted applications"
+                  >
+                    <div className="employee-directory-head" role="row">
+                      {[
+                        "Candidate",
+                        "Town or village",
+                        "Experience & availability",
+                        "Expected salary",
+                        "Submitted (IST)",
+                        "Action",
+                      ].map((heading) => (
+                        <span key={heading} role="columnheader">
+                          {heading}
+                        </span>
+                      ))}
+                    </div>
+                    {data.items.map((application) => {
+                      const isOpen = application.id === openId;
+                      return (
+                        <div key={application.id} className="application-result" role="rowgroup">
+                          <article role="row">
+                            <div className="employee-directory-identity" role="cell">
+                              <b aria-hidden="true">{application.name.charAt(0).toUpperCase()}</b>
+                              <span>
+                                <strong title={application.name}>{application.name}</strong>
+                                <small title={application.email}>{application.email}</small>
+                                <small>{application.phone}</small>
+                              </span>
+                            </div>
+                            <span role="cell" data-label="Town or village">
+                              {application.city}
                             </span>
-                          </div>
-                          <span role="cell" data-label="Town or village">
-                            {application.city}
-                          </span>
-                          <span role="cell" data-label="Experience & availability" className="application-summary-pair">
-                            <span>{application.level}</span>
-                            <small>{application.start}</small>
-                          </span>
-                          <span role="cell" data-label="Expected salary">
-                            {application.rate}
-                          </span>
-                          <span role="cell" data-label="Submitted (IST)" className="application-summary-pair">
-                            <time dateTime={application.submitted_at}>
-                              {formatApplicationDate(application.submitted_at)}
-                            </time>
-                            <small>{application.reference}</small>
-                          </span>
-                          <div role="cell" className="application-result-actions">
-                            <button
-                              type="button"
-                              className="management-secondary-action application-details-toggle"
-                              aria-haspopup="dialog"
-                              aria-expanded={isOpen}
-                              aria-label={`View full application for ${application.name}`}
-                              onClick={() => setExpandedId(application.id)}
+                            <span
+                              role="cell"
+                              data-label="Experience & availability"
+                              className="application-summary-pair"
                             >
-                              <Eye aria-hidden="true" />
-                              View application
-                            </button>
-                            <CrudActionButtons
-                              remove={{
-                                label: `Delete application from ${application.name}`,
-                                onClick: () => showDeletion(application),
-                              }}
-                            />
-                          </div>
-                        </article>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-          {data && data.items.length > 0 && (
-            <footer>
-              <span>
-                Showing {start}–{end} of {data.total}
-              </span>
-              <div>
-                <button type="button" disabled={data.page <= 1} onClick={() => changePage(data.page - 1)}>
-                  <ArrowLeft aria-hidden="true" /> Previous
-                </button>
-                <button type="button" disabled={end >= data.total} onClick={() => changePage(data.page + 1)}>
-                  Next <ArrowRight aria-hidden="true" />
-                </button>
+                              <span>{application.level}</span>
+                              <small>{application.start}</small>
+                            </span>
+                            <span role="cell" data-label="Expected salary">
+                              {application.rate}
+                            </span>
+                            <span role="cell" data-label="Submitted (IST)" className="application-summary-pair">
+                              <time dateTime={application.submitted_at}>
+                                {formatApplicationDate(application.submitted_at)}
+                              </time>
+                              <small>{application.reference}</small>
+                            </span>
+                            <div role="cell" className="application-result-actions">
+                              <button
+                                type="button"
+                                className="management-secondary-action application-details-toggle"
+                                aria-expanded={isOpen}
+                                aria-label={`View full application for ${application.name}`}
+                                title="View application"
+                                onClick={() => setExpandedId(application.id)}
+                              >
+                                <Eye aria-hidden="true" />
+                              </button>
+                              <CrudActionButtons
+                                remove={{
+                                  label: `Delete application from ${application.name}`,
+                                  onClick: () => showDeletion(application),
+                                }}
+                              />
+                            </div>
+                          </article>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </footer>
-          )}
-        </section>
+            )}
+            {data && data.items.length > 0 && (
+              <footer>
+                <span>
+                  Showing {start}–{end} of {data.total}
+                </span>
+                <div>
+                  <button type="button" disabled={data.page <= 1} onClick={() => changePage(data.page - 1)}>
+                    <ArrowLeft aria-hidden="true" /> Previous
+                  </button>
+                  <button type="button" disabled={end >= data.total} onClick={() => changePage(data.page + 1)}>
+                    Next <ArrowRight aria-hidden="true" />
+                  </button>
+                </div>
+              </footer>
+            )}
+          </section>
+        )}
       </div>
       <div
         ref={dialog}
@@ -353,18 +383,6 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
           if (event.key === "Escape") cancelDeletion();
         }}
       >
-        {openApplication && (
-          <TaskSheet label="Application" onClose={() => setExpandedId(null)}>
-            <SheetHeader
-              eyebrow={`APPLICATION · ${openApplication.reference}`}
-              title={openApplication.name}
-              onClose={() => setExpandedId(null)}
-            />
-            <div className="application-sheet-body">
-              <ApplicationDetails application={openApplication} />
-            </div>
-          </TaskSheet>
-        )}
         <ConfirmationDialog
           open={Boolean(deleteTarget)}
           title={`Delete application from ${deleteTarget?.name ?? "this candidate"}?`}

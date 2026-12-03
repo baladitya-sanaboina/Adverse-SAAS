@@ -92,12 +92,7 @@
 }
 
 .application-details-toggle {
-  gap: 4px;
-  padding: 0 8px;
-}
-
-.application-details-toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
+  padding: 0;
 }
 
 .application-delete-message {
@@ -225,6 +220,38 @@
 }
 
 /* The full application opens in the side sheet (owner request 2026-12-02). */
-.application-sheet-body {
-  padding: 0 24px 24px;
+/* One application as its own page (owner request 2026-12-03). */
+.application-page .applications-toolbar {
+  align-items: center;
+}
+
+.application-page-title {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.application-page-title span {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.application-page-title strong {
+  overflow: hidden;
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.application-page-body {
+  padding: 4px 0 8px;
+}
+
+/* The view button is just the eye. */
+.application-details-toggle {
+  width: 38px;
+  min-width: 38px;
+  justify-content: center;
 }

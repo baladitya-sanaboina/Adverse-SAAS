@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 
 export type LooplessSelectOption = { value: string; label: string };
@@ -20,18 +21,56 @@ export function LooplessSelect({
   const [open, setOpen] = useState(false),
     [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null),
+    list = useRef<HTMLDivElement>(null),
     listId = useId();
+  // The list is drawn on top of the page (owner report 2026-12-03: inside a table or a sheet that
+  // scrolls it was cut off). It opens below the field, or above it when there is no room below.
+  const [place, setPlace] = useState<CSSProperties>({});
   const selectedIndex = options.findIndex((option) => option.value === value);
   useEffect(() => {
     const close = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!root.current?.contains(target) && !list.current?.contains(target)) setOpen(false);
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    // Scrolling the page (not the list itself) or resizing closes the list, like a native select.
+    const onScroll = (event: Event) => {
+      if (!list.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+  const measure = () => {
+    const box = root.current?.getBoundingClientRect();
+    if (!box) return;
+    const gap = 7;
+    const margin = 8;
+    const wanted = Math.min(260, options.length * 38 + 14);
+    const below = window.innerHeight - box.bottom - gap - margin;
+    const above = box.top - gap - margin;
+    const up = below < wanted && above > below;
+    const width = Math.min(Math.max(box.width, 190), window.innerWidth - margin * 2);
+    const left = Math.min(Math.max(margin, box.left), window.innerWidth - margin - width);
+    setPlace({
+      left,
+      width,
+      maxHeight: Math.max(120, Math.min(260, up ? above : below)),
+      ...(up ? { bottom: window.innerHeight - box.top + gap } : { top: box.bottom + gap }),
+    });
+  };
   const show = () => {
     if (!disabled) {
       setActive(selectedIndex < 0 ? 0 : selectedIndex);
+      measure();
       setOpen(true);
     }
   };
@@ -67,24 +106,34 @@ export function LooplessSelect({
         <span>{options[selectedIndex]?.label ?? "Select an option"}</span>
         <ChevronDown />
       </button>
-      {open && (
-        <div id={listId} role="listbox" aria-label={ariaLabel}>
-          {options.map((option, index) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={option.value === value}
-              className={index === active ? "active" : ""}
-              key={option.value}
-              onPointerMove={() => setActive(index)}
-              onClick={() => choose(index)}
-            >
-              <span>{option.label}</span>
-              {option.value === value && <Check />}
-            </button>
-          ))}
-        </div>
-      )}
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            id={listId}
+            role="listbox"
+            aria-label={ariaLabel}
+            ref={list}
+            className="loopless-select-list"
+            style={place}
+          >
+            {options.map((option, index) => (
+              <button
+                type="button"
+                role="option"
+                aria-selected={option.value === value}
+                className={index === active ? "active" : ""}
+                key={option.value}
+                onPointerMove={() => setActive(index)}
+                onClick={() => choose(index)}
+              >
+                <span>{option.label}</span>
+                {option.value === value && <Check />}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
       <style jsx>{`
         .loopless-select {
           position: relative;
@@ -127,13 +176,11 @@ export function LooplessSelect({
         .loopless-select.open > button :global(svg) {
           transform: rotate(180deg);
         }
-        .loopless-select > div {
-          position: absolute;
-          z-index: 120;
-          top: calc(100% + 7px);
-          left: 0;
-          width: max(100%, 190px);
-          max-height: 260px;
+        .loopless-select-list {
+          position: fixed;
+          z-index: 1500;
+          color: var(--foreground);
+          font-family: var(--font-poppins), Arial, sans-serif;
           overflow: auto;
           padding: 6px;
           border: 1px solid var(--border);
@@ -141,7 +188,7 @@ export function LooplessSelect({
           background: var(--surface);
           box-shadow: 0 18px 42px #25172f24;
         }
-        .loopless-select > div > button {
+        .loopless-select-list > button {
           width: 100%;
           min-height: 38px;
           display: flex;
@@ -159,18 +206,17 @@ export function LooplessSelect({
           text-align: left;
           cursor: pointer;
         }
-        .loopless-select > div > button:hover,
-        .loopless-select > div > button.active {
+        .loopless-select-list > button:hover,
+        .loopless-select-list > button.active {
           color: #065ec1;
           background: var(--surface-muted);
         }
-        .loopless-select > div > button :global(svg) {
+        .loopless-select-list > button :global(svg) {
           width: 16px;
           color: #0876ed;
         }
         @media (max-width: 700px) {
-          .loopless-select,
-          .loopless-select > div {
+          .loopless-select {
             width: 100%;
           }
         }

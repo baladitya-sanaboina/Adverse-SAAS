@@ -133,7 +133,10 @@
   outline: 0;
   color: var(--foreground);
   background: transparent;
-  font: 500 0.68rem var(--font-poppins), Arial, sans-serif;
+  font:
+    500 0.68rem var(--font-poppins),
+    Arial,
+    sans-serif;
 }
 
 .cmp-views {
@@ -154,7 +157,10 @@
   border-radius: 7px;
   color: var(--muted);
   background: transparent;
-  font: 600 0.64rem/1 var(--font-poppins), Arial, sans-serif;
+  font:
+    600 0.64rem/1 var(--font-poppins),
+    Arial,
+    sans-serif;
   cursor: pointer;
 }
 
@@ -179,7 +185,10 @@
   border-radius: 10px;
   color: var(--foreground);
   background: var(--surface);
-  font: 600 0.66rem/1 var(--font-poppins), Arial, sans-serif;
+  font:
+    600 0.66rem/1 var(--font-poppins),
+    Arial,
+    sans-serif;
   cursor: pointer;
 }
 
@@ -434,7 +443,10 @@
   border-radius: 10px;
   color: var(--cmp-brand);
   background: transparent;
-  font: 600 0.62rem var(--font-poppins), Arial, sans-serif;
+  font:
+    600 0.62rem var(--font-poppins),
+    Arial,
+    sans-serif;
   cursor: pointer;
 }
 
@@ -658,7 +670,10 @@
   outline: 0;
   color: var(--foreground);
   background: var(--surface);
-  font: 500 0.68rem var(--font-poppins), Arial, sans-serif;
+  font:
+    500 0.68rem var(--font-poppins),
+    Arial,
+    sans-serif;
   resize: vertical;
 }
 
@@ -864,4 +879,31 @@
 /* The round chat button stays out of the way while a campaign is open. */
 body:has(.cmp-sheet-layer) .chat-launcher {
   display: none;
+}
+
+/* Privacy note (owner request 2026-12-03). */
+.cmp-private {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 0.64rem;
+  line-height: 1.5;
+}
+
+.cmp-private svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--cmp-brand);
+}
+
+.cmp-private strong {
+  color: var(--foreground);
 }

@@ -16,11 +16,12 @@
 }
 
 /* ------------------------------------------------------------------ page toasts */
+/* Bottom right, above the round chat button (owner request 2026-12-03). */
 .app-toasts {
   position: fixed;
   z-index: 1200;
-  top: 88px;
   right: 20px;
+  bottom: 96px;
   display: grid;
   gap: 10px;
   width: min(380px, calc(100vw - 32px));
@@ -28,7 +29,8 @@
 }
 
 .app-toast {
-  --tone: var(--alert-ok);
+  /* Success uses the app's own blue so toasts match the page, not a separate green. */
+  --tone: #0876ed;
   position: relative;
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
@@ -36,10 +38,10 @@
   gap: 12px;
   padding: 12px 12px 12px 14px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--border));
+  border: 1px solid var(--border);
   border-radius: 14px;
   color: var(--foreground);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  background: var(--surface);
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
   backdrop-filter: blur(14px) saturate(1.4);
   box-shadow: var(--alert-shadow);
@@ -56,12 +58,16 @@
 }
 
 .app-toast.info {
-  --tone: var(--alert-info);
+  --tone: #0876ed;
+}
+
+:root.dark .app-toast:not(.error) {
+  --tone: #6db6ff;
 }
 
 .app-toast.leaving {
   opacity: 0;
-  transform: translateX(16px);
+  transform: translateY(12px);
 }
 
 .app-toast-icon {
@@ -132,7 +138,7 @@
 @keyframes app-toast-in {
   from {
     opacity: 0;
-    transform: translateY(-10px) scale(0.97);
+    transform: translateY(12px) scale(0.98);
   }
 }
 
@@ -144,8 +150,8 @@
 
 @media (max-width: 720px) {
   .app-toasts {
-    top: calc(70px + env(safe-area-inset-top, 0px));
     right: 12px;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
     left: 12px;
     width: auto;
   }
@@ -304,4 +310,39 @@ html:root .mailx-toast button:hover {
 
 html:root .mailx-toast button.close {
   color: var(--muted);
+}
+
+/* ------------------------------------------------------------------ no bars on the left edge
+   Owner request 2026-12-03: no coloured line on the left side of any box anywhere. Selected and
+   highlighted items keep their background; the bar is gone. */
+html:root .dash-nav-item {
+  border-left-width: 1px;
+}
+
+html:root .dash-nav-item::before,
+html:root .mailx-row.focused::before {
+  display: none;
+}
+
+html:root .today-focus-list a.late {
+  box-shadow: none;
+  background: color-mix(in srgb, #d93a4a 7%, var(--surface));
+}
+
+html:root .sheet tr.team td:first-child {
+  box-shadow: none;
+}
+
+html:root :is(.cal-chip, .chat-quote, .chat-composer-context, .agenda-block, .mailx-quote) {
+  border-left: 0;
+}
+
+html:root :is(.cal-card.team, .mailx-meeting-card, .notify-toast) {
+  border-left-width: 1px;
+}
+
+html:root .cal-team-legend i {
+  border-left: 0;
+  border-radius: 50%;
+  background: #d97706;
 }

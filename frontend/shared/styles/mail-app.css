@@ -2684,3 +2684,32 @@
     margin-left: 0;
   }
 }
+
+/* Phones (owner request 2026-12-03): the logo was squeezed by the search box. Search is an icon
+   that opens over the logo and the buttons. */
+.mailx-search-toggle {
+  display: none !important;
+}
+
+@media (max-width: 700px) {
+  .mailx-search-toggle {
+    display: inline-grid !important;
+    margin-left: auto;
+  }
+
+  .mailx-search {
+    display: none;
+  }
+
+  .mailx.searching .mailx-search {
+    display: flex;
+  }
+
+  .mailx.searching :is(.mailx-brand, .mailx-top-actions, .mailx-search-toggle) {
+    display: none !important;
+  }
+
+  .mailx-top-actions .mailx-icon[aria-label="Keyboard shortcuts"] {
+    display: none;
+  }
+}

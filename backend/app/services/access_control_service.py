@@ -9,8 +9,10 @@ the catalog default (what everyone had before). Values are checked on every requ
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
@@ -23,6 +25,7 @@ from app.services import access_catalog
 from app.services.access_catalog import AccessRole
 from app.services.authentication_service import AuthenticationError
 
+logger = logging.getLogger(__name__)
 ROLES: tuple[AccessRole, ...] = ("MANAGER", "EMPLOYEE", "CLIENT")
 ROLE_LABELS = {"MANAGER": "Managers", "EMPLOYEE": "Employees", "CLIENT": "Clients"}
 CACHE_SECONDS = 15.0
@@ -176,12 +179,63 @@ class AccessRepository:
             return [PersonRow(*row) for row in cursor.fetchall()]
 
 
+# -- telling people --------------------------------------------------------------------------
+
+
+def tell_people(
+    company_id: UUID, role: AccessRole, user_ids: list[UUID], lines: list[str], by: UUID
+) -> None:
+    """Clients get the mail at their own Gmail; managers and employees in their Adverse
+    mailbox (owner request 2026-12-03)."""
+    subject = "Your access in Adverse changed"
+    intro = "Your admin changed what you can use in Adverse:"
+    if role == "CLIENT":
+        from app.services.outbound_mail import app_url, deliver
+
+        for user_id in user_ids:
+            deliver(
+                company_id,
+                to_email=None,
+                user_id=user_id,
+                subject=subject,
+                title="Your access changed",
+                lines=[intro, *lines, "Ask your admin if you need something else."],
+                action_label="Open Adverse",
+                action_url=app_url("client", "/dashboard"),
+                eyebrow="Access",
+            )
+        return
+    from app.services.mail_service import mail_card, mail_service
+
+    mail_service.system(
+        company_id,
+        list(user_ids),
+        subject,
+        "\n".join([intro, *lines, "", "Ask your admin if you need something else."]),
+        link="/dashboard",
+        notify=True,
+        sender_id=by,
+        category="PRIMARY",
+        card=mail_card(
+            "Your access changed",
+            lines=[intro, *lines, "Ask your admin if you need something else."],
+        ),
+    )
+
+
 # -- service ---------------------------------------------------------------------------------
 
 
 class AccessControlService:
-    def __init__(self, repository: AccessRepository | None = None) -> None:
+    def __init__(
+        self,
+        repository: AccessRepository | None = None,
+        mailer: Callable[[UUID, AccessRole, list[UUID], list[str], UUID], None] | None = None,
+    ) -> None:
         self.repository = repository or AccessRepository()
+        # Tell people when their access changes (owner request 2026-12-03). Off when a test
+        # passes its own repository and no mailer.
+        self.mailer = mailer if mailer is not None else (None if repository else tell_people)
         self._cache: dict[UUID, tuple[float, dict[str, str]]] = {}
         self._lock = threading.Lock()
 
@@ -298,17 +352,72 @@ class AccessControlService:
             raise AuthenticationError(
                 404, "PERSON_NOT_FOUND", f"That person is not one of your {request.role.lower()}s."
             )
+        people = self.repository.people(company_id, request.role)
+        before = self._effective(company_id, request.role, people)
         self.repository.put(
             company_id, request.role, request.user_id, request.key, request.value, context.user_id
         )
         self.forget()
+        self._tell(company_id, request.role, people, before, context.user_id)
         return self.overview(context)
 
     def reset(self, context: AuthContext, request: AccessReset) -> AccessOverview:
         company_id = self._admin(context)
+        people = [
+            person
+            for person in self.repository.people(company_id, request.role)
+            if person.id == request.user_id
+        ]
+        before = self._effective(company_id, request.role, people)
         self.repository.reset(company_id, request.role, request.user_id)
         self.forget()
+        self._tell(company_id, request.role, people, before, context.user_id)
         return self.overview(context)
+
+    def _effective(
+        self, company_id: UUID, role: AccessRole, people: list[PersonRow]
+    ) -> dict[UUID, dict[str, str]]:
+        """Every person's value for every switch, from the stored settings."""
+        rows = self.repository.settings(company_id)
+        base = access_catalog.defaults(role)
+        base.update({r.key: r.value for r in rows if r.role == role and r.user_id is None})
+        result: dict[UUID, dict[str, str]] = {}
+        for person in people:
+            values = dict(base)
+            values.update(
+                {r.key: r.value for r in rows if r.role == role and r.user_id == person.id}
+            )
+            result[person.id] = values
+        return result
+
+    def _tell(
+        self,
+        company_id: UUID,
+        role: AccessRole,
+        people: list[PersonRow],
+        before: dict[UUID, dict[str, str]],
+        by: UUID,
+    ) -> None:
+        """Mail everyone whose access really changed: clients at their Gmail, managers and
+        employees in their Adverse mailbox (owner request 2026-12-03)."""
+        if self.mailer is None or not people:
+            return
+        after = self._effective(company_id, role, people)
+        for person in people:
+            lines: list[str] = []
+            for entry in access_catalog.items_for(role):
+                old = before.get(person.id, {}).get(entry.key)
+                new = after.get(person.id, {}).get(entry.key)
+                if old == new or new is None:
+                    continue
+                choice = next((c for c in entry.choices if c.value == new), None)
+                if choice is not None:
+                    lines.append(f"{entry.label}: {choice.label}. {choice.detail}")
+            if lines:
+                try:
+                    self.mailer(company_id, role, [person.id], lines, by)
+                except Exception:  # noqa: BLE001 - the change is saved even if a mail fails
+                    logger.warning("Access change mail failed", exc_info=True)
 
 
 access_control_service = AccessControlService()

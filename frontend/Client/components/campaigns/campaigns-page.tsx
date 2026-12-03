@@ -26,6 +26,7 @@ import {
   IndianRupee,
   LayoutGrid,
   List,
+  LockKeyhole,
   Megaphone,
   Plus,
   RefreshCw,
@@ -323,6 +324,13 @@ export function CampaignsPage() {
             </div>
           ) : (
             <>
+              <p className="cmp-private">
+                <LockKeyhole aria-hidden="true" />
+                <span>
+                  <strong>Private to you.</strong> Only your login can open your campaigns, payments and invoice
+                  details. The Adverse team, including admins, cannot see them.
+                </span>
+              </p>
               <div className="cmp-cards">
                 <article>
                   <span>
@@ -566,10 +574,11 @@ export function CampaignsPage() {
           startStage={open.stage}
           hasProfile={Boolean(board?.profile.name)}
           onClose={() => setOpen(null)}
-          onSaved={(next, message) => {
+          onSaved={(next, message, done) => {
             replace(next);
             setNotice(message);
-            setOpen({ id: next.id });
+            // Saving the campaign closes it (owner request 2026-12-03); a payment keeps it open.
+            setOpen(done ? null : { id: next.id });
           }}
           onDeleted={(campaign) => {
             setBoard((current) =>
@@ -651,7 +660,7 @@ function CampaignSheet({
   startStage?: Stage;
   hasProfile: boolean;
   onClose: () => void;
-  onSaved: (campaign: Campaign, message: string) => void;
+  onSaved: (campaign: Campaign, message: string, done: boolean) => void;
   onDeleted: (campaign: Campaign) => void;
   onNeedProfile: () => void;
   onNotice: (message: string) => void;
@@ -678,7 +687,7 @@ function CampaignSheet({
       const next = campaign
         ? await call<Campaign>(`/${campaign.id}`, { method: "PUT", json: payload(form) })
         : await call<Campaign>("", { method: "POST", json: payload(form) });
-      onSaved(next, campaign ? "Campaign saved." : `${next.brand} added to ${STAGE_LABEL[next.stage]}.`);
+      onSaved(next, campaign ? "Campaign saved." : `${next.brand} added to ${STAGE_LABEL[next.stage]}.`, true);
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : "Could not save the campaign.");
     } finally {
@@ -701,7 +710,7 @@ function CampaignSheet({
         json: { amount: payment.amount, paid_on: payment.paid_on, note: payment.note.trim() || null },
       });
       setPayment({ amount: "", paid_on: today(), note: "" });
-      onSaved(next, `${rupees(payment.amount)} recorded for ${next.brand}.`);
+      onSaved(next, `${rupees(payment.amount)} recorded for ${next.brand}.`, false);
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : "Could not record the payment.");
     } finally {
@@ -714,7 +723,7 @@ function CampaignSheet({
     setBusy(true);
     try {
       const next = await call<Campaign>(`/${campaign.id}/payments/${item.id}`, { method: "DELETE" });
-      onSaved(next, "Payment removed.");
+      onSaved(next, "Payment removed.", false);
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : "Could not remove the payment.");
     } finally {

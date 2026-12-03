@@ -59,11 +59,11 @@
   background: var(--surface-muted);
 }
 .company-settings-tabs button.active {
-  color: #0876ED;
-  background: #EEF7FF;
+  color: #0876ed;
+  background: #eef7ff;
 }
 .dark .company-settings-tabs button.active {
-  color: #A1D3FF;
+  color: #a1d3ff;
   background: #151517;
 }
 .company-settings-tabs button > i {
@@ -85,7 +85,7 @@
   box-shadow: 0 5px 14px rgba(73, 51, 96, 0.09);
 }
 .dark .company-settings-tabs button.active > i {
-  background: #0E0E10;
+  background: #0e0e10;
 }
 .company-settings-tabs button > span {
   min-width: 0;
@@ -117,7 +117,7 @@
 .settings-section-title span {
   display: block;
   margin-bottom: 4px;
-  color: #0876ED;
+  color: #0876ed;
   font-size: 0.55rem;
   font-weight: 750;
   letter-spacing: 0.1em;
@@ -224,7 +224,7 @@
 .company-settings-fields input:focus,
 .company-settings-fields select:focus,
 .company-settings-fields textarea:focus {
-  border-color: #0876ED;
+  border-color: #0876ed;
   box-shadow: 0 0 0 3px rgba(8, 118, 237, 0.11);
 }
 .company-settings-fields input:disabled {
@@ -250,8 +250,8 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  color: #0876ED;
-  background: #F7FBFF;
+  color: #0876ed;
+  background: #f7fbff;
 }
 .dark .settings-asset > div {
   border-color: #333335;
@@ -278,14 +278,14 @@
   width: max-content;
   min-height: 41px;
   padding: 0 16px;
-  border: 1px solid #0876ED;
+  border: 1px solid #0876ed;
   border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   color: #fff;
-  background: #0876ED;
+  background: #0876ed;
   font:
     700 0.64rem Poppins,
     sans-serif;
@@ -363,7 +363,7 @@
   transition: 0.2s;
 }
 .settings-switch-list input:checked + i {
-  background: #0876ED;
+  background: #0876ed;
 }
 .settings-switch-list input:checked + i:after {
   transform: translateX(18px);
@@ -387,12 +387,12 @@
 }
 .working-days button.active {
   border-color: rgba(8, 118, 237, 0.4);
-  background: #EEF7FF;
-  color: #0876ED;
+  background: #eef7ff;
+  color: #0876ed;
 }
 .dark .working-days button.active {
   background: #151517;
-  color: #A1D3FF;
+  color: #a1d3ff;
 }
 .company-settings-panel footer {
   padding-top: 18px;
@@ -441,7 +441,7 @@
   width: 30px;
   height: 30px;
   border: 3px solid var(--border);
-  border-top-color: #0876ED;
+  border-top-color: #0876ed;
   border-radius: 50%;
   animation: company-settings-spin 0.7s linear infinite;
 }
@@ -587,8 +587,8 @@
   padding: 6px 10px;
   border: 1px solid #cdbedf;
   border-radius: 999px;
-  color: #0876ED;
-  background: #EEF7FF;
+  color: #0876ed;
+  background: #eef7ff;
   font-size: 0.55rem;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -607,20 +607,20 @@
   line-height: 1.55;
 }
 .dark .branding-coming-soon > span {
-  border-color: #3F3F41;
+  border-color: #3f3f41;
   color: #8cc8ff;
-  background: #18181A;
+  background: #18181a;
 }
 .branding-reset-row button {
   min-height: 32px;
   padding: 0 11px;
-  border: 1px solid #0876ED;
+  border: 1px solid #0876ed;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  color: #0876ED;
+  color: #0876ed;
   background: var(--surface);
   font:
     700 0.61rem Poppins,
@@ -633,10 +633,10 @@
 }
 .branding-reset-row button.apply-brand-colors {
   color: var(--company-on-primary, #fff);
-  background: var(--company-primary, #0876ED);
+  background: var(--company-primary, #0876ed);
 }
 .dark .branding-reset-row button {
-  color: #A1D3FF;
+  color: #a1d3ff;
 }
 .branding-reset-row button svg {
   width: 14px;
@@ -799,7 +799,7 @@
 .day38-heading span {
   display: block;
   margin-bottom: 4px;
-  color: #0876ED;
+  color: #0876ed;
   font-size: 0.56rem;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -858,7 +858,7 @@
   height: 32px;
 }
 .integration-generic-logo {
-  color: #0876ED;
+  color: #0876ed;
   background: var(--surface-muted);
   box-shadow: none;
 }
@@ -903,9 +903,9 @@
 }
 .integration-card footer button,
 .day38-actions .primary {
-  border-color: #0876ED;
+  border-color: #0876ed;
   color: #fff;
-  background: #0876ED;
+  background: #0876ed;
 }
 .integration-status,
 .integration-card.coming footer em {
@@ -993,8 +993,8 @@
   place-items: center;
   border: 1px solid var(--border);
   border-radius: 11px;
-  color: #0876ED;
-  background: #EEF7FF;
+  color: #0876ed;
+  background: #eef7ff;
 }
 .workflow-icon svg {
   width: 18px;
@@ -1033,7 +1033,7 @@
   transition: transform 0.2s;
 }
 .day38-toggle input:checked + i {
-  background: #0876ED;
+  background: #0876ed;
 }
 .day38-toggle input:checked + i::after {
   transform: translateX(18px);
@@ -1094,12 +1094,12 @@
 }
 .day38-state svg {
   width: 30px;
-  color: #0876ED;
+  color: #0876ed;
 }
 .dark .day38-heading span,
 .dark .integration-generic-logo,
 .dark .workflow-icon {
-  color: #A1D3FF;
+  color: #a1d3ff;
 }
 .dark .workflow-icon {
   background: #151517;
@@ -1193,81 +1193,9 @@
   }
 }
 
-/* Show amounts password (owner request 2026-12-02). */
-.money-password-card {
-  display: grid;
-  gap: 14px;
-  margin-top: 22px;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
-}
-
-.money-password-card > header {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.money-password-card > header svg {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
-  color: #0876ed;
-}
-
-.money-password-card h3 {
+/* Show amounts password (Settings -> Security, owner request 2026-12-03): the usual settings
+   fields; only the result line is styled here (the red/green card comes from alerts.css). */
+.company-settings-fields .money-password-message {
+  grid-column: 1 / -1;
   margin: 0;
-  font-size: 0.86rem;
-  font-weight: 800;
-}
-
-.money-password-card header p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 0.7rem;
-}
-
-.money-password-fields {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.money-password-fields label {
-  display: grid;
-  gap: 6px;
-  font-size: 0.68rem;
-  font-weight: 700;
-}
-
-.money-password-fields input {
-  min-height: 42px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--foreground);
-  background: var(--surface);
-}
-
-.money-password-message {
-  margin: 0;
-  color: #b74858;
-  font-size: 0.7rem;
-  font-weight: 600;
-}
-
-.money-password-message.ok {
-  color: #287150;
-}
-
-.money-password-card > button {
-  justify-self: start;
-}
-
-@media (max-width: 760px) {
-  .money-password-fields {
-    grid-template-columns: 1fr;
-  }
 }

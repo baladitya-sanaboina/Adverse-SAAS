@@ -12,6 +12,7 @@ import {
   Settings2,
   Trash2,
   Upload,
+  LockKeyhole,
   Workflow,
 } from "lucide-react";
 import Image from "next/image";
@@ -65,6 +66,7 @@ const tabs = [
   ["services", CircleDollarSign, "Services & Pricing", "Catalog and pricing controls"],
   ["integrations", PlugZap, "Integrations", "External service configuration"],
   ["workflows", Workflow, "Workflows", "Company workflow switches"],
+  ["security", LockKeyhole, "Security", "Show amounts password"],
 ] as const;
 const weekdays = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
 const timezones = [
@@ -389,7 +391,6 @@ export function CompanySettingsPage() {
                         />
                       </Field>
                     </Fields>
-                    <MoneyPasswordSettings />
                   </>
                 )}
                 {tab === "regional" && (
@@ -544,7 +545,8 @@ export function CompanySettingsPage() {
                 {tab === "services" && data && <ServicesPricingSettings currency={data.regional.currency} />}
                 {tab === "integrations" && <IntegrationsSettings />}
                 {tab === "workflows" && <WorkflowSettings />}
-                {tab !== "integrations" && tab !== "workflows" && tab !== "services" && (
+                {tab === "security" && <MoneyPasswordSettings />}
+                {tab !== "integrations" && tab !== "workflows" && tab !== "services" && tab !== "security" && (
                   <footer>
                     <span className={dirty ? "settings-dirty active" : "settings-dirty"}>
                       {dirty ? "Unsaved changes" : "All changes saved"}

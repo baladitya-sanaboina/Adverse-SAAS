@@ -379,8 +379,10 @@ export function TaskManagementPage() {
                 onCancel={() =>
                   sheet.mode === "edit" ? openSheet({ mode: "detail", id: sheet.task.id }) : closeSheet()
                 }
-                onSaved={(id, message) => {
-                  openSheet({ mode: "detail", id }, message);
+                onSaved={(_id, message) => {
+                  // Saved: back to the Tasks page with the message (owner request 2026-12-03).
+                  closeSheet();
+                  setNotice(message);
                   void load();
                 }}
               />
