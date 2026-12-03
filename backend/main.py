@@ -60,6 +60,7 @@ from app.api.registration import router as registration_router
 from app.api.role_management import router as role_management_router
 from app.api.service_pricing import router as service_pricing_router
 from app.api.subscription_management import router as subscription_management_router
+from app.api.task_drafts import router as task_drafts_router
 from app.api.tasks import router as tasks_router
 from app.api.tenant import router as tenant_router
 from app.api.user_assignments import router as user_assignments_router
@@ -334,6 +335,7 @@ app.include_router(company_settings_router, prefix=settings.api_prefix)
 app.include_router(money_password_router, prefix=settings.api_prefix)
 app.include_router(access_control_router, prefix=settings.api_prefix)
 app.include_router(campaigns_router, prefix=settings.api_prefix)
+app.include_router(task_drafts_router, prefix=settings.api_prefix)
 app.include_router(company_integrations_router, prefix=settings.api_prefix)
 app.include_router(company_dashboard_router, prefix=settings.api_prefix)
 app.include_router(organization_router, prefix=settings.api_prefix)

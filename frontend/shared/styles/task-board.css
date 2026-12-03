@@ -1087,3 +1087,76 @@ body:has(.production-sheet-layer) .chat-launcher {
 .dark .submit-link-field.bad small {
   color: #ff8b99;
 }
+
+/* Task drafts on top of Pending (owner request 2026-12-03). */
+.task-drafts {
+  display: grid;
+  gap: 8px;
+}
+
+.task-draft-card {
+  display: grid;
+  gap: 4px;
+  padding: 11px 12px;
+  border: 1px dashed color-mix(in srgb, #0876ed 45%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, #0876ed 5%, var(--surface));
+  cursor: pointer;
+}
+
+.task-draft-card:hover,
+.task-draft-card:focus-visible {
+  border-style: solid;
+  outline: 0;
+}
+
+.task-draft-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.task-draft-top em {
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #0757b5;
+  background: color-mix(in srgb, #0876ed 14%, transparent);
+  font-size: 0.56rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.dark .task-draft-top em {
+  color: #8cc8ff;
+}
+
+.task-draft-top button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.task-draft-top button:hover {
+  color: #c43c4c;
+  background: color-mix(in srgb, #c43c4c 10%, transparent);
+}
+
+.task-draft-top svg {
+  width: 15px;
+  height: 15px;
+}
+
+.task-draft-card strong {
+  font-size: 0.72rem;
+}
+
+.task-draft-card small {
+  color: var(--muted);
+  font-size: 0.6rem;
+}

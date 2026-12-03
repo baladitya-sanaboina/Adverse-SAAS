@@ -699,6 +699,7 @@ class TaskService:
             service.id,
             request.title,
             request.due_date or self._today(company_id),
+            request.calendar_entry_id,
         )
         return self._write_response(company_id, task_id)
 

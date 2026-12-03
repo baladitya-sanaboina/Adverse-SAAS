@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ClipboardList,
   Download,
@@ -63,6 +63,7 @@ import type {
   PricingPreview,
   TaskPriority,
   TaskStatus,
+  TaskDraft,
   TaskWrite,
 } from "@/lib/production/types";
 import { useLiveRefresh } from "@loopless-shared/realtime/realtime";
@@ -77,7 +78,7 @@ type ChoiceItem = { id: string; name: string; code?: string; status?: string };
 /** Values passed in from a content calendar entry ("Create task", Phase 13). */
 type Prefill = { client_id: string; title: string; description: string; due_date: string; calendar_entry_id: string };
 type Sheet =
-  | { mode: "create"; prefill?: Prefill }
+  | { mode: "create"; prefill?: Prefill; draft?: TaskDraft }
   | { mode: "edit"; task: AdminTaskDetail }
   | { mode: "detail"; id: string; submit?: boolean }
   | null;
@@ -134,6 +135,9 @@ export function TaskManagementPage() {
   const [people, setPeople] = useState<AssigneeOption[]>([]);
   const [view, setView] = useState<TaskView>("board");
   const [items, setItems] = useState<AdminTask[]>([]);
+  const [drafts, setDrafts] = useState<TaskDraft[]>([]);
+  // The open task form registers how to keep itself as a draft when it is left (2026-12-03).
+  const leaveCreate = useRef<(() => Promise<void>) | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -202,6 +206,8 @@ export function TaskManagementPage() {
         );
         setItems(data.items);
         setTotal(data.total);
+        const saved = await api<{ items: TaskDraft[] }>("/api/company/task-drafts").catch(() => null);
+        if (saved) setDrafts(saved.items);
       } catch (requestError) {
         setError(errorText(requestError, "Unable to load tasks."));
       } finally {
@@ -237,6 +243,26 @@ export function TaskManagementPage() {
     setSheet(null);
     syncUrl(null);
   }, []);
+  // Leaving the sheet any way (X, Esc, outside, Cancel): an unfinished new task becomes a draft.
+  const exitSheet = useCallback(async () => {
+    const keep = leaveCreate.current;
+    leaveCreate.current = null;
+    closeSheet();
+    if (keep) await keep();
+  }, [closeSheet]);
+  const registerLeave = useCallback((keep: (() => Promise<void>) | null) => {
+    leaveCreate.current = keep;
+  }, []);
+  async function deleteDraft(draft: TaskDraft) {
+    setDrafts((current) => current.filter((item) => item.id !== draft.id));
+    try {
+      await api(`/api/company/task-drafts/${draft.id}`, { method: "DELETE" });
+      setNotice(`Draft "${draft.title || "Untitled task"}" deleted.`);
+    } catch (requestError) {
+      setNotice(errorText(requestError, "Could not delete the draft."));
+      void load(true);
+    }
+  }
   const refresh = useCallback(() => void load(), [load]);
 
   const clientOptions: LooplessSelectOption[] = useMemo(
@@ -343,6 +369,9 @@ export function TaskManagementPage() {
           <TaskBoard
             items={visible}
             allColumns={quick === "all" && !status}
+            drafts={drafts}
+            onOpenDraft={(draft) => openSheet({ mode: "create", draft })}
+            onDeleteDraft={(draft) => void deleteDraft(draft)}
             onOpen={(id) => openSheet({ mode: "detail", id })}
             onSubmit={(id) => openSheet({ mode: "detail", id, submit: true })}
             onMoved={(message) => {
@@ -356,7 +385,7 @@ export function TaskManagementPage() {
         {sheet && (
           <TaskSheet
             label={sheet.mode === "create" ? "New task" : sheet.mode === "edit" ? `Edit ${sheet.task.code}` : "Task"}
-            onClose={closeSheet}
+            onClose={() => void exitSheet()}
           >
             {sheet.mode === "detail" ? (
               <TaskDetail
@@ -372,15 +401,21 @@ export function TaskManagementPage() {
               />
             ) : (
               <TaskForm
-                key={sheet.mode === "edit" ? sheet.task.id : "new"}
+                key={sheet.mode === "edit" ? sheet.task.id : (sheet.draft?.id ?? "new")}
                 task={sheet.mode === "edit" ? sheet.task : null}
                 prefill={sheet.mode === "create" ? sheet.prefill : undefined}
+                draft={sheet.mode === "create" ? sheet.draft : undefined}
+                registerLeave={registerLeave}
+                onDraft={(message) => {
+                  setNotice(message);
+                  void load(true);
+                }}
                 clients={clients}
                 services={services}
                 people={people}
-                onClose={closeSheet}
+                onClose={() => void exitSheet()}
                 onCancel={() =>
-                  sheet.mode === "edit" ? openSheet({ mode: "detail", id: sheet.task.id }) : closeSheet()
+                  sheet.mode === "edit" ? openSheet({ mode: "detail", id: sheet.task.id }) : void exitSheet()
                 }
                 onSaved={(_id, message) => {
                   // Saved: back to the Tasks page with the message (owner request 2026-12-03).
@@ -448,12 +483,19 @@ const BOARD_COLUMNS: TaskStatus[] = [
 function TaskBoard({
   items,
   allColumns,
+  drafts,
+  onOpenDraft,
+  onDeleteDraft,
   onOpen,
   onSubmit,
   onMoved,
 }: {
   items: AdminTask[];
   allColumns: boolean;
+  /** Unfinished task forms, on top of Pending (owner request 2026-12-03). */
+  drafts: TaskDraft[];
+  onOpenDraft: (draft: TaskDraft) => void;
+  onDeleteDraft: (draft: TaskDraft) => void;
   onOpen: (id: string) => void;
   /** Dropped on Submitted: open the task to ask for the video link there (2026-12-03). */
   onSubmit: (id: string) => void;
@@ -537,8 +579,50 @@ function TaskBoard({
                 <em className={statusTone(status)}>{STATUS_LABELS[status]}</em>
                 <span>{tasks.length}</span>
               </header>
+              {status === "PENDING" && drafts.length > 0 && (
+                <div className="task-drafts" aria-label="Drafts">
+                  {drafts.map((draft) => (
+                    <div
+                      key={draft.id}
+                      className="task-draft-card"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onOpenDraft(draft)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          onOpenDraft(draft);
+                        }
+                      }}
+                    >
+                      <span className="task-draft-top">
+                        <em>Draft</em>
+                        <button
+                          type="button"
+                          aria-label={`Delete draft ${draft.title || "Untitled task"}`}
+                          title="Delete draft"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onDeleteDraft(draft);
+                          }}
+                        >
+                          <Trash2 />
+                        </button>
+                      </span>
+                      <strong>{draft.title || "Untitled task"}</strong>
+                      <small>
+                        {[draft.client_name, draft.service_name, draft.due_date ? formatDate(draft.due_date) : null]
+                          .filter(Boolean)
+                          .join(" · ") || "Not finished yet"}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              )}
               {tasks.length === 0 ? (
-                <p className="production-board-empty">No tasks</p>
+                status === "PENDING" && drafts.length > 0 ? null : (
+                  <p className="production-board-empty">No tasks</p>
+                )
               ) : (
                 <BoardColumnGroups
                   tasks={tasks}
@@ -621,6 +705,9 @@ type FormValues = {
 function TaskForm({
   task,
   prefill,
+  draft,
+  registerLeave,
+  onDraft,
   clients,
   services,
   people,
@@ -630,6 +717,9 @@ function TaskForm({
 }: {
   task: AdminTaskDetail | null;
   prefill?: Prefill;
+  draft?: TaskDraft;
+  registerLeave?: (keep: (() => Promise<void>) | null) => void;
+  onDraft?: (message: string) => void;
   clients: ChoiceItem[];
   services: ChoiceItem[];
   people: AssigneeOption[];
@@ -638,7 +728,7 @@ function TaskForm({
   onSaved: (id: string, message: string) => void;
 }) {
   const editing = Boolean(task);
-  const [values, setValues] = useState<FormValues>({
+  const [values, setValues] = useState<FormValues>(() => ({
     client_id: task?.client.id ?? prefill?.client_id ?? "",
     service_id: task?.service.id ?? "",
     title: task?.title ?? prefill?.title ?? "",
@@ -651,8 +741,33 @@ function TaskForm({
     client_price_reason: "",
     commission: "",
     commission_reason: "",
+    ...((draft?.values ?? {}) as Partial<FormValues>),
+  }));
+  const [touched, setTouched] = useState({
+    price: Boolean(draft?.values.client_price),
+    commission: Boolean(draft?.values.commission),
   });
-  const [touched, setTouched] = useState({ price: false, commission: false });
+  // Leaving the new-task form keeps what was typed as a draft (owner request 2026-12-03).
+  const latest = useRef(values);
+  const created = useRef(false);
+  useEffect(() => {
+    latest.current = values;
+  });
+  useEffect(() => {
+    if (editing || !registerLeave) return;
+    registerLeave(async () => {
+      if (created.current) return;
+      const typed = latest.current;
+      if (!(typed.title.trim() || typed.client_id || typed.service_id || typed.description.trim())) return;
+      try {
+        await api("/api/company/task-drafts", { method: "PUT", json: { id: draft?.id ?? null, values: typed } });
+        onDraft?.(draft ? "Draft saved." : "Saved as a draft. It is at the top of Pending.");
+      } catch (requestError) {
+        onDraft?.(errorText(requestError, "Could not keep the draft."));
+      }
+    });
+    return () => registerLeave(null);
+  }, [editing, registerLeave, draft, onDraft]);
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const [loadedPreview, setLoadedPreview] = useState<{ key: string; data: PricingPreview } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -770,21 +885,20 @@ function TaskForm({
           monitor_user_id: values.monitor_user_id || null,
           commission: isManager ? values.commission : null,
           commission_reason: isManager ? values.commission_reason.trim() : "",
+          // The task takes over the calendar entry it came from (or its draft's), instead of a new one.
+          calendar_entry_id: draft?.calendar_entry_id ?? prefill?.calendar_entry_id ?? null,
         },
       });
+      created.current = true;
       const warning = result.budget.exceeds_with_new_task ? ` ${result.budget.message}` : "";
-      let linked = "";
-      if (prefill?.calendar_entry_id) {
-        // Link the new task to the calendar entry it came from, so Edited ticks on approval.
-        try {
-          await api(`/api/company/calendar/${prefill.calendar_entry_id}/task`, {
-            method: "PUT",
-            json: { task_id: result.task.id },
-          });
-          linked = " Linked to the calendar entry.";
-        } catch {
-          linked = " It could not be linked to the calendar entry; link it from the calendar.";
-        }
+      const linked = prefill?.calendar_entry_id ? " Linked to the calendar entry." : "";
+      if (draft) {
+        await api(
+          `/api/company/task-drafts/${draft.id}${query({ keep_entry: draft.calendar_entry_id ? "true" : null })}`,
+          {
+            method: "DELETE",
+          },
+        ).catch(() => undefined);
       }
       onSaved(result.task.id, `Task ${result.task.code} created.${linked}${warning}`);
     } catch (requestError) {
