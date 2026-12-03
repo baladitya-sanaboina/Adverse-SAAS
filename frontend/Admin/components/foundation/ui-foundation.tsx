@@ -76,7 +76,7 @@ export function ErrorState({ code, title }: { code: string; title: string }) {
       <div className="foundation-error-content">
         <strong>{code}</strong>
         <h1>{title}</h1>
-        <p>This UI state is ready for future application handling.</p>
+        <p>If you think you should see this, ask your admin.</p>
       </div>
     </section>
   );
