@@ -1,7 +1,7 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, File, Query, Response, UploadFile, status
 
 from app.middleware.authentication import AuthenticatedContext
 from app.schemas.client import (
@@ -26,8 +26,10 @@ from app.schemas.client import (
     ClientResponse,
     ClientUpdate,
 )
+from app.schemas.profile import ProfileImageResponse
 from app.schemas.registration import ErrorResponse
 from app.services.client_service import client_service
+from app.services.profile_service import MAX_IMAGE_SIZE
 
 router = APIRouter(prefix="/clients", tags=["client-management"])
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -107,6 +109,20 @@ def get_client_portal_dashboard(context: AuthenticatedContext) -> ClientPortalDa
 )
 def get_client(client_id: UUID, context: AuthenticatedContext) -> ClientDetailResponse:
     return client_service.get(context, client_id)
+
+
+@router.post(
+    "/{client_id}/photo",
+    response_model=ProfileImageResponse,
+    summary="Add or change a client's profile photo (Admin only)",
+    responses=ERRORS,
+)
+async def set_client_photo(
+    client_id: UUID, context: AuthenticatedContext, image: UploadFile = File()
+) -> ProfileImageResponse:
+    return client_service.set_photo(
+        context, client_id, image.content_type or "", await image.read(MAX_IMAGE_SIZE + 1)
+    )
 
 
 @router.patch(

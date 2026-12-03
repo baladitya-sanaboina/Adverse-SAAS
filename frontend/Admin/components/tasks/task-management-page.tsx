@@ -497,13 +497,14 @@ function TaskBoard({
   onOpenDraft: (draft: TaskDraft) => void;
   onDeleteDraft: (draft: TaskDraft) => void;
   onOpen: (id: string) => void;
-  /** Dropped on Submitted, Approved, Completed or Cancelled: the task opens with that status chosen,
-   * so the video link or the approval is done in the task box and any error shows there
-   * (owner requests 2026-12-03). */
+  /** Dropped on Submitted or Approved: the task opens with that status chosen, so the video link
+   * or the approval is done in the task box and any error shows there (owner requests 2026-12-03).
+   * Completed and Cancelled only ask to confirm, then move. */
   onMoveInSheet: (id: string, target: TaskStatus) => void;
   onMoved: (message: string) => void;
 }) {
   const [dragging, setDragging] = useState<AdminTask | null>(null);
+  const [pending, setPending] = useState<{ task: AdminTask; target: TaskStatus } | null>(null);
   const [hover, setHover] = useState<TaskStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -524,9 +525,11 @@ function TaskBoard({
         method: "POST",
         json: { status: target, note: "" },
       });
+      setPending(null);
       const warning = result.budget.exceeds_with_new_task ? ` ${result.budget.message}` : "";
       onMoved(`${task.code} moved to ${STATUS_LABELS[target]}.${warning}`);
     } catch (requestError) {
+      setPending(null);
       setError(errorText(requestError, "Unable to move the task."));
     } finally {
       setSaving(false);
@@ -538,7 +541,8 @@ function TaskBoard({
     setDragging(null);
     setHover(null);
     if (!task || !canDropFor(task, target)) return;
-    if (target === "SUBMITTED" || BILLING_STATUSES.includes(target)) onMoveInSheet(task.id, target);
+    if (target === "SUBMITTED" || target === "APPROVED") onMoveInSheet(task.id, target);
+    else if (target === "COMPLETED" || target === "CANCELLED") setPending({ task, target });
     else void move(task, target);
   }
 
@@ -657,6 +661,24 @@ function TaskBoard({
         })}
       </div>
       <p className="production-muted">Drag a card to another column to change its status, or open it for details.</p>
+      <ConfirmationDialog
+        open={Boolean(pending)}
+        title={`Move ${pending?.task.code ?? "task"} to ${pending ? STATUS_LABELS[pending.target] : ""}?`}
+        description={
+          pending?.target === "CANCELLED"
+            ? "The task will stop counting toward the budget, billing and commission."
+            : pending?.task.billable
+              ? "The task is marked as delivered to the client."
+              : `${pending ? money(pending.task.client_price, pending.task.currency) : ""} will be billed to ${
+                  pending?.task.client.name ?? "the client"
+                }${pending?.task.commission ? " and the manager's commission recorded" : ""}.`
+        }
+        confirmLabel={`Move to ${pending ? STATUS_LABELS[pending.target] : ""}`}
+        tone={pending?.target === "CANCELLED" ? "danger" : "primary"}
+        loading={saving}
+        onCancel={() => setPending(null)}
+        onConfirm={() => pending && void move(pending.task, pending.target)}
+      />
     </>
   );
 }
@@ -1384,6 +1406,16 @@ function TaskDetail({
               </div>
             )}
             <div>
+              <dt>Assigned to</dt>
+              <dd>{task.assignee?.name ?? "—"}</dd>
+            </div>
+            {task.assigned_at && (
+              <div>
+                <dt>Assigned</dt>
+                <dd>{formatDateTime(task.assigned_at)}</dd>
+              </div>
+            )}
+            <div>
               <dt>Created</dt>
               <dd>
                 {formatDateTime(task.created_at)}
@@ -1420,14 +1452,16 @@ function TaskDetail({
           }
         />
       </Panel>
-      <PricePanel key={`${task.client_price}|${task.commission}`} task={task} onSaved={applyWrite} />
+      {/* The same box as everyone sees (owner request 2026-12-03); the Admin also gets Assignment
+          and Money (price and commission) right after Workflow. */}
+      <StatusPanel key={task.status} task={task} startMove={startMove} onSaved={applyWrite} />
       <AssignmentPanel
         key={`${task.assignee?.id ?? ""}|${task.monitor?.id ?? ""}`}
         task={task}
         people={people}
         onSaved={applyWrite}
       />
-      <StatusPanel key={task.status} task={task} startMove={startMove} onSaved={applyWrite} />
+      <PricePanel key={`${task.client_price}|${task.commission}`} task={task} onSaved={applyWrite} />
       <FilesPanel
         task={task}
         onChange={(files) => {

@@ -86,7 +86,9 @@
   border: 1px solid transparent;
   border-radius: 12px;
   background: var(--surface-muted);
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .mailx-search:focus-within {
@@ -155,7 +157,9 @@
   color: var(--muted);
   background: none;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 
 .mailx-icon svg {
@@ -266,7 +270,9 @@
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
+  transition:
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
 }
 
 .mailx-compose-btn:hover {
@@ -1740,7 +1746,9 @@
   height: min(760px, calc(100vh - 64px));
   border-radius: 16px;
   transform: translate(50%, -50%);
-  box-shadow: 0 0 0 100vmax rgb(10 10 11 / 0.45), 0 24px 60px rgb(0 0 0 / 0.3);
+  box-shadow:
+    0 0 0 100vmax rgb(10 10 11 / 0.45),
+    0 24px 60px rgb(0 0 0 / 0.3);
 }
 
 .mailx-compose > header {
@@ -2712,4 +2720,31 @@
   .mailx-top-actions .mailx-icon[aria-label="Keyboard shortcuts"] {
     display: none;
   }
+}
+
+/* Read and unread look clearly different (owner request 2026-12-03: a mail read and closed should
+   visibly change colour). Unread: a light blue tint with bold, full-colour text. Read: the plain
+   list colour with softer text. */
+.mailx-row.unread {
+  background: color-mix(in srgb, var(--mx-accent) 9%, var(--surface));
+}
+
+.dark .mailx-row.unread {
+  background: color-mix(in srgb, var(--mx-accent) 14%, var(--surface));
+}
+
+.mailx-row.unread .mailx-row-who,
+.mailx-row.unread .mailx-row-text strong {
+  color: var(--foreground);
+}
+
+.mailx-row:not(.unread) .mailx-row-who,
+.mailx-row:not(.unread) .mailx-row-text strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.mailx-row.unread.checked,
+.mailx-row.checked {
+  background: color-mix(in srgb, var(--mx-accent) 20%, var(--surface));
 }

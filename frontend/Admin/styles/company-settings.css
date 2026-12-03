@@ -1207,3 +1207,102 @@
   color: var(--muted);
   font-size: 0.66rem;
 }
+
+/* Settings -> Security redesign (owner request 2026-12-03): a note on what the password protects,
+   then two groups of fields. Theme tokens only. */
+.money-password {
+  display: grid;
+  gap: 16px;
+  padding: 22px 0 24px;
+}
+
+.money-password-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, #0876ed 22%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, #0876ed 6%, var(--surface));
+}
+
+.money-password-note > i {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  color: #0876ed;
+  background: color-mix(in srgb, #0876ed 12%, var(--surface));
+}
+
+.dark .money-password-note > i {
+  color: #8cc8ff;
+}
+
+.money-password-note svg {
+  width: 19px;
+  height: 19px;
+}
+
+.money-password-note strong {
+  display: block;
+  color: var(--foreground);
+  font-size: 0.68rem;
+}
+
+.money-password-note p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.62rem;
+  line-height: 1.55;
+}
+
+.money-password-group {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.money-password-group > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.money-password-group > header > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted);
+}
+
+.money-password-group h4 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.money-password-group header p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.58rem;
+}
+
+.money-password-group .company-settings-fields {
+  padding: 16px 18px 18px;
+}
+
+.money-password .money-password-message {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .money-password-group .company-settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

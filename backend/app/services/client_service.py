@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.repositories.client_repository import (
     ClientActivityRecord,
@@ -38,6 +38,7 @@ from app.schemas.client import (
     ClientResponse,
     ClientUpdate,
 )
+from app.schemas.profile import ProfileImageResponse
 from app.services.authentication_service import AuthenticationError
 from app.services.permission_service import validate_user_action_access
 from app.services.service_pricing_service import ServicePricingService, service_pricing_service
@@ -158,6 +159,55 @@ class ClientService:
             total=total,
             total_pages=(total + filters.page_size - 1) // filters.page_size,
         )
+
+    def set_photo(
+        self, context: AuthContext, client_id: UUID, content_type: str, content: bytes
+    ) -> ProfileImageResponse:
+        """The Admin adds or changes a client's profile photo (owner request 2026-12-03). It is the
+        photo of the client's portal account, so it shows wherever the client's photo shows."""
+        from app.services.profile_service import (
+            ALLOWED_IMAGE_TYPES,
+            MAX_IMAGE_SIZE,
+            PROFILE_IMAGE_DIRECTORY,
+            image_matches_type,
+        )
+
+        if context.role != "COMPANY_ADMIN" or context.company_id is None:
+            raise AuthenticationError(
+                403, "COMPANY_ADMIN_REQUIRED", "Only the Admin can change a client's photo."
+            )
+        company_id = context.company_id
+        record = self.repository.get(company_id, client_id)
+        if record is None:
+            raise AuthenticationError(404, "CLIENT_NOT_FOUND", "Client was not found.")
+        if record.account_user_id is None:
+            raise AuthenticationError(
+                409,
+                "CLIENT_ACCOUNT_REQUIRED",
+                "This client has no portal account yet. Add the photo after they finish onboarding.",
+            )
+        extension = ALLOWED_IMAGE_TYPES.get(content_type)
+        if extension is None:
+            raise AuthenticationError(400, "INVALID_IMAGE_TYPE", "Use a JPG, PNG, or WEBP image.")
+        if not content or len(content) > MAX_IMAGE_SIZE:
+            raise AuthenticationError(
+                400, "INVALID_IMAGE_SIZE", "The photo must be between 1 byte and 5 MB."
+            )
+        if not image_matches_type(content_type, content):
+            raise AuthenticationError(
+                400, "INVALID_IMAGE_CONTENT", "The file content does not match its image type."
+            )
+        PROFILE_IMAGE_DIRECTORY.mkdir(parents=True, exist_ok=True)
+        filename = f"{record.account_user_id}-{uuid4().hex}{extension}"
+        destination = PROFILE_IMAGE_DIRECTORY / filename
+        destination.write_bytes(content)
+        url = f"/storage/profile-images/{filename}"
+        if not self.repository.set_account_photo(company_id, client_id, url):
+            destination.unlink(missing_ok=True)
+            raise AuthenticationError(
+                409, "CLIENT_ACCOUNT_INACTIVE", "The client's portal account is not active."
+            )
+        return ProfileImageResponse(profile_image_url=url)
 
     def get(self, context: AuthContext, client_id: UUID) -> ClientDetailResponse:
         company_id = self._authorize(context, "VIEW")

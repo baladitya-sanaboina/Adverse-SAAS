@@ -51,12 +51,12 @@
   background: var(--surface-muted);
 }
 .profile-section-nav button.active {
-  color: #0876ED;
-  background: #EEF7FF;
+  color: #0876ed;
+  background: #eef7ff;
 }
 .dark .profile-section-nav button.active {
-  color: #8CC8FF;
-  background: #0B0B0D;
+  color: #8cc8ff;
+  background: #0b0b0d;
 }
 .profile-section-nav button > svg {
   width: 16px;
@@ -99,7 +99,7 @@
   border: 5px solid var(--surface-muted);
   border-radius: 50%;
   color: #fff;
-  background: #0876ED;
+  background: #0876ed;
   overflow: hidden;
 }
 .profile-avatar > b {
@@ -138,12 +138,12 @@
 }
 .profile-meta p {
   margin: 3px 0;
-  color: #0876ED;
+  color: #0876ed;
   font-size: 0.59rem;
   font-weight: 700;
 }
 .dark .profile-meta p {
-  color: #8CC8FF;
+  color: #8cc8ff;
 }
 .profile-meta > span {
   display: block;
@@ -179,14 +179,14 @@
 .profile-card-heading span {
   display: block;
   margin-bottom: 3px;
-  color: #0876ED;
+  color: #0876ed;
   font-size: 0.52rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .dark .profile-card-heading span {
-  color: #8CC8FF;
+  color: #8cc8ff;
 }
 .profile-card-heading h3 {
   margin: 0;
@@ -232,7 +232,7 @@
 }
 .profile-grid input:focus,
 .profile-grid select:focus {
-  border-color: #60B4FF;
+  border-color: #60b4ff;
   box-shadow: 0 0 0 3px rgba(8, 118, 237, 0.08);
 }
 .profile-grid input:disabled {
@@ -254,7 +254,7 @@
   width: 15px;
   height: 15px;
   margin-right: 8px;
-  accent-color: #0876ED;
+  accent-color: #0876ed;
 }
 .profile-save,
 .profile-show {
@@ -273,10 +273,10 @@
 }
 .profile-save {
   color: #fff;
-  background: #0876ED;
+  background: #0876ed;
 }
 .profile-save:hover:not(:disabled) {
-  background: #065EC1;
+  background: #065ec1;
 }
 .profile-save:disabled {
   cursor: wait;
@@ -316,12 +316,12 @@
 }
 .profile-password-input > button:hover,
 .profile-password-input > button:focus-visible {
-  color: #0876ED;
+  color: #0876ed;
   background: var(--surface-muted);
 }
 .dark .profile-password-input > button:hover,
 .dark .profile-password-input > button:focus-visible {
-  color: #C4E6FF;
+  color: #c4e6ff;
 }
 .profile-password-input > button svg {
   width: 16px;
@@ -449,7 +449,7 @@
   font-size: 0.73rem;
 }
 .profile-setting-row select:focus {
-  border-color: #60B4FF;
+  border-color: #60b4ff;
   box-shadow: 0 0 0 3px rgba(8, 118, 237, 0.08);
 }
 .profile-notification-row {
@@ -459,7 +459,7 @@
   width: 18px;
   height: 18px;
   justify-self: end;
-  accent-color: #0876ED;
+  accent-color: #0876ed;
 }
 @media (max-width: 820px) {
   .profile-workspace {
@@ -547,4 +547,20 @@
     grid-column: 2;
     grid-row: 1;
   }
+}
+
+/* Client details → client photo (owner request 2026-12-03): the error under the photo. */
+.profile-meta > span.client-photo-error {
+  margin-top: 4px;
+  color: #b74858;
+  font-weight: 600;
+}
+.dark .profile-meta > span.client-photo-error {
+  color: #f0a6af;
+}
+/* Same side spacing and corners as the client panels around it. */
+.profile-identity.client-photo {
+  margin: 0 22px 22px;
+  border-radius: 12px;
+  box-shadow: none;
 }

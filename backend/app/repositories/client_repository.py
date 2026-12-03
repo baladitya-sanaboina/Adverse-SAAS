@@ -33,6 +33,7 @@ class ClientRecord:
     account_name: str | None = None
     account_email: str | None = None
     account_status: str | None = None
+    account_image_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -174,7 +175,8 @@ class ClientRepository:
                 "(SELECT contact.designation FROM client_contacts contact "
                 "WHERE contact.client_id=clients.id AND contact.is_primary=true "
                 "ORDER BY contact.updated_at DESC LIMIT 1),"
-                "clients.user_id,account_user.name,account_user.email,account_user.status::text "
+                "clients.user_id,account_user.name,account_user.email,account_user.status::text,"
+                "account_user.profile_image_url "
                 "FROM clients LEFT JOIN users account_user ON account_user.id=clients.user_id "
                 f"WHERE {where} "
                 "ORDER BY clients.name,clients.code LIMIT %s OFFSET %s",
@@ -185,6 +187,17 @@ class ClientRepository:
     def get(self, company_id: UUID, client_id: UUID) -> ClientRecord | None:
         with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
             return self._get_client(cursor, company_id, client_id)
+
+    def set_account_photo(self, company_id: UUID, client_id: UUID, url: str) -> bool:
+        """Set the photo of the client's portal account; False when it has none or is inactive."""
+        with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE users SET profile_image_url=%s,updated_at=NOW() "
+                "WHERE status='ACTIVE' AND id=("
+                "SELECT user_id FROM clients WHERE id=%s AND company_id=%s)",
+                (url, client_id, company_id),
+            )
+            return cursor.rowcount == 1
 
     def get_for_user(self, company_id: UUID, user_id: UUID) -> ClientRecord | None:
         with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
@@ -597,7 +610,8 @@ class ClientRepository:
             "(SELECT contact.designation FROM client_contacts contact "
             "WHERE contact.client_id=clients.id AND contact.is_primary=true "
             "ORDER BY contact.updated_at DESC LIMIT 1),"
-            "clients.user_id,account_user.name,account_user.email,account_user.status::text "
+            "clients.user_id,account_user.name,account_user.email,account_user.status::text,"
+            "account_user.profile_image_url "
             "FROM clients LEFT JOIN users account_user ON account_user.id=clients.user_id "
             "WHERE clients.id=%s AND clients.company_id=%s",
             (client_id, company_id),

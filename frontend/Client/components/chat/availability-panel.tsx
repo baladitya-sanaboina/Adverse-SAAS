@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, MessageCircle, UsersRound } from "lucide-react";
-import { STATUS_LABELS, chatApi, initials, jsonBody, type ChatPerson, type ChatStatus } from "./chat-types";
+import { STATUS_LABELS, chatApi, initials, jsonBody, photoSrc, type ChatPerson, type ChatStatus } from "./chat-types";
 import { STATUS_EVENT, announceStatus } from "./topbar-status";
 import "@/styles/availability.css";
 import { OrbitLoader } from "@/components/loader/orbit-loader";
@@ -37,7 +37,7 @@ function Face({ person }: { person: ChatPerson }) {
   return (
     <span className="availability-face">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {person.image ? <img src={person.image} alt="" /> : initials(person.name)}
+      {person.image ? <img src={photoSrc(person.image) ?? ""} alt="" /> : initials(person.name)}
       <i className={`availability-dot ${person.status.toLowerCase()}`} aria-hidden="true" />
     </span>
   );

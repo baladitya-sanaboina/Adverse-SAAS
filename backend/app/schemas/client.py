@@ -207,6 +207,7 @@ class ClientResponse(BaseModel):
     account_name: str | None = None
     account_email: EmailStr | None = None
     account_status: str | None = None
+    account_image_url: str | None = None
     name: str
     code: str
     email: EmailStr | None

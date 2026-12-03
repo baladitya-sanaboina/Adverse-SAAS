@@ -491,6 +491,10 @@ function TaskDetail({
               <dd>{task.client_name}</dd>
             </div>
             <div>
+              <dt>Service</dt>
+              <dd>{task.service_name}</dd>
+            </div>
+            <div>
               <dt>Due date</dt>
               <dd>{formatDate(task.due_date)}</dd>
             </div>
@@ -502,16 +506,32 @@ function TaskDetail({
                 </dd>
               </div>
             )}
-            {task.my_role !== "ASSIGNEE" && (
+            <div>
+              <dt>Assigned to</dt>
+              <dd>{task.assignee_name ?? "—"}</dd>
+            </div>
+            {task.assigned_at && (
               <div>
-                <dt>Assigned to</dt>
-                <dd>{task.assignee_name ?? "—"}</dd>
+                <dt>Assigned</dt>
+                <dd>{formatDateTime(task.assigned_at)}</dd>
               </div>
             )}
             <div>
-              <dt>Assigned</dt>
-              <dd>{formatDateTime(task.assigned_at)}</dd>
+              <dt>Created</dt>
+              <dd>{formatDateTime(task.created_at)}</dd>
             </div>
+            {task.approved_at && (
+              <div>
+                <dt>Approved</dt>
+                <dd>{formatDateTime(task.approved_at)}</dd>
+              </div>
+            )}
+            {task.completed_at && (
+              <div>
+                <dt>Completed</dt>
+                <dd>{formatDateTime(task.completed_at)}</dd>
+              </div>
+            )}
           </dl>
           {task.description ? (
             <p className="production-description">
@@ -525,13 +545,6 @@ function TaskDetail({
       <Panel icon={<Paperclip />} eyebrow="ASSETS" title="What came with the video">
         <TaskAssetsFacts assets={task.assets} />
       </Panel>
-      {task.my_commission && (
-        <Panel icon={<Wallet />} eyebrow="YOUR COMMISSION" title={money(task.my_commission, task.currency)}>
-          <div className="production-panel-body">
-            <p className="production-muted">Earned when the Admin approves this task.</p>
-          </div>
-        </Panel>
-      )}
       <StatusPanel
         key={task.status}
         task={task}
@@ -542,6 +555,13 @@ function TaskDetail({
           onChanged();
         }}
       />
+      {task.my_commission && (
+        <Panel icon={<Wallet />} eyebrow="YOUR COMMISSION" title={money(task.my_commission, task.currency)}>
+          <div className="production-panel-body">
+            <p className="production-muted">Earned when the Admin approves this task.</p>
+          </div>
+        </Panel>
+      )}
       <FilesPanel
         task={task}
         onChange={(files) => {

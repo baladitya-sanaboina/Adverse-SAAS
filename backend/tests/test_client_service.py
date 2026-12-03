@@ -188,6 +188,10 @@ class FakeClientRepository:
             return self.client
         return None
 
+    def set_account_photo(self, company_id: UUID, client_id: UUID, url: str) -> bool:
+        self.photo_url = url
+        return company_id == self.company_id and client_id == self.client_id
+
     def get_for_user(self, company_id: UUID, user_id: UUID) -> ClientRecord | None:
         if company_id == self.company_id and user_id == self.linked_user_id:
             return self.client
@@ -736,6 +740,33 @@ class ClientServiceTests(unittest.TestCase):
             ClientNoteCreate(content="   ")
         with self.assertRaises(ValidationError):
             ClientFeedbackCreate(content="")
+
+    def test_admin_sets_a_client_photo_and_others_cannot(self) -> None:
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+        with patch("app.services.profile_service.PROFILE_IMAGE_DIRECTORY") as folder:
+            target = folder.__truediv__.return_value
+            result = self.service.set_photo(
+                self.context, self.repository.client_id, "image/png", png
+            )
+            target.write_bytes.assert_called_once_with(png)
+        self.assertTrue(result.profile_image_url.startswith("/storage/profile-images/"))
+        self.assertEqual(self.repository.photo_url, result.profile_image_url)
+        manager = self.context.model_copy(update={"role": "COMPANY_MANAGER"})
+        with self.assertRaises(AuthenticationError) as refused:
+            self.service.set_photo(manager, self.repository.client_id, "image/png", png)
+        self.assertEqual(refused.exception.status_code, 403)
+        with self.assertRaises(AuthenticationError) as wrong:
+            self.service.set_photo(
+                self.context, self.repository.client_id, "image/png", b"not a png"
+            )
+        self.assertEqual(wrong.exception.code, "INVALID_IMAGE_CONTENT")
+
+    def test_client_photo_needs_a_portal_account(self) -> None:
+        self.repository.client = replace(self.repository.client, account_user_id=None)
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+        with self.assertRaises(AuthenticationError) as missing:
+            self.service.set_photo(self.context, self.repository.client_id, "image/png", png)
+        self.assertEqual(missing.exception.code, "CLIENT_ACCOUNT_REQUIRED")
 
 
 if __name__ == "__main__":
