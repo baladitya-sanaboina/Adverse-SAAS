@@ -19,7 +19,14 @@ type ClientPhoto = {
   account_image_url: string | null;
 };
 
-export function ClientPhotoPanel({ clientId }: { clientId: string }) {
+export function ClientPhotoPanel({
+  clientId,
+  onChanged,
+}: {
+  clientId: string;
+  /** Called with the new photo so the client list and details show it at once. */
+  onChanged?: (imageUrl: string) => void;
+}) {
   const [client, setClient] = useState<ClientPhoto | null>(null);
   const [cropping, setCropping] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -53,10 +60,11 @@ export function ClientPhotoPanel({ clientId }: { clientId: string }) {
     setSaving(true);
     try {
       const response = await fetch(`/api/company/clients/${clientId}/photo`, { method: "POST", body });
-      const data = (await response.json().catch(() => ({}))) as { detail?: unknown };
+      const data = (await response.json().catch(() => ({}))) as { detail?: unknown; profile_image_url?: string };
       if (!response.ok)
         throw new Error(typeof data.detail === "string" ? data.detail : "The photo could not be saved.");
       await load();
+      if (data.profile_image_url) onChanged?.(data.profile_image_url);
       setMessage("Client photo updated.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The photo could not be saved.");

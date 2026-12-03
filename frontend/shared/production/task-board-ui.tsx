@@ -586,7 +586,18 @@ export type TaskAssets = {
   from_client?: boolean;
 };
 
-export function TaskAssetsFacts({ assets, scriptHref }: { assets?: TaskAssets | null; scriptHref?: string }) {
+/** The brief at the top of every task box (owner request 2026-12-03): the description and what came
+ *  with the video from the content calendar, the same for the Admin, managers and employees. */
+export function TaskAssetsFacts({
+  assets,
+  scriptHref,
+  description,
+}: {
+  assets?: TaskAssets | null;
+  scriptHref?: string;
+  /** The task's description, shown first when given. */
+  description?: string;
+}) {
   const missing = <span className="task-asset-missing">Not added</span>;
   const rows: { label: string; value: ReactNode }[] = [
     { label: "Reference link", value: assets?.reference_url ? <LinkedText text={assets.reference_url} /> : missing },
@@ -609,6 +620,18 @@ export function TaskAssetsFacts({ assets, scriptHref }: { assets?: TaskAssets | 
   ];
   return (
     <div className="production-panel-body">
+      {description !== undefined && (
+        <div className="task-asset-notes">
+          <strong>Description</strong>
+          {description.trim() ? (
+            <p className="production-description">
+              <LinkedText text={description} />
+            </p>
+          ) : (
+            missing
+          )}
+        </div>
+      )}
       {!assets && (
         <p className="production-muted">Made on the Tasks page, so nothing came with it from the content calendar.</p>
       )}
@@ -637,6 +660,47 @@ export function TaskAssetsFacts({ assets, scriptHref }: { assets?: TaskAssets | 
           missing
         )}
       </div>
+    </div>
+  );
+}
+
+const SUBMITTED_OR_LATER: TaskStatus[] = ["SUBMITTED", "REVIEW", "APPROVED", "COMPLETED"];
+
+/** Title for the "Finished video" panel, the same for the Admin, managers and employees
+ *  (owner request 2026-12-03: the Admin must see the link as soon as the task opens). */
+export function finishedVideoTitle(url: string | null | undefined, status: TaskStatus): string {
+  const link = (url ?? "").trim();
+  if (/^https?:\/\//i.test(link)) return "Link added";
+  if (link.toUpperCase() === "N/A") return "No link (N/A)";
+  return SUBMITTED_OR_LATER.includes(status) ? "No link given" : "Not submitted yet";
+}
+
+/** Body of the "Finished video" panel: the link given at submission, or why there is none. */
+export function FinishedVideoFacts({ url, status }: { url: string | null | undefined; status: TaskStatus }) {
+  const link = (url ?? "").trim();
+  if (/^https?:\/\//i.test(link)) {
+    return (
+      <div className="production-panel-body">
+        <dl className="production-facts">
+          <div>
+            <dt>Video link</dt>
+            <dd>
+              <LinkedText text={link} />
+            </dd>
+          </div>
+        </dl>
+      </div>
+    );
+  }
+  return (
+    <div className="production-panel-body">
+      <p className="production-muted">
+        {link.toUpperCase() === "N/A"
+          ? "The work was submitted without a link (N/A)."
+          : SUBMITTED_OR_LATER.includes(status)
+            ? "This task was submitted before links were asked for, so there is no link."
+            : "The link is added when the work is submitted."}
+      </p>
     </div>
   );
 }

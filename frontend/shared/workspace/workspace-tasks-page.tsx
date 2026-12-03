@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Send,
   Upload,
+  Video,
   Wallet,
 } from "lucide-react";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
@@ -34,8 +35,9 @@ import {
   StatusProgress,
   TaskCard,
   BoardColumnGroups,
-  LinkedText,
   TaskAssetsFacts,
+  FinishedVideoFacts,
+  finishedVideoTitle,
   SubmissionLinkField,
   checkSubmissionLink,
   TaskSheet,
@@ -483,6 +485,12 @@ function TaskDetail({
       />
       <StatusProgress status={task.status} />
 
+      <Panel icon={<Paperclip />} eyebrow="BRIEF" title="What to make">
+        <TaskAssetsFacts description={task.description} assets={task.assets} />
+      </Panel>
+      <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
+        <FinishedVideoFacts url={task.submission_url} status={task.status} />
+      </Panel>
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">
@@ -498,14 +506,6 @@ function TaskDetail({
               <dt>Due date</dt>
               <dd>{formatDate(task.due_date)}</dd>
             </div>
-            {task.submission_url && (
-              <div>
-                <dt>Video link</dt>
-                <dd>
-                  <LinkedText text={task.submission_url} />
-                </dd>
-              </div>
-            )}
             <div>
               <dt>Assigned to</dt>
               <dd>{task.assignee_name ?? "—"}</dd>
@@ -533,17 +533,7 @@ function TaskDetail({
               </div>
             )}
           </dl>
-          {task.description ? (
-            <p className="production-description">
-              <LinkedText text={task.description} />
-            </p>
-          ) : (
-            <p className="production-muted">No description added.</p>
-          )}
         </div>
-      </Panel>
-      <Panel icon={<Paperclip />} eyebrow="ASSETS" title="What came with the video">
-        <TaskAssetsFacts assets={task.assets} />
       </Panel>
       <StatusPanel
         key={task.status}
@@ -745,7 +735,7 @@ function FilesPanel({
   }
 
   return (
-    <Panel icon={<Paperclip />} eyebrow="FILES" title="References and your work">
+    <Panel icon={<Paperclip />} eyebrow="FILES" title="References and finished work">
       <div className="production-panel-body">
         {error && <div className="management-form-message">{error}</div>}
         {task.files.length === 0 ? (

@@ -1238,3 +1238,23 @@
     min-width: min-content;
   }
 }
+
+/* Client photo (owner request 2026-12-03): the list shows the client's photo in place of the letter,
+   and the photo box sits at the top of Edit client and the contact form, full width. */
+.client-table article > div:first-child > b.client-avatar-photo,
+.client-mobile-list header > b.client-avatar-photo {
+  overflow: hidden;
+  padding: 0;
+}
+.client-avatar-photo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.client-form-photo {
+  grid-column: 1 / -1;
+}
+.client-form-photo > .profile-identity.client-photo {
+  margin: 0;
+}
