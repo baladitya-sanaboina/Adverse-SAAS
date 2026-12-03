@@ -68,7 +68,13 @@ SHOW = (
 
 
 def page(
-    key: str, label: str, detail: str, group: str, href: str, paths: tuple[str, ...] = ()
+    key: str,
+    label: str,
+    detail: str,
+    group: str,
+    href: str,
+    paths: tuple[str, ...] = (),
+    default: str = "ON",
 ) -> AccessItem:
     return AccessItem(
         key=key,
@@ -77,7 +83,7 @@ def page(
         kind="PAGE",
         group=group,
         choices=SHOW,
-        default="ON",
+        default=default,
         paths=paths,
         href=href,
     )
@@ -219,6 +225,17 @@ CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
     ),
     "CLIENT": (
         CLIENT_CALENDAR,
+        # Campaigns (owner request 2026-12-03): a creator's own brand deals. Hidden for every
+        # client until the Admin turns it on for them; the Admin never sees the campaigns.
+        page(
+            "page.campaigns",
+            "Campaigns",
+            "Their brand campaigns, payments and creator invoices.",
+            "Work",
+            "/campaigns",
+            ("/client-portal/campaigns",),
+            default="OFF",
+        ),
         page(
             "page.billing",
             "Billing",

@@ -124,6 +124,8 @@ model Company {
   calendarEntries     ContentCalendarEntry[]
   clientAccess        ClientAccess[]
   accessSettings      AccessSetting[]
+  campaigns           Campaign[]
+  creatorProfiles     CreatorProfile[]
   chatConversations   ChatConversation[]
   chatMessages        ChatMessage[]
   taskFiles           TaskFile[]
@@ -264,6 +266,73 @@ model AccessSetting {
   @@index([companyId, role])
   @@index([userId])
   @@map("access_settings")
+}
+
+model Campaign {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId      String            @map("company_id") @db.Uuid
+  clientId       String            @map("client_id") @db.Uuid
+  code           String?           @db.VarChar(60)
+  brand          String            @db.VarChar(160)
+  title          String?           @db.VarChar(200)
+  platform       String            @default("Instagram") @db.VarChar(60)
+  deliverables   String?
+  agencyName     String?           @map("agency_name") @db.VarChar(200)
+  agencyGstin    String?           @map("agency_gstin") @db.VarChar(20)
+  agencyAddress  String?           @map("agency_address")
+  amount         Decimal           @default(0) @db.Decimal(12, 2)
+  gstPercent     Decimal?          @map("gst_percent") @db.Decimal(5, 2)
+  stage          String            @default("LEAD") @db.VarChar(20)
+  postingDate    DateTime?         @map("posting_date") @db.Date
+  invoiceDate    DateTime?         @map("invoice_date") @db.Date
+  notes          String?
+  briefUrl       String?           @map("brief_url") @db.VarChar(1000)
+  videoUrl       String?           @map("video_url") @db.VarChar(1000)
+  postUrl        String?           @map("post_url") @db.VarChar(1000)
+  createdById    String?           @map("created_by_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @default(now()) @map("updated_at")
+  stageChangedAt DateTime          @default(now()) @map("stage_changed_at")
+  company        Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client         Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy      User?             @relation("CampaignCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  payments       CampaignPayment[]
+
+  @@index([companyId, clientId])
+  @@map("campaigns")
+}
+
+model CampaignPayment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaignId String   @map("campaign_id") @db.Uuid
+  amount     Decimal  @db.Decimal(12, 2)
+  paidOn     DateTime @map("paid_on") @db.Date
+  note       String?  @db.VarChar(200)
+  createdAt  DateTime @default(now()) @map("created_at")
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@map("campaign_payments")
+}
+
+model CreatorProfile {
+  clientId      String   @id @map("client_id") @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  name          String?  @db.VarChar(160)
+  title         String?  @db.VarChar(160)
+  instagram     String?  @db.VarChar(120)
+  email         String?  @db.VarChar(200)
+  phone         String?  @db.VarChar(40)
+  pan           String?  @db.VarChar(20)
+  accountHolder String?  @map("account_holder") @db.VarChar(160)
+  accountNumber String?  @map("account_number") @db.VarChar(40)
+  ifsc          String?  @db.VarChar(20)
+  bankName      String?  @map("bank_name") @db.VarChar(120)
+  updatedAt     DateTime @default(now()) @map("updated_at")
+  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("creator_profiles")
 }
 
 model ClientAccess {
@@ -611,6 +680,7 @@ model User {
   clientAccessGranted     ClientAccess[]           @relation("ClientAccessGranter")
   accessSettings          AccessSetting[]          @relation("AccessSettingUser")
   accessSettingsUpdated   AccessSetting[]          @relation("AccessSettingUpdater")
+  campaignsCreated        Campaign[]               @relation("CampaignCreator")
   chatConversationsMade   ChatConversation[]       @relation("ChatConversationCreator")
   chatMemberships         ChatMember[]
   chatMessagesSent        ChatMessage[]            @relation("ChatMessageSender")
@@ -723,6 +793,8 @@ model Client {
   calendarEntries       ContentCalendarEntry[]
   chatRooms             ChatConversation[]
   staffAccess           ClientAccess[]
+  campaigns             Campaign[]
+  creatorProfile        CreatorProfile?
   leads                 Lead[]
   opportunities         Opportunity[]
 
