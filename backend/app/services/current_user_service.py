@@ -63,7 +63,17 @@ class CurrentUserService:
             company=company,
             role=CurrentUserRole(id=record.role_id, name=record.role_name, code=record.role_code),
             permissions=permissions,
+            access=self._access(context),
         )
+
+    @staticmethod
+    def _access(context: AuthContext) -> dict[str, str]:
+        from app.services.access_control_service import access_control_service
+
+        try:
+            return access_control_service.values(context)
+        except Exception:  # noqa: BLE001 - the apps fall back to showing everything
+            return {}
 
     def is_ready(self) -> bool:
         return self.repository.foundation_is_ready()

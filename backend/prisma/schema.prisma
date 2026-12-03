@@ -70,6 +70,8 @@ model Company {
   subscriptionPlan    String                         @map("subscription_plan")
   status              CompanyStatus                  @default(ACTIVE)
   contactEmail        String?                        @unique @map("contact_email")
+  /// The Admin dashboard's "Show amounts" password, hashed (2026-12-02); empty = 3422.
+  moneyPasswordHash   String?                        @map("money_password_hash") @db.VarChar(255)
   phone               String?
   address             String?
   website             String?
@@ -121,6 +123,7 @@ model Company {
   onboardingPackets   OnboardingPacket[]
   calendarEntries     ContentCalendarEntry[]
   clientAccess        ClientAccess[]
+  accessSettings      AccessSetting[]
   chatConversations   ChatConversation[]
   chatMessages        ChatMessage[]
   taskFiles           TaskFile[]
@@ -243,6 +246,24 @@ enum ClientAccessLevel {
   READ
   WRITE
   CREATE
+}
+
+model AccessSetting {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  role        String   @db.VarChar(20)
+  userId      String?  @map("user_id") @db.Uuid
+  key         String   @db.VarChar(80)
+  value       String   @db.VarChar(20)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @default(now()) @map("updated_at")
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user        User?    @relation("AccessSettingUser", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy   User?    @relation("AccessSettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId, role])
+  @@index([userId])
+  @@map("access_settings")
 }
 
 model ClientAccess {
@@ -588,6 +609,8 @@ model User {
   calendarEntriesCreated  ContentCalendarEntry[]   @relation("CalendarEntryCreator")
   clientAccess            ClientAccess[]           @relation("ClientAccessUser")
   clientAccessGranted     ClientAccess[]           @relation("ClientAccessGranter")
+  accessSettings          AccessSetting[]          @relation("AccessSettingUser")
+  accessSettingsUpdated   AccessSetting[]          @relation("AccessSettingUpdater")
   chatConversationsMade   ChatConversation[]       @relation("ChatConversationCreator")
   chatMemberships         ChatMember[]
   chatMessagesSent        ChatMessage[]            @relation("ChatMessageSender")
@@ -1317,6 +1340,8 @@ model Task {
   createdById        String                 @map("created_by_id") @db.Uuid
   /// TASKS_PAGE, CALENDAR or IMPORT (2026-11-28): only Tasks-page tasks may be deleted.
   source             String                 @default("TASKS_PAGE") @db.VarChar(12)
+  /// Link to the finished video, or "N/A", given when the task is submitted (2026-12-02).
+  submissionUrl      String?                @map("submission_url") @db.VarChar(1000)
   assignedAt         DateTime?              @map("assigned_at")
   startedAt          DateTime?              @map("started_at")
   submittedAt        DateTime?              @map("submitted_at")

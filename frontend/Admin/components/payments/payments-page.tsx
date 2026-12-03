@@ -57,6 +57,7 @@ import "@/styles/organization.css";
 import "@/styles/service-pricing-settings.css";
 import "@/styles/production.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Tab = "client-payments" | "budgets" | "salaries" | "payouts";
 type ChoiceItem = { id: string; name: string; status?: string };
@@ -128,7 +129,7 @@ export function PaymentsPage() {
               </button>
             ))}
           </nav>
-          {notice && <div className="organization-notice">{notice}</div>}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {tab === "client-payments" && <ClientPaymentsTab onNotice={setNotice} />}
           {tab === "budgets" && <BudgetsTab onNotice={setNotice} />}
           {tab === "salaries" && <PeopleTab key="salaries" role="EMPLOYEE" onNotice={setNotice} />}

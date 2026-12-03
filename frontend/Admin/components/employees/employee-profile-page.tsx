@@ -11,6 +11,7 @@ import type { CurrentUser } from "@/lib/auth/types";
 import { PhoneInput } from "@loopless-shared/forms/phone-input";
 import "@/styles/profile.css";
 import "@/styles/employee-directory.css";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Employee = {
   id: string;
@@ -248,7 +249,7 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
 
             <main className="profile-main">
               {error && <div className="profile-alert error">{error}</div>}
-              {message && <div className="profile-alert success">{message}</div>}
+              <Toast message={message} tone="success" onClose={() => setMessage("")} />
 
               <section className="profile-identity employee-record-identity">
                 <div className="profile-avatar employee-record-avatar">

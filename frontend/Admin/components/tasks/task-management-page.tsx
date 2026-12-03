@@ -25,6 +25,7 @@ import {
   TaskCard,
   BoardColumnGroups,
   LinkedText,
+  useSubmissionLink,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -67,6 +68,7 @@ import "@/styles/organization.css";
 import "@/styles/service-pricing-settings.css";
 import "@/styles/production.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type ChoiceItem = { id: string; name: string; code?: string; status?: string };
 /** What the slide-in panel shows; null when it is closed and only the board is visible. */
@@ -294,7 +296,7 @@ export function TaskManagementPage() {
             options={clientOptions}
           />
         </QuickFilters>
-        {notice && !sheet && <div className="organization-notice">{notice}</div>}
+        <Toast message={notice} onClose={() => setNotice("")} />
         {error ? (
           <div className="organization-state">
             <h3>{error}</h3>
@@ -463,12 +465,15 @@ function TaskBoard({
     Boolean(dragging && dragging.status !== status && dragging.allowed_statuses.includes(status));
 
   async function move(task: AdminTask, target: TaskStatus) {
+    // Submitting asks for the finished video's link, or N/A (owner request 2026-12-02).
+    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
+    if (link === null) return;
     setSaving(true);
     setError("");
     try {
       const result = await api<TaskWrite>(`/api/company/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: "" },
+        json: { status: target, note: "", ...(link ? { submission_url: link } : {}) },
       });
       setPending(null);
       const warning = result.budget.exceeds_with_new_task ? ` ${result.budget.message}` : "";
@@ -481,6 +486,8 @@ function TaskBoard({
     }
   }
 
+  const submission = useSubmissionLink();
+
   function drop(target: TaskStatus) {
     const task = dragging;
     setDragging(null);
@@ -492,6 +499,7 @@ function TaskBoard({
 
   return (
     <>
+      {submission.dialog}
       {error && <div className="organization-form-error">{error}</div>}
       <div className="production-board" aria-label="Tasks by status">
         {columns.map((status) => {
@@ -1135,7 +1143,6 @@ function DeleteTaskDialog({
 function TaskDetail({
   id,
   people,
-  notice,
   onClose,
   onEdit,
   onNotice,
@@ -1250,7 +1257,7 @@ function TaskDetail({
         }}
       />
       <StatusProgress status={task.status} />
-      {notice && <div className="organization-notice">{notice}</div>}
+
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">
@@ -1266,6 +1273,14 @@ function TaskDetail({
               <dt>Due date</dt>
               <dd>{formatDate(task.due_date)}</dd>
             </div>
+            {task.submission_url && (
+              <div>
+                <dt>Video link</dt>
+                <dd>
+                  <LinkedText text={task.submission_url} />
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Created</dt>
               <dd>
@@ -1336,13 +1351,17 @@ function StatusPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const submission = useSubmissionLink();
+
   async function submit() {
+    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
+    if (link === null) return;
     setSaving(true);
     setError("");
     try {
       const result = await api<TaskWrite>(`/api/company/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: note.trim() },
+        json: { status: target, note: note.trim(), ...(link ? { submission_url: link } : {}) },
       });
       setConfirming(false);
       onSaved(result, `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`);
@@ -1367,6 +1386,7 @@ function StatusPanel({
       title={STATUS_LABELS[task.status]}
       description="Approving makes the task billable: it counts toward the client's budget and the manager's commission."
     >
+      {submission.dialog}
       <div className="production-panel-body">
         {error && <div className="management-form-message">{error}</div>}
         {!task.assignee && <p className="production-muted">Assign someone before moving this task forward.</p>}

@@ -4,7 +4,6 @@ import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useState } from 
 import {
   BellRing,
   Building2,
-  Check,
   Clock3,
   Contact,
   CircleDollarSign,
@@ -22,6 +21,8 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { IntegrationsSettings, WorkflowSettings } from "@/components/settings/integrations-workflow-settings";
 import { ServicesPricingSettings } from "@/components/settings/services-pricing-settings";
 import { PhoneInput } from "@loopless-shared/forms/phone-input";
+import { MoneyPasswordSettings } from "@/components/settings/money-password-settings";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Settings = {
   company_id: string;
@@ -388,6 +389,7 @@ export function CompanySettingsPage() {
                         />
                       </Field>
                     </Fields>
+                    <MoneyPasswordSettings />
                   </>
                 )}
                 {tab === "regional" && (
@@ -565,16 +567,8 @@ export function CompanySettingsPage() {
           )
         )}
       </div>
-      {message && (
-        <div className="company-settings-toast" role="status">
-          <Check /> {message}
-        </div>
-      )}
-      {error && (
-        <div className="company-settings-toast error" role="alert">
-          {error}
-        </div>
-      )}
+      <Toast message={message} tone="success" onClose={() => setMessage("")} />
+      <Toast message={error} tone="error" onClose={() => setError("")} />
       <ConfirmationDialog
         open={confirm !== null}
         title={confirm === "save" ? "Save company settings?" : `Remove company ${confirm}?`}

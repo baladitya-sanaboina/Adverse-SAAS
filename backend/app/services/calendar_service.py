@@ -92,6 +92,7 @@ def entry_response(row: CalendarEntryRow) -> CalendarEntryResponse:
                 code=f"TSK-{row.task_number:04d}",
                 title=row.task_title or "",
                 status=row.task_status,
+                delivered_url=row.delivered_url,
             )
             if row.task_id is not None and row.task_number is not None and row.task_status
             else None

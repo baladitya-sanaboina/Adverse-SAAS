@@ -22,6 +22,7 @@ import {
 } from "../pwa/pwa";
 import { subscribeRealtime } from "../realtime/realtime";
 import "../styles/notifications.css";
+import "../styles/alerts.css";
 
 export type AppNotification = {
   id: string;

@@ -16,17 +16,20 @@ export function ShellActions({
   role,
   userName,
   profileImageUrl,
+  mail = true,
 }: {
   role: string;
   userName: string;
   profileImageUrl?: string | null;
+  /** False when Access Control turned Mail off for this person (owner request 2026-12-03). */
+  mail?: boolean;
 }) {
   // First letter when there is no photo (owner request 2026-11-28).
   const initials = userName.trim().charAt(0).toUpperCase();
 
   return (
     <div className="shell-actions">
-      <MailButton />
+      {mail && <MailButton />}
       <NotificationBell />
       <div className="shell-profile" aria-label={`${userName} profile`}>
         <b>

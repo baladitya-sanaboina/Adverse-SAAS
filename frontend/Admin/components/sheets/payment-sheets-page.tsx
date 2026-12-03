@@ -19,6 +19,7 @@ import "@/styles/organization.css";
 import "@/styles/production.css";
 import "@/styles/payment-sheets-page.css";
 import { OrbitLoader } from "@loopless-shared/branding/orbit-loader";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type Tab = "MANAGER" | "CLIENT";
 
@@ -139,14 +140,7 @@ export function PaymentSheetsPage() {
             </nav>
           )}
 
-          {notice && (
-            <p className="sheets-notice" role="status">
-              {notice}
-              <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-                ×
-              </button>
-            </p>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
           {error ? (
             <div className="organization-state">
               <h3>{error}</h3>

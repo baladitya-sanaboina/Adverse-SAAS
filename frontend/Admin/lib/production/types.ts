@@ -25,6 +25,8 @@ export type PersonRef = { id: string; name: string; role: AssigneeRole };
 export type Paged<T> = { items: T[]; page: number; page_size: number; total: number; total_pages: number };
 
 export type AdminTask = {
+  /** Link to the finished video, or "N/A", given at submission (2026-12-02). */
+  submission_url?: string | null;
   id: string;
   code: string;
   title: string;

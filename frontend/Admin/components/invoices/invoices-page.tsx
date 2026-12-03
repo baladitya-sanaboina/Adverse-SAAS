@@ -30,6 +30,7 @@ import "@/styles/organization.css";
 import "@/styles/production.css";
 import "@/styles/invoices.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@loopless-shared/feedback/toast";
 
 type InvoiceStatus = "DRAFT" | "SENT" | "PAID" | "VOID";
 type Invoice = {
@@ -225,7 +226,7 @@ export function InvoicesPage() {
           </div>
         </div>
 
-        {notice && !sheet && <div className="organization-notice">{notice}</div>}
+        <Toast message={notice} onClose={() => setNotice("")} />
         {error ? (
           <div className="organization-state">
             <h3>{error}</h3>
@@ -689,7 +690,6 @@ function CreateInvoice({
 
 function InvoiceDetailSheet({
   id,
-  notice,
   onClose,
   onNotice,
   onChanged,
@@ -784,7 +784,7 @@ function InvoiceDetailSheet({
           </a>
         }
       />
-      {notice && <div className="organization-notice">{notice}</div>}
+
       {error && <div className="organization-form-error">{error}</div>}
 
       <div className="invoice-actions">

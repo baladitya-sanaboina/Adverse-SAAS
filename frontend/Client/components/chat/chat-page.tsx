@@ -17,6 +17,7 @@ import {
   ArrowLeft,
   CalendarPlus,
   Check,
+  Copy,
   CheckCheck,
   ChevronUp,
   Contact,
@@ -71,6 +72,7 @@ import { STATUS_EVENT, announceStatus } from "./topbar-status";
 import "@/styles/chat.css";
 import { OrbitLoader } from "@/components/loader/orbit-loader";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "@/components/feedback/toast";
 
 type Folder = "INBOX" | "CLIENTS" | "TEAM" | "DIRECT";
 type Tab = "ALL" | "UNREAD" | "MINE";
@@ -298,14 +300,7 @@ export function ChatPage({ role }: { role: ChatRole }) {
   return (
     <>
       <div className="chat-screen">
-        {notice && (
-          <div className="chat-notice" role="status">
-            <span>{notice}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-              <X />
-            </button>
-          </div>
-        )}
+        <Toast message={notice} onClose={() => setNotice("")} />
         <section className={`chat-app${active ? " thread-open" : ""}${isStaff ? "" : " client"}`} aria-label="Chat">
           {isStaff && (
             <nav className="chat-folders" aria-label="Chat folders">
@@ -995,6 +990,7 @@ function Thread({
   );
   const [typing, setTyping] = useState<Record<string, { name: string; until: number }>>({});
   const [reply, setReply] = useState<ChatMessage | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [removing, setRemoving] = useState<ChatMessage | null>(null);
   const [reacting, setReacting] = useState<string | null>(null);
@@ -1527,6 +1523,22 @@ function Thread({
                           <button type="button" aria-label="Reply" title="Reply" onClick={() => setReply(message)}>
                             <Reply />
                           </button>
+                          {message.body && (
+                            // Copy the message text (owner request 2026-12-02).
+                            <button
+                              type="button"
+                              aria-label="Copy message"
+                              title={copiedId === message.id ? "Copied" : "Copy"}
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(message.body).then(() => {
+                                  setCopiedId(message.id);
+                                  window.setTimeout(() => setCopiedId(null), 1500);
+                                });
+                              }}
+                            >
+                              {copiedId === message.id ? <Check /> : <Copy />}
+                            </button>
+                          )}
                           {mine && (
                             <button type="button" aria-label="Edit" title="Edit" onClick={() => setEditing(message)}>
                               <Pencil />

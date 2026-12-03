@@ -179,6 +179,36 @@ class DeliveredNotificationTest(unittest.TestCase):
             "800", " ".join([mail["subject"], *mail["lines"], *(v for _, v in mail["rows"])])
         )
 
+    def test_submitted_mail_carries_the_video_link(self) -> None:
+        # Owner request 2026-12-03: the link given on submit goes in the client's mail.
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+
+        from app.services.task_events import TaskEvents
+
+        for link, button in [
+            ("https://drive.google.com/x", "https://drive.google.com/x"),
+            ("N/A", None),
+        ]:
+            repository = MagicMock()
+            repository.get_task.return_value = replace(self._row("SUBMITTED"), submission_url=link)
+            repository.list_history.return_value = [SimpleNamespace(to_status="SUBMITTED")]
+            notifier = MagicMock()
+            notifier.admins.return_value = []
+            with patch("app.services.outbound_mail.deliver") as deliver:
+                TaskEvents(repository, notifier).status_changed(
+                    uuid4(), uuid4(), uuid4(), "IN_PROGRESS", by_admin=False
+                )
+            mail = deliver.call_args.kwargs
+            if button:
+                self.assertEqual(mail["action_url"], button)
+                self.assertEqual(mail["action_label"], "Watch the video")
+                self.assertIn(("Video link", button), mail["rows"])
+            else:
+                self.assertEqual(mail["action_label"], "Open your portal")
+                self.assertNotIn("N/A", " ".join(mail["lines"]))
+
     def test_no_client_alert_for_work_in_progress(self) -> None:
         from unittest.mock import MagicMock
 

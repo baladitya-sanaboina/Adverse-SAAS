@@ -5,7 +5,7 @@
  * compact header, quick filter chips, richer board cards, a slide-in task sheet and a status
  * progress bar. Colours and type come from the existing theme tokens only.
  */
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
   CalendarDays,
   Check,
@@ -446,16 +446,18 @@ export function BoardColumnGroups<T extends { id: string; due_date: string | nul
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const groups = useMemo(() => {
     const list = groupByDue(tasks, today);
-    if (!newestFirst) return list;
-    const dated = list.filter((group) => group.key !== "none").reverse();
-    return [...dated, ...list.filter((group) => group.key === "none")];
+    const ordered = newestFirst
+      ? [...list.filter((group) => group.key !== "none").reverse(), ...list.filter((group) => group.key === "none")]
+      : list;
+    // Today always on top (owner request 2026-12-02).
+    return [...ordered.filter((group) => group.today), ...ordered.filter((group) => !group.today)];
   }, [tasks, today, newestFirst]);
-  // A small column needs no folding; otherwise today's group (else the first) starts open.
-  const openByDefault = tasks.length <= 4 ? null : (groups.find((group) => group.today)?.key ?? groups[0]?.key ?? null);
+  // Only today's group starts open; every other day is folded (owner request 2026-12-02).
+  const openByDefault = groups.find((group) => group.today)?.key ?? "";
   return (
     <>
       {groups.map((group) => {
-        const open = toggled[group.key] ?? (openByDefault === null || group.key === openByDefault);
+        const open = toggled[group.key] ?? group.key === openByDefault;
         return (
           <div key={group.key} className={`production-board-group${group.today ? " today" : ""}`}>
             <button
@@ -493,4 +495,80 @@ export function LinkedText({ text }: { text: string }) {
       )}
     </>
   );
+}
+
+/* Moving a task to Submitted asks for the finished video's link, or N/A (owner request
+   2026-12-02). `ask(code)` opens the box and resolves to the link, "N/A", or null if cancelled;
+   render `dialog` once in the page. */
+export function useSubmissionLink() {
+  const [request, setRequest] = useState<{ code: string; resolve: (link: string | null) => void } | null>(null);
+  const [link, setLink] = useState("");
+  const [problem, setProblem] = useState("");
+
+  const ask = useCallback(
+    (code: string) =>
+      new Promise<string | null>((resolve) => {
+        setLink("");
+        setProblem("");
+        setRequest({ code, resolve });
+      }),
+    [],
+  );
+
+  const finish = (value: string | null) => {
+    request?.resolve(value);
+    setRequest(null);
+  };
+
+  const submit = () => {
+    const value = link.trim();
+    if (!/^https?:\/\//i.test(value)) {
+      setProblem("Paste the full link (starting with https://), or choose N/A.");
+      return;
+    }
+    finish(value);
+  };
+
+  const dialog = request ? (
+    <div
+      className="submit-link-backdrop"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && finish(null)}
+    >
+      <div className="submit-link-card" role="dialog" aria-modal="true" aria-labelledby="submit-link-title">
+        <h2 id="submit-link-title">Submit {request.code}</h2>
+        <p>Add the link to the finished video. It shows on the task and in the client&apos;s content calendar.</p>
+        <label>
+          <span>Video link</span>
+          <input
+            autoFocus
+            value={link}
+            placeholder="https://drive.google.com/…"
+            onChange={(event) => {
+              setLink(event.target.value);
+              setProblem("");
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") submit();
+              if (event.key === "Escape") finish(null);
+            }}
+          />
+        </label>
+        {problem && <small role="alert">{problem}</small>}
+        <footer>
+          <button type="button" className="submit-link-secondary" onClick={() => finish(null)}>
+            Cancel
+          </button>
+          <button type="button" className="submit-link-secondary" onClick={() => finish("N/A")}>
+            N/A
+          </button>
+          <button type="button" className="submit-link-primary" onClick={submit}>
+            Submit
+          </button>
+        </footer>
+      </div>
+    </div>
+  ) : null;
+
+  return { ask, dialog };
 }

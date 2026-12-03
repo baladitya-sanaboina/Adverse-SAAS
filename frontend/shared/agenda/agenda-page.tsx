@@ -41,6 +41,7 @@ import { OrbitLoader } from "../branding/orbit-loader";
 import { openMail } from "../mail/mail-types";
 import "../styles/agenda.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "../feedback/toast";
 
 type Role = "ADMIN" | "MANAGER" | "EMPLOYEE";
 type Person = { id: string; name: string; role: string; image?: string | null };
@@ -482,14 +483,7 @@ export function AgendaPage({ role }: { role: Role }) {
       />
       <div className="dash-content">
         <section className="agenda" aria-live="polite">
-          {notice && (
-            <div className="agenda-notice" role="status">
-              <span>{notice}</span>
-              <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-                <X />
-              </button>
-            </div>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
           <header className="agenda-bar">
             <div className="agenda-nav">
               <button type="button" className="agenda-today" onClick={() => setCursor(new Date())}>

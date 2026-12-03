@@ -1,0 +1,307 @@
+/* One look for every alert (owner request 2026-12-02). Page messages are small cards in the
+   top-right corner (top of the screen on phones); problems inside a form are the same card shape
+   in red, in place. Theme tokens only. */
+:root {
+  --alert-ok: #1f8a5b;
+  --alert-bad: #c8384b;
+  --alert-info: #0876ed;
+  --alert-shadow: 0 18px 44px rgba(10, 20, 35, 0.16), 0 2px 6px rgba(10, 20, 35, 0.06);
+}
+
+:root.dark {
+  --alert-ok: #4cc98f;
+  --alert-bad: #ff7b8b;
+  --alert-info: #6db6ff;
+  --alert-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+/* ------------------------------------------------------------------ page toasts */
+.app-toasts {
+  position: fixed;
+  z-index: 1200;
+  top: 88px;
+  right: 20px;
+  display: grid;
+  gap: 10px;
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.app-toast {
+  --tone: var(--alert-ok);
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--border));
+  border-radius: 14px;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--alert-shadow);
+  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+  pointer-events: auto;
+  animation: app-toast-in 260ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
+  transition:
+    opacity 200ms ease,
+    transform 200ms ease;
+}
+
+.app-toast.error {
+  --tone: var(--alert-bad);
+}
+
+.app-toast.info {
+  --tone: var(--alert-info);
+}
+
+.app-toast.leaving {
+  opacity: 0;
+  transform: translateX(16px);
+}
+
+.app-toast-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+}
+
+.app-toast-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.app-toast-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app-toast-body p {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.app-toast-close {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  align-self: start;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.app-toast-close:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
+.app-toast-close svg {
+  width: 15px;
+  height: 15px;
+}
+
+.app-toast-timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--tone);
+  opacity: 0.55;
+  transform-origin: left;
+  animation: app-toast-timer linear forwards;
+}
+
+@keyframes app-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+  }
+}
+
+@keyframes app-toast-timer {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (max-width: 720px) {
+  .app-toasts {
+    top: calc(70px + env(safe-area-inset-top, 0px));
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-toast,
+  .app-toast-timer {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------------------ problems inside forms
+   The same card shape in red, in place. Layout (grid span, margins) stays with each page. */
+html:root
+  :is(
+    .management-form-message,
+    .organization-form-error,
+    .services-pricing-error,
+    .documents-error,
+    .company-users-error,
+    .invite-error,
+    .role-error,
+    .availability-error,
+    .notify-error,
+    .client-import-error,
+    .photo-crop-error,
+    .cal-form-message,
+    .chat-form-message,
+    .crm-banner.error,
+    .profile-alert.error,
+    .money-password-message:not(.ok),
+    .client-billing-message.error
+  ) {
+  position: relative;
+  padding: 11px 14px 11px 40px;
+  border: 1px solid color-mix(in srgb, var(--alert-bad) 28%, var(--border));
+  border-radius: 12px;
+  color: var(--alert-bad);
+  background: color-mix(in srgb, var(--alert-bad) 7%, var(--surface));
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+}
+
+html:root
+  :is(
+    .management-form-message,
+    .organization-form-error,
+    .services-pricing-error,
+    .documents-error,
+    .company-users-error,
+    .invite-error,
+    .role-error,
+    .availability-error,
+    .notify-error,
+    .client-import-error,
+    .photo-crop-error,
+    .cal-form-message,
+    .chat-form-message,
+    .crm-banner.error,
+    .profile-alert.error,
+    .money-password-message:not(.ok),
+    .client-billing-message.error
+  )::before {
+  content: "!";
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--alert-bad);
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Good news inside a form: the same card in green. */
+html:root
+  :is(.profile-alert.success, .crm-banner.success, .money-password-message.ok, .client-billing-message:not(.error)) {
+  position: relative;
+  padding: 11px 14px 11px 40px;
+  border: 1px solid color-mix(in srgb, var(--alert-ok) 28%, var(--border));
+  border-radius: 12px;
+  color: var(--alert-ok);
+  background: color-mix(in srgb, var(--alert-ok) 8%, var(--surface));
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+html:root
+  :is(
+    .profile-alert.success,
+    .crm-banner.success,
+    .money-password-message.ok,
+    .client-billing-message:not(.error)
+  )::before {
+  content: "✓";
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--alert-ok);
+  font-size: 0.6rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* ------------------------------------------------------------------ the other toasts, same card */
+html:root .notify-toast {
+  border-color: color-mix(in srgb, var(--alert-info) 22%, var(--border));
+  border-left-width: 1px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--alert-shadow);
+}
+
+html:root .mailx-toast {
+  border: 1px solid color-mix(in srgb, var(--alert-ok) 22%, var(--border));
+  border-radius: 14px;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--alert-shadow);
+  font-weight: 600;
+}
+
+html:root .mailx-toast.error {
+  border-color: color-mix(in srgb, var(--alert-bad) 30%, var(--border));
+  color: var(--alert-bad);
+  background: color-mix(in srgb, var(--alert-bad) 7%, var(--surface));
+}
+
+html:root .mailx-toast button {
+  color: var(--alert-info);
+}
+
+html:root .mailx-toast button:hover {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
+html:root .mailx-toast button.close {
+  color: var(--muted);
+}

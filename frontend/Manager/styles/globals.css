@@ -67,3 +67,14 @@ button, input, select, textarea { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* Phones zoom into any field whose text is under 16px (owner report 2026-12-02: extra zoom on
+   every role). Fields stay 16px on small screens so typing never zooms the page. */
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+}

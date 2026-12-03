@@ -35,7 +35,7 @@ _TASK_COLUMNS = """
     t.assigned_at, t.started_at, t.submitted_at, t.approved_at, t.completed_at, t.cancelled_at,
     (SELECT COUNT(*) FROM task_files tf WHERE tf.task_id = t.id)::int,
     (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id)::int,
-    t.package_id
+    t.package_id, t.submission_url
 """
 _TASK_FROM = """
     FROM tasks t
@@ -71,6 +71,7 @@ _UPDATABLE_COLUMNS = frozenset(
         "approved_at",
         "completed_at",
         "cancelled_at",
+        "submission_url",
     }
 )
 _ENUM_CASTS = {
@@ -121,6 +122,7 @@ class TaskRow:
     files_count: int = 0
     comments_count: int = 0
     package_id: UUID | None = None  # set when a monthly package covered this video
+    submission_url: str | None = None  # link to the finished video, or "N/A" (2026-12-02)
 
     @property
     def code(self) -> str:
@@ -250,13 +252,31 @@ class TaskRepository:
             return ClientRef(*row) if row else None
 
     def get_client_for_user(self, company_id: UUID, user_id: UUID) -> ClientRef | None:
+        """The client this login belongs to. A login whose client was never linked (owner report
+        2026-12-02: some clients saw no calendar) is linked now from its invitation, when that
+        client has no login yet."""
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
                 "SELECT id,name,code,status::text FROM clients WHERE user_id=%s AND company_id=%s",
                 (user_id, company_id),
             )
             row = cursor.fetchone()
-            return ClientRef(*row) if row else None
+            if row is not None:
+                return ClientRef(*row)
+            cursor.execute(
+                """
+                UPDATE clients c SET user_id=%(user)s, updated_at=NOW()
+                WHERE c.company_id=%(company)s AND c.user_id IS NULL AND c.id = (
+                  SELECT i.client_id FROM company_invitations i
+                  WHERE i.company_id=%(company)s AND i.user_id=%(user)s AND i.client_id IS NOT NULL
+                  ORDER BY i.created_at DESC LIMIT 1
+                )
+                RETURNING c.id, c.name, c.code, c.status::text
+                """,
+                {"user": user_id, "company": company_id},
+            )
+            linked = cursor.fetchone()
+            return ClientRef(*linked) if linked else None
 
     def get_service(self, company_id: UUID, service_id: UUID) -> ServiceRef | None:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:

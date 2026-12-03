@@ -92,7 +92,8 @@ export function SheetInvoiceButton({
   );
 }
 
-/** "Email statement": the statement goes to their Gmail and their Adverse mailbox (2026-11-19). */
+/** "Email statement": the statement goes to their Gmail and their Adverse mailbox (2026-11-19).
+ * For a client it is "Email invoice": the sheet's invoice is sent and listed on Invoices (2026-12-02). */
 export function SheetEmailButton({
   sheet,
   kind,
@@ -114,14 +115,17 @@ export function SheetEmailButton({
       });
       onDone?.(`Sheet ${sheet.index}: ${result.message}`);
     } catch (reason) {
-      onDone?.(errorText(reason, "Could not send the statement."), true);
+      onDone?.(
+        errorText(reason, kind === "CLIENT" ? "Could not send the invoice." : "Could not send the statement."),
+        true,
+      );
     } finally {
       setBusy(false);
     }
   }
   return (
     <button type="button" className="secondary" disabled={busy} onClick={() => void send()}>
-      <Mail aria-hidden="true" /> {busy ? "Sending…" : "Email statement"}
+      <Mail aria-hidden="true" /> {busy ? "Sending…" : kind === "CLIENT" ? "Email invoice" : "Email statement"}
     </button>
   );
 }

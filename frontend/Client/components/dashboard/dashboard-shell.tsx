@@ -273,7 +273,12 @@ function Topbar({
           </span>
           <span className="dash-theme-knob" />
         </button>
-        <ShellActions role={role} userName={user?.user.name ?? role} profileImageUrl={user?.user.profile_image_url} />
+        <ShellActions
+          role={role}
+          userName={user?.user.name ?? role}
+          profileImageUrl={user?.user.profile_image_url}
+          mail={!["OFF", "NONE"].includes(user?.access?.["page.mail"] ?? "")}
+        />
       </div>
     </header>
   );
@@ -301,10 +306,16 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
     !("module" in item) || allowedModules.has(String(item.module));
   const hasPlanAccess = (item: (typeof navigationItems)[number]) =>
     !("feature" in item) || enabledFeatures[String(item.feature)] === true;
-  const items = navigationItems.filter((item) => hasModuleAccess(item) && hasPlanAccess(item));
+  // Pages the admin turned off in Access Control (owner request 2026-12-03).
+  const access = currentUser?.access ?? {};
+  const hasAdminAccess = (item: (typeof navigationItems)[number]) =>
+    !("access" in item) || !["OFF", "NONE"].includes(access[String(item.access)] ?? "");
+  const items = navigationItems.filter((item) => hasModuleAccess(item) && hasPlanAccess(item) && hasAdminAccess(item));
   const requestedItem = navigationItems.find((item) => item.href === pathname);
   const subscriptionDenied = Boolean(requestedItem && !hasPlanAccess(requestedItem));
   const permissionDenied = Boolean(requestedItem && !hasModuleAccess(requestedItem));
+  const accessDenied = Boolean(requestedItem && !hasAdminAccess(requestedItem));
+  const chatOff = ["OFF", "NONE"].includes(access["page.chat"] ?? "");
   const displayRole = currentUser?.role.name ?? roleLabel;
 
   useEffect(() => {
@@ -416,13 +427,15 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
             <ErrorState code="403" title="Feature not available on your current plan" />
           ) : permissionDenied ? (
             <ErrorState code="403" title="You do not have permission to access this module" />
+          ) : accessDenied ? (
+            <ErrorState code="403" title="This page is turned off for you. Ask your admin if you need it." />
           ) : (
             children
           )}
         </main>
         <AppFooter role={displayRole} />
       </div>
-      {!chatMode && <ChatLauncher />}
+      {!chatMode && !chatOff && <ChatLauncher />}
       <CallManager />
     </div>
   );

@@ -842,3 +842,122 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* "Submit" box asking for the finished video's link (owner request 2026-12-02). */
+.submit-link-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.submit-link-card {
+  width: min(100%, 440px);
+  display: grid;
+  gap: 12px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  color: var(--foreground);
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+.submit-link-card h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.submit-link-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.submit-link-card label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.submit-link-card input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--foreground);
+  background: var(--surface);
+  font: 500 16px/1.2 var(--font-poppins), Arial, sans-serif;
+}
+
+.submit-link-card input:focus {
+  border-color: #0876ed;
+  outline: none;
+  box-shadow: 0 0 0 3px #0876ed1f;
+}
+
+.submit-link-card small {
+  color: #b74858;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.submit-link-card footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.submit-link-card footer button {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font: 600 0.78rem/1 var(--font-poppins), Arial, sans-serif;
+  cursor: pointer;
+}
+
+.submit-link-secondary {
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  background: transparent;
+}
+
+.submit-link-primary {
+  border: 1px solid #0876ed;
+  color: #fff;
+  background: #0876ed;
+}
+
+/* The round chat button sat on top of an open task sheet on phones (owner report 2026-12-02). */
+body:has(.production-sheet-layer) .chat-launcher {
+  display: none;
+}
+
+/* Phones (owner report 2026-12-02): Delete / Edit took half the sheet header and squeezed the
+   title. Icon-only there; the word stays as the button's name for screen readers. */
+@media (max-width: 720px) {
+  .production-sheet-tools {
+    gap: 6px;
+  }
+
+  .production-sheet-tools .management-secondary-action {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    font-size: 0;
+  }
+
+  .production-sheet-tools .management-secondary-action svg {
+    width: 16px;
+    height: 16px;
+  }
+}

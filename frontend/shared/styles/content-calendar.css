@@ -1577,3 +1577,19 @@ a.cal-card-title {
   border-radius: 3px;
   background: color-mix(in srgb, #f59e0b 18%, var(--surface));
 }
+
+/* The new row's Service list opens below the sheet, which scrolls sideways and so would cut
+   it off (owner report 2026-12-02): while that list is open the sheet gets room under it. */
+.sheet-wrap:has(.sheet-new .loopless-select.open) {
+  padding-bottom: 290px;
+  margin-bottom: -290px;
+}
+
+/* "Delivered link" column: the finished video from the task's submission (2026-12-02). */
+.sheet-delivered {
+  color: #0876ed;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}

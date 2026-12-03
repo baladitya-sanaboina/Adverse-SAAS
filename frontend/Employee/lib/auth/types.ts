@@ -24,6 +24,8 @@ export interface CurrentUser {
   } | null;
   role: { id: string; name: string; code: string };
   permissions: CurrentUserPermission[];
+  // Access Control switches (owner request 2026-12-03), e.g. { "page.crm": "OFF" }.
+  access?: Record<string, string>;
 }
 
 export interface ApiError {

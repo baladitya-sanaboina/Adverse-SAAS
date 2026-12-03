@@ -35,6 +35,7 @@ import {
   TaskCard,
   BoardColumnGroups,
   LinkedText,
+  useSubmissionLink,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -48,6 +49,7 @@ import { useLiveRefresh } from "../realtime/realtime";
 import "../styles/organization.css";
 import "../styles/service-pricing-settings.css";
 import "../styles/production.css";
+import { Toast } from "../feedback/toast";
 
 const COLUMNS: TaskStatus[] = ["ASSIGNED", "IN_PROGRESS", "SUBMITTED", "REVIEW", "APPROVED", "COMPLETED", "CANCELLED"];
 const CLOSED: TaskStatus[] = ["APPROVED", "COMPLETED", "CANCELLED"];
@@ -81,6 +83,7 @@ function syncUrl(id: string | null) {
 export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const submission = useSubmissionLink();
   const [items, setItems] = useState<WorkerTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -163,9 +166,15 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
   const refresh = useCallback(() => void load(), [load]);
 
   async function move(task: WorkerTask, target: TaskStatus) {
+    // Submitting asks for the finished video's link, or N/A (owner request 2026-12-02).
+    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
+    if (link === null) return;
     setError("");
     try {
-      await api(`/api/workspace/tasks/${task.id}/status`, { method: "POST", json: { status: target, note: "" } });
+      await api(`/api/workspace/tasks/${task.id}/status`, {
+        method: "POST",
+        json: { status: target, note: "", ...(link ? { submission_url: link } : {}) },
+      });
       setNotice(`${task.code} moved to ${STATUS_LABELS[target]}.`);
       await load();
     } catch (requestError) {
@@ -196,6 +205,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
 
   return (
     <div className="dash-content production-tasks-content">
+      {submission.dialog}
       <section className="organization-workspace production-workspace production-tasks-page" aria-live="polite">
         <TasksHeader
           title="My Tasks"
@@ -243,7 +253,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
             ]}
           />
         </QuickFilters>
-        {notice && !openId && <div className="organization-notice">{notice}</div>}
+        <Toast message={notice} onClose={() => setNotice("")} />
         {error && <div className="organization-form-error">{error}</div>}
         {loading && items.length === 0 ? (
           <TableSkeleton />
@@ -402,7 +412,6 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
 
 function TaskDetail({
   id,
-  notice,
   onClose,
   onNotice,
   onChanged,
@@ -466,7 +475,7 @@ function TaskDetail({
         }
       />
       <StatusProgress status={task.status} />
-      {notice && <div className="organization-notice">{notice}</div>}
+
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">
@@ -478,6 +487,14 @@ function TaskDetail({
               <dt>Due date</dt>
               <dd>{formatDate(task.due_date)}</dd>
             </div>
+            {task.submission_url && (
+              <div>
+                <dt>Video link</dt>
+                <dd>
+                  <LinkedText text={task.submission_url} />
+                </dd>
+              </div>
+            )}
             {task.my_role !== "ASSIGNEE" && (
               <div>
                 <dt>Assigned to</dt>
@@ -568,13 +585,17 @@ function StatusPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const submission = useSubmissionLink();
+
   async function submit() {
+    const link = target === "SUBMITTED" ? await submission.ask(task.code) : "";
+    if (link === null) return;
     setSaving(true);
     setError("");
     try {
       const result = await api<WorkerTaskDetail>(`/api/workspace/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: note.trim() },
+        json: { status: target, note: note.trim(), ...(link ? { submission_url: link } : {}) },
       });
       onSaved(result, `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`);
     } catch (requestError) {
@@ -597,6 +618,7 @@ function StatusPanel({
             : "You can only change the status. Only the Admin approves work."
       }
     >
+      {submission.dialog}
       <div className="production-panel-body">
         {error && <div className="management-form-message">{error}</div>}
         {task.allowed_statuses.length === 0 ? (

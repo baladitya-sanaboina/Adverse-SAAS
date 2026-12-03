@@ -267,6 +267,41 @@ class TaskServiceTest(unittest.TestCase):
         )
         self.assertEqual(self.repo.task.status, "REVIEW")
 
+    def test_submitting_needs_the_finished_video_link_or_na(self) -> None:
+        # Owner request 2026-12-02: moving to Submitted asks for the link, or N/A.
+        admin = context("COMPANY_ADMIN", ADMIN)
+        self.repo.task = replace(self.repo.task, status="IN_PROGRESS")
+        for link, code in (
+            ("", "SUBMISSION_LINK_REQUIRED"),
+            ("drive.google.com/x", "SUBMISSION_LINK_INVALID"),
+        ):
+            with self.assertRaises(AuthenticationError) as error:
+                self.service.change_status_admin(
+                    admin,
+                    self.repo.task.id,
+                    TaskStatusChangeRequest(status="SUBMITTED", submission_url=link),
+                )
+            self.assertEqual(error.exception.code, code)
+        self.assertEqual(self.repo.task.status, "IN_PROGRESS")
+        self.service.change_status_admin(
+            admin,
+            self.repo.task.id,
+            TaskStatusChangeRequest(
+                status="SUBMITTED", submission_url="https://drive.google.com/file/d/abc"
+            ),
+        )
+        self.assertEqual(
+            (self.repo.task.status, self.repo.task.submission_url),
+            ("SUBMITTED", "https://drive.google.com/file/d/abc"),
+        )
+        self.repo.task = replace(self.repo.task, status="IN_PROGRESS")
+        self.service.change_status_admin(
+            admin,
+            self.repo.task.id,
+            TaskStatusChangeRequest(status="SUBMITTED", submission_url="na"),
+        )
+        self.assertEqual(self.repo.task.submission_url, "N/A")
+
     def test_access_to_another_client_shows_nothing(self) -> None:
         stranger = uuid4()
         self.access.levels[stranger] = {uuid4(): "CREATE"}

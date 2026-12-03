@@ -29,9 +29,11 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { useLiveRefresh } from "../realtime/realtime";
 import { CalendarSheet } from "./calendar-sheet";
 import { MeetingCard, localDay, meetingTime, useMeetings } from "./meetings";
+import { useMyAccess } from "../access/use-my-access";
 import "../styles/content-calendar.css";
 import { OrbitLoader } from "../branding/orbit-loader";
 import { LooplessDate } from "@/components/foundation/loopless-date";
+import { Toast } from "../feedback/toast";
 
 // STAFF: a manager or employee with access to some clients (owner request 2026-11-26). They see
 // those clients' calendars and, with Create access, add videos whose tickets are theirs.
@@ -64,7 +66,8 @@ export type CalendarEntry = {
   edited: boolean;
   edited_manual: boolean;
   script: { file_name: string; size_bytes: number } | null;
-  task: { id: string; code: string; title: string; status: TaskStatus } | null;
+  /** delivered_url: the finished video's link, or "N/A", given at submission (2026-12-02). */
+  task: { id: string; code: string; title: string; status: TaskStatus; delivered_url?: string | null } | null;
   // Added by a manager or employee: shown in the team colour (owner request 2026-11-26).
   added_by_team?: boolean;
   created_by_name: string;
@@ -195,6 +198,12 @@ export function ContentCalendarPage({ role }: { role: Role }) {
   const [selectedDay, setSelectedDay] = useState(today);
   const [clientFilter, setClientFilter] = useState("");
   const sheetServices = useCalendarServices(base, role, clientFilter);
+  // Access Control (owner request 2026-12-03): View sees only, Edit changes but adds nothing,
+  // Create does everything. The server refuses the rest; this only hides the buttons.
+  const access = useMyAccess();
+  const level = role === "ADMIN" ? "CREATE" : (access["feature.content_calendar"] ?? "CREATE");
+  const mayAdd = level === "CREATE";
+  const mayEdit = level !== "VIEW";
   // Filters (owner request 2026-11-15).
   const [search, setSearch] = useState("");
   const [progress, setProgress] = useState("");
@@ -247,6 +256,14 @@ export function ContentCalendarPage({ role }: { role: Role }) {
   }, [load]);
 
   useLiveRefresh(["calendar.", "task."], () => void load());
+
+  // Refresh button (owner request 2026-12-02): reload rows and ticks on demand.
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
 
   useEffect(() => {
     if (role === "STAFF") {
@@ -377,9 +394,9 @@ export function ContentCalendarPage({ role }: { role: Role }) {
     role !== "CLIENT"
       ? (clients.find((item) => item.id === clientFilter)?.name ?? "All clients")
       : (entries?.[0]?.client.name ?? "My");
-  const canCreate = !staff || createClients.size > 0;
+  const canCreate = mayAdd && (!staff || createClients.size > 0);
   const openEntry = (entry: CalendarEntry) => {
-    if (!staff) setEditor({ entry, date: entry.entry_date });
+    if (!staff && mayEdit) setEditor({ entry, date: entry.entry_date });
   };
 
   async function editField(
@@ -488,6 +505,16 @@ export function ContentCalendarPage({ role }: { role: Role }) {
                   />
                 </div>
               )}
+              <button
+                type="button"
+                className="cal-btn"
+                onClick={() => void refresh()}
+                disabled={refreshing}
+                aria-label="Refresh the calendar"
+                title="Refresh"
+              >
+                <RefreshCw className={refreshing ? "spin" : undefined} /> Refresh
+              </button>
               <div className="cal-view-toggle" role="group" aria-label="View">
                 <button
                   type="button"
@@ -596,14 +623,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
             </p>
           )}
 
-          {notice && (
-            <div className="cal-notice" role="status">
-              <span>{notice}</span>
-              <button type="button" aria-label="Dismiss" onClick={() => setNotice("")}>
-                <X />
-              </button>
-            </div>
-          )}
+          <Toast message={notice} onClose={() => setNotice("")} />
 
           {noAccess ? (
             <div className="cal-state">
@@ -627,9 +647,15 @@ export function ContentCalendarPage({ role }: { role: Role }) {
               title={`${clientName} Content Calendar`}
               entries={shown}
               showClient={role !== "CLIENT" && !clientFilter}
-              canAdd={role === "CLIENT" || (staff ? createClients.has(clientFilter) : Boolean(clientFilter))}
-              onToggle={(entry, key) => void toggle(entry, key)}
-              onEdit={(entry, field, value) => void editField(entry, field, value)}
+              canAdd={
+                mayAdd && (role === "CLIENT" || (staff ? createClients.has(clientFilter) : Boolean(clientFilter)))
+              }
+              onToggle={(entry, key) =>
+                mayEdit ? void toggle(entry, key) : setNotice("Your Content Calendar access is view only.")
+              }
+              onEdit={(entry, field, value) =>
+                mayEdit ? void editField(entry, field, value) : setNotice("Your Content Calendar access is view only.")
+              }
               onAdd={addRow}
               services={sheetServices}
               onOpen={openEntry}
@@ -770,10 +796,12 @@ export function ContentCalendarPage({ role }: { role: Role }) {
           date={editor.date}
           clients={staff ? clients.filter((item) => createClients.has(item.id)) : clients}
           defaultClient={!staff || createClients.has(clientFilter) ? clientFilter : ""}
+          allowDelete={mayAdd}
           onClose={() => setEditor(null)}
           onSaved={(entry, message) => {
-            saved(entry, message);
-            setEditor({ entry, date: entry.entry_date });
+            // Saved: say so and close the box (owner request 2026-12-02).
+            saved(entry, `✓ ${message}`);
+            setEditor(null);
           }}
           onCreated={(entry) => {
             saved(entry, "Entry added.");
@@ -937,6 +965,7 @@ function EntryDialog({
   date,
   clients,
   defaultClient,
+  allowDelete = true,
   onClose,
   onSaved,
   onCreated,
@@ -948,6 +977,7 @@ function EntryDialog({
   date: string;
   clients: { id: string; name: string }[];
   defaultClient: string;
+  allowDelete?: boolean;
   onClose: () => void;
   onSaved: (entry: CalendarEntry, message: string) => void;
   onCreated: (entry: CalendarEntry) => void;
@@ -991,7 +1021,7 @@ function EntryDialog({
   // A client can remove a video until it is delivered (owner rule 2026-11-28); its task is
   // cancelled with it.
   const delivered = entry?.task != null && ["APPROVED", "COMPLETED"].includes(entry.task.status);
-  const canDelete = role === "CLIENT" ? !delivered : !locked;
+  const canDelete = allowDelete && (role === "CLIENT" ? !delivered : !locked);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && !busy && onClose();

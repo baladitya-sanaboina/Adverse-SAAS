@@ -191,6 +191,8 @@ class TaskPriceChangeRequest(_Strict):
 class TaskStatusChangeRequest(_Strict):
     status: TaskStatus
     note: str = Field(default="", max_length=1000)
+    # Needed when moving to Submitted (owner request 2026-12-02): a web link, or "N/A".
+    submission_url: str | None = Field(default=None, max_length=1000)
 
     _strip_text = field_validator("note")(_strip_required)
 
@@ -232,6 +234,8 @@ class AdminTaskResponse(BaseModel):
     id: UUID
     code: str
     title: str
+    # Link to the finished video, or "N/A", given at submission (2026-12-02).
+    submission_url: str | None = None
     description: str
     priority: TaskPriority
     status: TaskStatus
@@ -326,6 +330,8 @@ class WorkerTaskResponse(BaseModel):
     id: UUID
     code: str
     title: str
+    # Link to the finished video, or "N/A", given at submission (2026-12-02).
+    submission_url: str | None = None
     description: str
     priority: TaskPriority
     status: TaskStatus

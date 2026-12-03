@@ -134,6 +134,14 @@ const SHORTCUTS: [string, string][] = [
 const ICE: RTCConfiguration = {
   iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }],
 };
+/** A connection's video sender, also when no camera is sending yet (owner report 2026-12-02:
+ *  a screen share from someone without a camera never reached the others). */
+function videoSender(connection: RTCPeerConnection): RTCRtpSender | undefined {
+  return connection
+    .getTransceivers()
+    .find((item) => item.receiver.track.kind === "video" && item.currentDirection !== "stopped")?.sender;
+}
+
 const ROLE_LABEL: Record<Role, string> = { ADMIN: "Admin", MANAGER: "Manager", EMPLOYEE: "Employee", CLIENT: "Client" };
 
 // A reload (or the dev server refreshing the page) drops the call; this note lets the tab rejoin
@@ -497,9 +505,11 @@ export function CallRoom({
 
   const peers = useRef(new Map<string, RTCPeerConnection>());
   const iceRef = useRef<RTCConfiguration>(ICE);
+  // Joining waits for the relay details, so the first connections can use the TURN relay too.
+  const iceReady = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     let live = true;
-    fetch("/api/chat/ice-servers", { cache: "no-store" })
+    iceReady.current = fetch("/api/chat/ice-servers", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((body: RTCConfiguration | null) => {
         if (live && body?.iceServers?.length) iceRef.current = body;
@@ -753,12 +763,12 @@ export function CallRoom({
       const connection = new RTCPeerConnection(iceRef.current);
       const stream = localRef.current;
       stream?.getTracks().forEach((track) => connection.addTrack(track, stream));
+      // No camera (audio call, camera off or blocked): still keep a video line, so a screen share
+      // or a camera turned on later reaches everyone without calling again.
+      if (initiator && !stream?.getVideoTracks().length) connection.addTransceiver("video", { direction: "sendrecv" });
       // While I share my screen, newcomers get the screen instead of the camera.
       const screenTrack = screenRef.current?.getVideoTracks()[0];
-      if (screenTrack) {
-        const sender = connection.getSenders().find((item) => item.track?.kind === "video");
-        void sender?.replaceTrack(screenTrack);
-      }
+      if (screenTrack) void videoSender(connection)?.replaceTrack(screenTrack);
       if (initiator) watchChannel(userId, connection.createDataChannel("state"));
       connection.ondatachannel = (event) => watchChannel(userId, event.channel);
       connection.onicecandidate = (event) => event.candidate && signal(userId, "ice", event.candidate.toJSON());
@@ -844,6 +854,7 @@ export function CallRoom({
       return;
     }
     setPhase("joining");
+    await iceReady.current;
     try {
       if (info.member && info.conversation_id) {
         const kind = info.live ? info.kind : (kindHint ?? "VIDEO");
@@ -1036,6 +1047,13 @@ export function CallRoom({
             const connection = peerFor(from, false);
             if (message.kind === "offer") {
               await connection.setRemoteDescription(message.data as RTCSessionDescriptionInit);
+              // Without a camera the video line would be receive-only; keep it two-way so my
+              // screen share or camera can still go out later.
+              connection.getTransceivers().forEach((item) => {
+                if (item.receiver.track.kind === "video" && item.direction === "recvonly") item.direction = "sendrecv";
+              });
+              const presenting = screenRef.current?.getVideoTracks()[0];
+              if (presenting) void videoSender(connection)?.replaceTrack(presenting);
               const answer = await connection.createAnswer();
               await connection.setLocalDescription(answer);
               signal(from, "answer", answer);
@@ -1122,17 +1140,34 @@ export function CallRoom({
   }
 
   function toggleCamera() {
-    const next = !camOn;
+    void turnCamera(!camOn);
+  }
+
+  async function turnCamera(next: boolean) {
+    const stream = localRef.current;
+    // Joined without a camera: get it now and send it on the video line every call keeps.
+    if (next && stream && !stream.getVideoTracks().length) {
+      const fresh = await navigator.mediaDevices
+        .getUserMedia({ video: camId ? { deviceId: { exact: camId } } : true })
+        .catch(() => null);
+      const track = fresh?.getVideoTracks()[0];
+      if (!track) {
+        notify("Allow the camera for this site in your browser, then try again.");
+        return;
+      }
+      stream.addTrack(track);
+      if (!screenRef.current) replaceVideo(track);
+      const copy = new MediaStream(stream.getTracks());
+      localRef.current = copy;
+      setLocal(copy);
+    }
     localRef.current?.getVideoTracks().forEach((track) => (track.enabled = next));
     setCamOn(next);
     setState({ cam: next });
   }
 
   function replaceVideo(track: MediaStreamTrack | null) {
-    peers.current.forEach((connection) => {
-      const sender = connection.getSenders().find((item) => item.track?.kind === "video" || item.track === null);
-      void sender?.replaceTrack(track);
-    });
+    peers.current.forEach((connection) => void videoSender(connection)?.replaceTrack(track));
   }
 
   async function toggleShare() {
@@ -1184,9 +1219,8 @@ export function CallRoom({
     }
     stream.addTrack(track);
     peers.current.forEach((connection) => {
-      const sender = connection
-        .getSenders()
-        .find((item) => item.track?.kind === kind || (item.track === null && kind === "video"));
+      const sender =
+        kind === "video" ? videoSender(connection) : connection.getSenders().find((item) => item.track?.kind === kind);
       if (kind === "video" && screenRef.current) return; // keep presenting; camera returns after
       void sender?.replaceTrack(track);
     });

@@ -46,7 +46,9 @@ import "@/styles/production.css";
 // Password asked before the Admin dashboard shows money (owner request 2026-11-14; 3422 since
 // 2026-11-28). Change it with
 // NEXT_PUBLIC_MONEY_PASSWORD. Screen privacy only: the server already limits money to the Admin.
-const MONEY_PASSWORD = process.env.NEXT_PUBLIC_MONEY_PASSWORD || "3422";
+// Checked by the server since 2026-12-02; the Admin changes it in Company settings.
+const checkMoneyPassword = async (password: string) =>
+  (await api<{ ok: boolean }>("/api/company/money-password/check", { method: "POST", json: { password } })).ok;
 
 type Trend = { month: string; revenue: string; team_cost: string; margin: string };
 type AdminDashboard = {
@@ -232,7 +234,7 @@ export function DashboardPage() {
   );
 
   return (
-    <MoneyPrivacy password={MONEY_PASSWORD}>
+    <MoneyPrivacy password={checkMoneyPassword}>
       <div className="dash-content production-dashboard">
         <header className="production-dash-header">
           <div>
