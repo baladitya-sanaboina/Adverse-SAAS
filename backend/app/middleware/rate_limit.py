@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import time
 
 from redis.asyncio import Redis
@@ -32,6 +33,13 @@ WRITE_LIMIT = 300
 # Allow a hiring batch to submit behind the same office or mobile carrier address.
 PUBLIC_SUBMISSION_LIMIT = 120
 WINDOW_SECONDS = 60
+# A call's own requests (start, join, network details, keep-alive, leave) count in a bucket of their own, so
+# other traffic from the same session can never block a call (found 2026-12-03: a chat page loop
+# used up the shared bucket and calls stopped connecting).
+CALL_PATH = re.compile(
+    r"/chat/(conversations/[^/]+/calls|calls/[^/]+/(join|leave|end|ping|decline|signal))$"
+)
+CALL_LIMIT = 600
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -74,8 +82,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             session = self.session_key(request)
             if session is None:
                 return await call_next(request)
-            key = f"ratelimit:write:{session}:{window}"
-            limit = self.limit
+            if CALL_PATH.search(request.url.path):
+                key = f"ratelimit:call:{session}:{window}"
+                limit = max(self.limit, CALL_LIMIT)
+            else:
+                key = f"ratelimit:write:{session}:{window}"
+                limit = self.limit
         try:
             client = self._client()
             count = int(await client.incr(key))

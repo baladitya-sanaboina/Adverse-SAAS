@@ -36,7 +36,13 @@ class Api:
         async def ok(_: Any) -> PlainTextResponse:
             return PlainTextResponse("ok")
 
-        app = Starlette(routes=[Route("/thing", ok, methods=["GET", "POST"])])
+        app = Starlette(
+            routes=[
+                Route("/thing", ok, methods=["GET", "POST"]),
+                Route("/chat/calls/{call_id}/signal", ok, methods=["POST"]),
+                Route("/chat/conversations/{chat_id}/calls", ok, methods=["POST"]),
+            ]
+        )
         app.add_middleware(
             RateLimitMiddleware,
             limit=limit,
@@ -46,7 +52,11 @@ class Api:
         self.app = app
 
     def call(
-        self, method: str, token: str | None = None, address: str = "127.0.0.1"
+        self,
+        method: str,
+        token: str | None = None,
+        address: str = "127.0.0.1",
+        path: str = "/thing",
     ) -> tuple[int, dict[str, str], bytes]:
         sent: list[MutableMapping[str, Any]] = []
 
@@ -63,8 +73,8 @@ class Api:
             "http_version": "1.1",
             "method": method,
             "scheme": "http",
-            "path": "/thing",
-            "raw_path": b"/thing",
+            "path": path,
+            "raw_path": path.encode(),
             "query_string": b"",
             "headers": headers,
             "client": (address, 1),
@@ -88,6 +98,16 @@ class RateLimitTest(unittest.TestCase):
         # Another session has its own count; reads are never limited.
         self.assertEqual(api.call("POST", "session-b")[0], 200)
         self.assertEqual(api.call("GET", "session-a")[0], 200)
+
+    def test_a_full_write_bucket_never_blocks_a_call(self) -> None:
+        api = Api(FakeRedis(), limit=2)
+        for _ in range(3):
+            api.call("POST", "session-a")
+        self.assertEqual(api.call("POST", "session-a")[0], 429)
+        signal = "/chat/calls/abc/signal"
+        self.assertEqual(api.call("POST", "session-a", path=signal)[0], 200)
+        start = "/chat/conversations/abc/calls"
+        self.assertEqual(api.call("POST", "session-a", path=start)[0], 200)
 
     def test_requests_without_a_token_are_left_to_the_flow_limits(self) -> None:
         api = Api(FakeRedis(), limit=1)
