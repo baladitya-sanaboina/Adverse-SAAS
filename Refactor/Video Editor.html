@@ -110,6 +110,23 @@ summary{cursor:pointer;font-size:14px;font-weight:500;color:var(--blue);margin-b
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}}
 </style>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous"></script>
+<!-- Meta Pixel Code -->
+<script>
+if (window.location.hostname === "form.adverseindia.com") {
+  !function(f,b,e,v,n,t,s)
+  {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+  if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+  n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];
+  s.parentNode.insertBefore(t,s)}(window, document,'script',
+  'https://connect.facebook.net/en_US/fbevents.js');
+  fbq('set', 'autoConfig', false, '1890076102427203');
+  fbq('init', '1890076102427203');
+  fbq('track', 'PageView');
+}
+</script>
+<!-- End Meta Pixel Code -->
 </head>
 <body>
 <div class="wrap">
@@ -416,6 +433,11 @@ async function submitApplication(){
       throw new Error("Missing application receipt");
     }
     ref=result.reference;
+    try {
+      window.fbq?.("track", "Lead");
+    } catch {
+      // A tracking error should never interrupt the application confirmation.
+    }
     $("dn").textContent=val("name").split(" ")[0];
     $("ref").textContent="Reference "+ref;
     summary($("sum2"));
