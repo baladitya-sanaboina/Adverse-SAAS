@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import JSONResponse
 
+from app.api.access_control import router as access_control_router
 from app.api.agenda import router as agenda_router
 from app.api.applications import (
     ADMIN_APPLICATIONS_PATH,
@@ -330,6 +331,7 @@ app.include_router(platform_settings_router, prefix=settings.api_prefix)
 app.include_router(company_onboarding_router, prefix=settings.api_prefix)
 app.include_router(company_settings_router, prefix=settings.api_prefix)
 app.include_router(money_password_router, prefix=settings.api_prefix)
+app.include_router(access_control_router, prefix=settings.api_prefix)
 app.include_router(company_integrations_router, prefix=settings.api_prefix)
 app.include_router(company_dashboard_router, prefix=settings.api_prefix)
 app.include_router(organization_router, prefix=settings.api_prefix)

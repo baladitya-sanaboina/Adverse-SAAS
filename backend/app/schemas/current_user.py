@@ -40,3 +40,6 @@ class CurrentUserResponse(BaseModel):
     company: CurrentUserCompany | None
     role: CurrentUserRole
     permissions: list[CurrentUserPermission]
+    # Access Control switches for managers, employees and clients (owner request 2026-12-03):
+    # key -> value, e.g. {"page.crm": "OFF", "feature.tasks": "VIEW"}. Empty for other roles.
+    access: dict[str, str] = {}

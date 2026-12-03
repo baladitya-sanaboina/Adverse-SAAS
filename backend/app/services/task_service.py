@@ -12,6 +12,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import TypeVar
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -125,6 +126,25 @@ def _require_price(row: TaskRow) -> None:
             "Set the client price for this task first: this client has no rate for the service. "
             "Use Edit price on the task, or set the client's rate in Services & Pricing.",
         )
+
+
+_WorkerShape = TypeVar("_WorkerShape", bound=WorkerTaskResponse)
+
+
+def _view_only(task: _WorkerShape, context: AuthContext) -> _WorkerShape:
+    """Access Control "Tasks: View" (owner request 2026-12-03): no moves, uploads or comments.
+    The server refuses those writes anyway; this only keeps the buttons away."""
+    from app.services.access_control_service import access_control_service
+
+    try:
+        level = access_control_service.values(context).get("feature.tasks")
+    except Exception:  # noqa: BLE001 - the write check still applies
+        return task
+    if level == "VIEW":
+        task.allowed_statuses = []
+        task.can_upload_deliverables = False
+        task.can_comment = False
+    return task
 
 
 class TaskService:
@@ -1112,7 +1132,10 @@ class TaskService:
             company_id, context.user_id, filters, client_ids=list(levels)
         )
         return WorkerTaskListResponse(
-            items=[self._worker_task(row, context.user_id, today, levels) for row in rows],
+            items=[
+                _view_only(self._worker_task(row, context.user_id, today, levels), context)
+                for row in rows
+            ],
             page=filters.page,
             page_size=filters.page_size,
             total=total,
@@ -1177,7 +1200,7 @@ class TaskService:
 
     def get_worker_task(self, context: AuthContext, task_id: UUID) -> WorkerTaskDetailResponse:
         company_id, _ = self._worker(context)
-        return self._worker_detail(company_id, context.user_id, task_id)
+        return _view_only(self._worker_detail(company_id, context.user_id, task_id), context)
 
     def change_status_worker(
         self, context: AuthContext, task_id: UUID, request: TaskStatusChangeRequest

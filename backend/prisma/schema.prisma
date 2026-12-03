@@ -123,6 +123,7 @@ model Company {
   onboardingPackets   OnboardingPacket[]
   calendarEntries     ContentCalendarEntry[]
   clientAccess        ClientAccess[]
+  accessSettings      AccessSetting[]
   chatConversations   ChatConversation[]
   chatMessages        ChatMessage[]
   taskFiles           TaskFile[]
@@ -245,6 +246,24 @@ enum ClientAccessLevel {
   READ
   WRITE
   CREATE
+}
+
+model AccessSetting {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  role        String   @db.VarChar(20)
+  userId      String?  @map("user_id") @db.Uuid
+  key         String   @db.VarChar(80)
+  value       String   @db.VarChar(20)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @default(now()) @map("updated_at")
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user        User?    @relation("AccessSettingUser", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy   User?    @relation("AccessSettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId, role])
+  @@index([userId])
+  @@map("access_settings")
 }
 
 model ClientAccess {
@@ -590,6 +609,8 @@ model User {
   calendarEntriesCreated  ContentCalendarEntry[]   @relation("CalendarEntryCreator")
   clientAccess            ClientAccess[]           @relation("ClientAccessUser")
   clientAccessGranted     ClientAccess[]           @relation("ClientAccessGranter")
+  accessSettings          AccessSetting[]          @relation("AccessSettingUser")
+  accessSettingsUpdated   AccessSetting[]          @relation("AccessSettingUpdater")
   chatConversationsMade   ChatConversation[]       @relation("ChatConversationCreator")
   chatMemberships         ChatMember[]
   chatMessagesSent        ChatMessage[]            @relation("ChatMessageSender")

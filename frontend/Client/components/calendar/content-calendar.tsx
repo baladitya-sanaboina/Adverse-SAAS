@@ -30,6 +30,7 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { useLiveRefresh } from "@/lib/realtime";
 import { CalendarSheet } from "./calendar-sheet";
 import { MeetingCard, localDay, meetingTime, useMeetings } from "./meetings";
+import { useMyAccess } from "@/lib/use-my-access";
 import "@/styles/content-calendar.css";
 import { OrbitLoader } from "@/components/loader/orbit-loader";
 import { LooplessDate } from "@/components/foundation/loopless-date";
@@ -198,6 +199,12 @@ export function ContentCalendarPage({ role }: { role: Role }) {
   const [selectedDay, setSelectedDay] = useState(today);
   const [clientFilter, setClientFilter] = useState("");
   const sheetServices = useCalendarServices(base, role, clientFilter);
+  // Access Control (owner request 2026-12-03): View sees only, Edit changes but adds nothing,
+  // Create does everything. The server refuses the rest; this only hides the buttons.
+  const access = useMyAccess();
+  const level = role === "ADMIN" ? "CREATE" : (access["feature.content_calendar"] ?? "CREATE");
+  const mayAdd = level === "CREATE";
+  const mayEdit = level !== "VIEW";
   // Filters (owner request 2026-11-15).
   const [search, setSearch] = useState("");
   const [progress, setProgress] = useState("");
@@ -388,9 +395,9 @@ export function ContentCalendarPage({ role }: { role: Role }) {
     role !== "CLIENT"
       ? (clients.find((item) => item.id === clientFilter)?.name ?? "All clients")
       : (entries?.[0]?.client.name ?? "My");
-  const canCreate = !staff || createClients.size > 0;
+  const canCreate = mayAdd && (!staff || createClients.size > 0);
   const openEntry = (entry: CalendarEntry) => {
-    if (!staff) setEditor({ entry, date: entry.entry_date });
+    if (!staff && mayEdit) setEditor({ entry, date: entry.entry_date });
   };
 
   async function editField(
@@ -641,9 +648,15 @@ export function ContentCalendarPage({ role }: { role: Role }) {
               title={`${clientName} Content Calendar`}
               entries={shown}
               showClient={role !== "CLIENT" && !clientFilter}
-              canAdd={role === "CLIENT" || (staff ? createClients.has(clientFilter) : Boolean(clientFilter))}
-              onToggle={(entry, key) => void toggle(entry, key)}
-              onEdit={(entry, field, value) => void editField(entry, field, value)}
+              canAdd={
+                mayAdd && (role === "CLIENT" || (staff ? createClients.has(clientFilter) : Boolean(clientFilter)))
+              }
+              onToggle={(entry, key) =>
+                mayEdit ? void toggle(entry, key) : setNotice("Your Content Calendar access is view only.")
+              }
+              onEdit={(entry, field, value) =>
+                mayEdit ? void editField(entry, field, value) : setNotice("Your Content Calendar access is view only.")
+              }
               onAdd={addRow}
               services={sheetServices}
               onOpen={openEntry}
@@ -784,6 +797,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
           date={editor.date}
           clients={staff ? clients.filter((item) => createClients.has(item.id)) : clients}
           defaultClient={!staff || createClients.has(clientFilter) ? clientFilter : ""}
+          allowDelete={mayAdd}
           onClose={() => setEditor(null)}
           onSaved={(entry, message) => {
             // Saved: say so and close the box (owner request 2026-12-02).
@@ -952,6 +966,7 @@ function EntryDialog({
   date,
   clients,
   defaultClient,
+  allowDelete = true,
   onClose,
   onSaved,
   onCreated,
@@ -963,6 +978,7 @@ function EntryDialog({
   date: string;
   clients: { id: string; name: string }[];
   defaultClient: string;
+  allowDelete?: boolean;
   onClose: () => void;
   onSaved: (entry: CalendarEntry, message: string) => void;
   onCreated: (entry: CalendarEntry) => void;
@@ -1006,7 +1022,7 @@ function EntryDialog({
   // A client can remove a video until it is delivered (owner rule 2026-11-28); its task is
   // cancelled with it.
   const delivered = entry?.task != null && ["APPROVED", "COMPLETED"].includes(entry.task.status);
-  const canDelete = role === "CLIENT" ? !delivered : !locked;
+  const canDelete = allowDelete && (role === "CLIENT" ? !delivered : !locked);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && !busy && onClose();
