@@ -16,6 +16,7 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  Video,
   Wallet,
 } from "lucide-react";
 import {
@@ -24,8 +25,9 @@ import {
   StatusProgress,
   TaskCard,
   BoardColumnGroups,
-  LinkedText,
   TaskAssetsFacts,
+  FinishedVideoFacts,
+  finishedVideoTitle,
   SubmissionLinkField,
   checkSubmissionLink,
   TaskSheet,
@@ -497,9 +499,9 @@ function TaskBoard({
   onOpenDraft: (draft: TaskDraft) => void;
   onDeleteDraft: (draft: TaskDraft) => void;
   onOpen: (id: string) => void;
-  /** Dropped on Submitted or Approved: the task opens with that status chosen, so the video link
-   * or the approval is done in the task box and any error shows there (owner requests 2026-12-03).
-   * Completed and Cancelled only ask to confirm, then move. */
+  /** Dropped on Submitted: the task opens with Submitted chosen, so the video link is given in the
+   * task box. Approved, Completed and Cancelled only ask to confirm, then move without opening the
+   * task (owner request 2026-12-03: Review → Approved/Completed must not open the task box). */
   onMoveInSheet: (id: string, target: TaskStatus) => void;
   onMoved: (message: string) => void;
 }) {
@@ -541,8 +543,8 @@ function TaskBoard({
     setDragging(null);
     setHover(null);
     if (!task || !canDropFor(task, target)) return;
-    if (target === "SUBMITTED" || target === "APPROVED") onMoveInSheet(task.id, target);
-    else if (target === "COMPLETED" || target === "CANCELLED") setPending({ task, target });
+    if (target === "SUBMITTED") onMoveInSheet(task.id, target);
+    else if (BILLING_STATUSES.includes(target)) setPending({ task, target });
     else void move(task, target);
   }
 
@@ -668,7 +670,9 @@ function TaskBoard({
           pending?.target === "CANCELLED"
             ? "The task will stop counting toward the budget, billing and commission."
             : pending?.task.billable
-              ? "The task is marked as delivered to the client."
+              ? pending.target === "COMPLETED"
+                ? "The task is marked as delivered to the client."
+                : "The task stays billable."
               : `${pending ? money(pending.task.client_price, pending.task.currency) : ""} will be billed to ${
                   pending?.task.client.name ?? "the client"
                 }${pending?.task.commission ? " and the manager's commission recorded" : ""}.`
@@ -1382,6 +1386,20 @@ function TaskDetail({
       />
       <StatusProgress status={task.status} />
 
+      {/* The brief and the finished video come first, the same for everyone (owner request
+          2026-12-03: the Admin must see the description, reference link and finished link). */}
+      <Panel icon={<Paperclip />} eyebrow="BRIEF" title="What to make">
+        <TaskAssetsFacts
+          description={task.description}
+          assets={task.assets}
+          scriptHref={
+            task.assets?.script_file_name ? `/api/company/calendar/${task.assets.entry_id}/script` : undefined
+          }
+        />
+      </Panel>
+      <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
+        <FinishedVideoFacts url={task.submission_url} status={task.status} />
+      </Panel>
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">
@@ -1397,14 +1415,6 @@ function TaskDetail({
               <dt>Due date</dt>
               <dd>{formatDate(task.due_date)}</dd>
             </div>
-            {task.submission_url && (
-              <div>
-                <dt>Video link</dt>
-                <dd>
-                  <LinkedText text={task.submission_url} />
-                </dd>
-              </div>
-            )}
             <div>
               <dt>Assigned to</dt>
               <dd>{task.assignee?.name ?? "—"}</dd>
@@ -1435,25 +1445,11 @@ function TaskDetail({
               </div>
             )}
           </dl>
-          {task.description ? (
-            <p className="production-description">
-              <LinkedText text={task.description} />
-            </p>
-          ) : (
-            <p className="production-muted">No description added.</p>
-          )}
         </div>
       </Panel>
-      <Panel icon={<Paperclip />} eyebrow="ASSETS" title="What came with the video">
-        <TaskAssetsFacts
-          assets={task.assets}
-          scriptHref={
-            task.assets?.script_file_name ? `/api/company/calendar/${task.assets.entry_id}/script` : undefined
-          }
-        />
-      </Panel>
-      {/* The same box as everyone sees (owner request 2026-12-03); the Admin also gets Assignment
-          and Money (price and commission) right after Workflow. */}
+      {/* One task box for everyone (owner request 2026-12-03): Brief, Finished video, Task details,
+          Workflow, Files, Comments, History. The Admin also has Assignment and Money (client price
+          and commission); a manager also sees their own commission. */}
       <StatusPanel key={task.status} task={task} startMove={startMove} onSaved={applyWrite} />
       <AssignmentPanel
         key={`${task.assignee?.id ?? ""}|${task.monitor?.id ?? ""}`}
@@ -1495,9 +1491,9 @@ function StatusPanel({
   const startSubmit = ready === "SUBMITTED";
   const [target, setTarget] = useState<string>(ready);
   const panelRef = useRef<HTMLDivElement>(null);
-  // Opened from a drop on Approved, Completed or Cancelled: bring the status box into view.
+  // Opened from a drop on Submitted: bring the status box (with the link field) into view.
   useEffect(() => {
-    if (ready && ready !== "SUBMITTED") panelRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (ready) panelRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [ready]);
   const [link, setLink] = useState("");
   const [linkProblem, setLinkProblem] = useState("");
@@ -1741,25 +1737,24 @@ function PricePanel({
                 </small>
               </dd>
             </div>
-            <div>
-              <dt>Commission</dt>
-              <dd>
-                {task.commission === null ? "—" : money(task.commission, task.currency)}
-                <small>
-                  {task.assignee?.role === "EMPLOYEE"
-                    ? "Salaried employee"
-                    : task.assignee?.role === "ADMIN"
-                      ? "Done by the Admin"
-                      : task.commission_default !== null && task.commission !== null
-                        ? Number(task.commission_default) === Number(task.commission)
-                          ? "Manager's default rate"
-                          : `Default ${money(task.commission_default, task.currency)}`
-                        : task.assignee
-                          ? "Entered manually"
-                          : "Not assigned"}
-                </small>
-              </dd>
-            </div>
+            {/* A salaried employee earns no commission, so the row is left out (owner request 2026-12-03). */}
+            {task.assignee?.role !== "EMPLOYEE" && task.assignee?.role !== "ADMIN" && (
+              <div>
+                <dt>Commission</dt>
+                <dd>
+                  {task.commission === null ? "—" : money(task.commission, task.currency)}
+                  <small>
+                    {task.commission_default !== null && task.commission !== null
+                      ? Number(task.commission_default) === Number(task.commission)
+                        ? "Manager's default rate"
+                        : `Default ${money(task.commission_default, task.currency)}`
+                      : task.assignee
+                        ? "Entered manually"
+                        : "Not assigned"}
+                  </small>
+                </dd>
+              </div>
+            )}
           </dl>
           <div className="production-inline-actions">
             <button type="button" className="management-secondary-action" onClick={() => setEditing(true)}>
@@ -1984,7 +1979,7 @@ function FilesPanel({
     <Panel
       icon={<Paperclip />}
       eyebrow="FILES"
-      title="Reference files and deliverables"
+      title="References and finished work"
       description="Stored on your server. Only you and the people on this task can download them."
     >
       <div className="production-panel-body">

@@ -1160,3 +1160,9 @@ body:has(.production-sheet-layer) .chat-launcher {
   color: var(--muted);
   font-size: 0.6rem;
 }
+
+/* The brief opens with the description (owner request 2026-12-03). */
+.production-panel-body > .task-asset-notes:first-child {
+  margin-top: 0;
+  margin-bottom: 12px;
+}

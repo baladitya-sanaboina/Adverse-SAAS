@@ -2722,20 +2722,22 @@
   }
 }
 
-/* Read and unread look clearly different (owner request 2026-12-03: a mail read and closed should
-   visibly change colour). Unread: a light blue tint with bold, full-colour text. Read: the plain
-   list colour with softer text. */
+/* Read and unread look different (owner request 2026-12-03), but softly (owner request
+   2026-12-03, later: the unread colour was too strong). Unread: a faint blue tint with semi-bold,
+   slightly softened text. Read: the plain list colour with lighter text. */
 .mailx-row.unread {
-  background: color-mix(in srgb, var(--mx-accent) 9%, var(--surface));
+  background: color-mix(in srgb, var(--mx-accent) 4%, var(--surface));
 }
 
 .dark .mailx-row.unread {
-  background: color-mix(in srgb, var(--mx-accent) 14%, var(--surface));
+  background: color-mix(in srgb, var(--mx-accent) 7%, var(--surface));
 }
 
 .mailx-row.unread .mailx-row-who,
-.mailx-row.unread .mailx-row-text strong {
-  color: var(--foreground);
+.mailx-row.unread .mailx-row-text strong,
+.mailx-row.unread .mailx-row-meta time {
+  color: color-mix(in srgb, var(--foreground) 82%, var(--muted));
+  font-weight: 600;
 }
 
 .mailx-row:not(.unread) .mailx-row-who,
@@ -2746,5 +2748,5 @@
 
 .mailx-row.unread.checked,
 .mailx-row.checked {
-  background: color-mix(in srgb, var(--mx-accent) 20%, var(--surface));
+  background: color-mix(in srgb, var(--mx-accent) 16%, var(--surface));
 }

@@ -44,6 +44,8 @@ type Client = {
   account_name: string | null;
   account_email: string | null;
   account_status: string | null;
+  /** Photo of the client's portal account (owner request 2026-12-03). */
+  account_image_url?: string | null;
   email: string | null;
   phone: string | null;
   website: string | null;
@@ -73,6 +75,20 @@ type Contact = {
   updated_at: string;
 };
 type ClientDetail = Client & { contacts: Contact[] };
+
+/** The client's photo when it has one, otherwise its first letter (owner request 2026-12-03). */
+function ClientAvatar({ client }: { client: Pick<Client, "name" | "account_image_url"> }) {
+  return (
+    <b className={client.account_image_url ? "client-avatar-photo" : undefined}>
+      {client.account_image_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`/api/profile/image?path=${encodeURIComponent(client.account_image_url)}`} alt="" />
+      ) : (
+        client.name.trim().charAt(0).toUpperCase()
+      )}
+    </b>
+  );
+}
 type ClientHistoryItem = {
   id: string;
   client_id: string;
@@ -243,10 +259,14 @@ const validationErrorsFrom = (value: unknown) => {
 export function ClientManagementPage({
   initialClientId,
   renderWork,
+  renderPhoto,
 }: {
   initialClientId?: string;
   /** Admin app only: the client's videos and money, shown under the client info. */
   renderWork?: (clientId: string) => ReactNode;
+  /** Admin app only: the client's photo with a camera to change it, shown on Client details, Edit
+   *  client and the contact form (owner request 2026-12-03). `onChanged` gets the new photo. */
+  renderPhoto?: (clientId: string, onChanged: (imageUrl: string) => void) => ReactNode;
 }) {
   const router = useRouter();
   const [result, setResult] = useState<ClientList | null>(null);
@@ -457,6 +477,21 @@ export function ClientManagementPage({
   const canViewHistory = hasPermission("VIEW") && currentUser?.role.code !== "COMPANY_CLIENT";
   const canViewPricing = currentUser?.role.code === "COMPANY_ADMIN" && hasSettingsPermission("VIEW");
   const canManagePricing = currentUser?.role.code === "COMPANY_ADMIN" && hasSettingsPermission("MANAGE");
+
+  // A new client photo shows at once on the open client and in the client list.
+  function photoChanged(imageUrl: string) {
+    if (!selected) return;
+    const id = selected.id;
+    setSelected((current) => (current && current.id === id ? { ...current, account_image_url: imageUrl } : current));
+    setResult((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((item) => (item.id === id ? { ...item, account_image_url: imageUrl } : item)),
+          }
+        : current,
+    );
+  }
 
   function openCreate() {
     setMode("create");
@@ -1079,7 +1114,7 @@ export function ClientManagementPage({
                     {result.items.map((client) => (
                       <article key={client.id} role="row">
                         <div>
-                          <b>{client.name.trim().charAt(0).toUpperCase()}</b>
+                          <ClientAvatar client={client} />
                           <span>
                             <strong>{client.name}</strong>
                             <small>{client.code}</small>
@@ -1100,7 +1135,7 @@ export function ClientManagementPage({
                     {result.items.map((client) => (
                       <article key={client.id}>
                         <header>
-                          <b>{client.name.trim().charAt(0).toUpperCase()}</b>
+                          <ClientAvatar client={client} />
                           <div>
                             <strong>{client.name}</strong>
                             <span>{client.code}</span>
@@ -1235,6 +1270,7 @@ export function ClientManagementPage({
                           </article>
                         ))}
                       </div>
+                      {renderPhoto?.(selected.id, photoChanged)}
                       {renderWork?.(selected.id)}
                       {canViewPricing && (
                         <section className="client-pricing">
@@ -1508,6 +1544,9 @@ export function ClientManagementPage({
                               <h3>{editingContact ? "Update client contact" : "Add client contact"}</h3>
                               <p>Keep the contact record accurate and choose one primary contact when required.</p>
                             </div>
+                            {renderPhoto && (
+                              <div className="client-form-photo">{renderPhoto(selected.id, photoChanged)}</div>
+                            )}
                             {error && <div className="management-form-message">{error}</div>}
                             {contactFields.map(({ key, label, icon: Icon }) => (
                               <label className="management-field" key={key}>
@@ -1806,6 +1845,9 @@ export function ClientManagementPage({
                     </div>
                   ) : (
                     <form className="management-form" onSubmit={save} noValidate>
+                      {mode === "edit" && selected && renderPhoto && (
+                        <div className="client-form-photo">{renderPhoto(selected.id, photoChanged)}</div>
+                      )}
                       {error && <div className="management-form-message">{error}</div>}
                       {fields.map(({ key, label, icon: Icon, wide }) => (
                         <label className={`management-field ${wide ? "wide" : ""}`} key={key}>

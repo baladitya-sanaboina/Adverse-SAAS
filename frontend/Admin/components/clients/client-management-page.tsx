@@ -10,9 +10,9 @@ export function ClientManagementPage({ initialClientId }: { initialClientId?: st
   return (
     <SharedClientManagementPage
       initialClientId={initialClientId}
+      renderPhoto={(clientId, onChanged) => <ClientPhotoPanel clientId={clientId} onChanged={onChanged} />}
       renderWork={(clientId) => (
         <>
-          <ClientPhotoPanel clientId={clientId} />
           <ClientWorkPanel clientId={clientId} />
           <ClientBillingSettings clientId={clientId} />
         </>
