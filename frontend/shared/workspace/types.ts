@@ -43,6 +43,8 @@ export type WorkerTaskDetail = WorkerTask & {
   status_history: StatusHistory[];
   comments: TaskComment[];
   files: TaskFile[];
+  /** What came with the video from the content calendar (2026-12-03). */
+  assets?: import("../production/task-board-ui").TaskAssets | null;
 };
 
 export type WorkspaceDashboard = {

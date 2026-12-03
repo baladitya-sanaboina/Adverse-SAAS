@@ -42,6 +42,7 @@ from app.schemas.production import (
     PriceChangeResponse,
     PricingPreviewResponse,
     StatusHistoryResponse,
+    TaskAssets,
     TaskAssignRequest,
     TaskCommentRequest,
     TaskCommentResponse,
@@ -377,7 +378,35 @@ class TaskService:
             files=files,
             deletable=row.status not in BILLABLE_STATUSES
             and self.repository.task_source(company_id, task_id) == "TASKS_PAGE",
+            assets=self._assets(company_id, task_id),
         )
+
+    def _assets(self, company_id: UUID, task_id: UUID) -> TaskAssets | None:
+        found = self.repository.task_assets(company_id, task_id)
+        if found is None:
+            return None
+        return TaskAssets(
+            entry_id=found.entry_id,
+            reference_url=found.reference_url,
+            script_url=found.script_url,
+            pdf_url=found.pdf_url,
+            notes=found.notes,
+            script_file_name=found.script_file_name,
+            recorded=found.recorded,
+            from_client=found.from_client,
+        )
+
+    def _require_recorded(self, company_id: UUID, task_id: UUID) -> None:
+        """A video the client asked for in their calendar is assigned only once the client has
+        ticked Recorded (owner request 2026-12-03)."""
+        found = self.repository.task_assets(company_id, task_id)
+        if found is not None and found.from_client and not found.recorded:
+            raise AuthenticationError(
+                409,
+                "NOT_RECORDED_YET",
+                "The client has not recorded this video yet. Assign it once they tick "
+                "Recorded in their content calendar.",
+            )
 
     def _worker_task(
         self, row: TaskRow, user_id: UUID, today: date, levels: dict[UUID, str] | None = None
@@ -426,6 +455,7 @@ class TaskService:
             status_history=history,
             comments=comments,
             files=files,
+            assets=self._assets(company_id, task_id),
         )
 
     def budget_check(
@@ -692,6 +722,8 @@ class TaskService:
         if request.monitor_user_id is not None:
             self._require_monitor(company_id, request.monitor_user_id, person.id)
         current = self._load(company_id, task_id)
+        if current.assignee_user_id is None:
+            self._require_recorded(company_id, task_id)
         commission_default, commission_final = self._commission_for(
             company_id, person, current.service_id, request.commission
         )

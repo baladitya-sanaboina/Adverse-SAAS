@@ -123,6 +123,9 @@ class FakeTaskRepository:
     def task_source(self, company_id: UUID, task_id: UUID) -> str | None:
         return "TASKS_PAGE"
 
+    def task_assets(self, company_id: UUID, task_id: UUID) -> Any:
+        return getattr(self, "assets", None)
+
     def get_assignee(self, company_id: UUID, user_id: UUID) -> PersonRow | None:
         if user_id == ADMIN:
             return PersonRow(ADMIN, "Asha Admin", "ADMIN", "", "admin@example.com")
@@ -236,6 +239,26 @@ class TaskServiceTest(unittest.TestCase):
                     self.repo.task.id,
                     TaskAssignRequest(assignee_user_id=MANAGER),
                 )
+
+    def test_a_client_video_is_assigned_only_after_it_is_recorded(self) -> None:
+        # Owner request 2026-12-03.
+        from app.repositories.task_repository import TaskAssetsRow
+
+        self.repo.task = task_row(assignee_user_id=None, assignee_type=None, status="PENDING")
+        self.repo.assets = TaskAssetsRow(  # type: ignore[attr-defined]
+            uuid4(), "https://ref", None, None, "Notes", None, False, True
+        )
+        with self.assertRaises(AuthenticationError) as error:
+            self.service.assign_task(
+                context("COMPANY_ADMIN", ADMIN),
+                self.repo.task.id,
+                TaskAssignRequest(assignee_user_id=MANAGER),
+            )
+        self.assertEqual(error.exception.code, "NOT_RECORDED_YET")
+        detail = self.service.get_task(context("COMPANY_ADMIN", ADMIN), self.repo.task.id)
+        assert detail.assets is not None
+        self.assertEqual(detail.assets.reference_url, "https://ref")
+        self.assertFalse(detail.assets.recorded)
 
     def test_read_access_sees_the_clients_tasks_but_changes_nothing(self) -> None:
         reader = uuid4()

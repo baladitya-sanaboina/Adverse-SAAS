@@ -83,6 +83,20 @@ _ENUM_CASTS = {
 
 
 @dataclass(frozen=True)
+class TaskAssetsRow:
+    """What the client (or admin) gave with the video in the content calendar."""
+
+    entry_id: UUID
+    reference_url: str | None
+    script_url: str | None
+    pdf_url: str | None
+    notes: str | None
+    script_file_name: str | None
+    recorded: bool
+    from_client: bool
+
+
+@dataclass(frozen=True)
 class TaskRow:
     id: UUID
     number: int
@@ -354,6 +368,23 @@ class TaskRepository:
             )
             row = cursor.fetchone()
             return PersonRow(*row) if row else None
+
+    def task_assets(self, company_id: UUID, task_id: UUID) -> TaskAssetsRow | None:
+        """The content calendar entry behind a task, if any (owner request 2026-12-03)."""
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT e.id, NULLIF(e.reference_url, ''), NULLIF(e.script_url, ''),
+                       NULLIF(e.pdf_url, ''), NULLIF(e.notes, ''), e.script_file_name,
+                       e.recorded, (c.user_id IS NOT NULL AND e.created_by_id = c.user_id)
+                FROM content_calendar_entries e JOIN clients c ON c.id = e.client_id
+                WHERE e.company_id=%s AND e.task_id=%s
+                ORDER BY e.created_at LIMIT 1
+                """,
+                (company_id, task_id),
+            )
+            row = cursor.fetchone()
+            return TaskAssetsRow(*row) if row else None
 
     def list_people(self, company_id: UUID) -> list[PersonRow]:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:

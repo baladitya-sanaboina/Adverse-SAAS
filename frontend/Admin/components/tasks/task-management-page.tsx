@@ -25,6 +25,7 @@ import {
   TaskCard,
   BoardColumnGroups,
   LinkedText,
+  TaskAssetsFacts,
   useSubmissionLink,
   TaskSheet,
   TasksHeader,
@@ -1309,6 +1310,14 @@ function TaskDetail({
             <p className="production-muted">No description added.</p>
           )}
         </div>
+      </Panel>
+      <Panel icon={<Paperclip />} eyebrow="ASSETS" title="What came with the video">
+        <TaskAssetsFacts
+          assets={task.assets}
+          scriptHref={
+            task.assets?.script_file_name ? `/api/company/calendar/${task.assets.entry_id}/script` : undefined
+          }
+        />
       </Panel>
       <PricePanel key={`${task.client_price}|${task.commission}`} task={task} onSaved={applyWrite} />
       <AssignmentPanel

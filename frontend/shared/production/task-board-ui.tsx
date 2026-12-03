@@ -572,3 +572,71 @@ export function useSubmissionLink() {
 
   return { ask, dialog };
 }
+
+/** What came with the video from the content calendar (owner request 2026-12-03): every field
+ *  is listed, and a missing one says "Not added" so nobody wonders whether it was forgotten. */
+export type TaskAssets = {
+  entry_id: string;
+  reference_url?: string | null;
+  script_url?: string | null;
+  pdf_url?: string | null;
+  notes?: string | null;
+  script_file_name?: string | null;
+  recorded?: boolean;
+  from_client?: boolean;
+};
+
+export function TaskAssetsFacts({ assets, scriptHref }: { assets?: TaskAssets | null; scriptHref?: string }) {
+  const missing = <span className="task-asset-missing">Not added</span>;
+  const rows: { label: string; value: ReactNode }[] = [
+    { label: "Reference link", value: assets?.reference_url ? <LinkedText text={assets.reference_url} /> : missing },
+    { label: "Script link", value: assets?.script_url ? <LinkedText text={assets.script_url} /> : missing },
+    { label: "PDF link", value: assets?.pdf_url ? <LinkedText text={assets.pdf_url} /> : missing },
+    {
+      label: "Script file",
+      value: assets?.script_file_name ? (
+        scriptHref ? (
+          <a href={scriptHref} target="_blank" rel="noreferrer">
+            {assets.script_file_name}
+          </a>
+        ) : (
+          assets.script_file_name
+        )
+      ) : (
+        missing
+      ),
+    },
+  ];
+  return (
+    <div className="production-panel-body">
+      {!assets && (
+        <p className="production-muted">Made on the Tasks page, so nothing came with it from the content calendar.</p>
+      )}
+      {assets?.from_client && (
+        <p className={`task-asset-recorded${assets.recorded ? " done" : ""}`}>
+          {assets.recorded
+            ? "The client has recorded this video."
+            : "Waiting for the client to record this video. It can be assigned once they tick Recorded."}
+        </p>
+      )}
+      <dl className="production-facts">
+        {rows.map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="task-asset-notes">
+        <strong>Notes</strong>
+        {assets?.notes ? (
+          <p className="production-description">
+            <LinkedText text={assets.notes} />
+          </p>
+        ) : (
+          missing
+        )}
+      </div>
+    </div>
+  );
+}

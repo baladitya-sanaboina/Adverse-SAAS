@@ -269,6 +269,19 @@ class AdminTaskResponse(BaseModel):
     cancelled_at: datetime | None
 
 
+class TaskAssets(BaseModel):
+    """What came with the video from the content calendar (owner request 2026-12-03)."""
+
+    entry_id: UUID
+    reference_url: str | None = None
+    script_url: str | None = None
+    pdf_url: str | None = None
+    notes: str | None = None
+    script_file_name: str | None = None
+    recorded: bool = False
+    from_client: bool = False
+
+
 class AdminTaskDetailResponse(AdminTaskResponse):
     status_history: list[StatusHistoryResponse]
     price_changes: list[PriceChangeResponse]
@@ -276,6 +289,8 @@ class AdminTaskDetailResponse(AdminTaskResponse):
     files: list[TaskFileResponse]
     # Made on the Tasks page and not delivered: the Admin may delete it with a mailed code.
     deletable: bool = False
+    # The links, script and notes the video came with; None when it was made on the Tasks page.
+    assets: TaskAssets | None = None
 
 
 class TaskDeleteCodeResponse(BaseModel):
@@ -398,6 +413,7 @@ class WorkerTaskDetailResponse(WorkerTaskResponse):
     status_history: list[StatusHistoryResponse]
     comments: list[TaskCommentResponse]
     files: list[TaskFileResponse]
+    assets: TaskAssets | None = None
 
 
 class WorkerTaskListResponse(BaseModel):

@@ -961,3 +961,52 @@ body:has(.production-sheet-layer) .chat-launcher {
     height: 16px;
   }
 }
+
+/* What came with the video (owner request 2026-12-03). */
+.task-asset-missing {
+  color: var(--muted);
+  font-style: italic;
+  font-weight: 500;
+}
+
+.task-asset-recorded {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, #b7791f 35%, var(--border));
+  border-radius: 10px;
+  color: #a1600b;
+  background: color-mix(in srgb, #b7791f 8%, var(--surface));
+  font-size: 0.64rem;
+  font-weight: 600;
+}
+
+.dark .task-asset-recorded {
+  color: #f0b45a;
+}
+
+.task-asset-recorded.done {
+  border-color: color-mix(in srgb, #1f8a5b 35%, var(--border));
+  color: #1f7a50;
+  background: color-mix(in srgb, #1f8a5b 8%, var(--surface));
+}
+
+.dark .task-asset-recorded.done {
+  color: #4cc98f;
+}
+
+.task-asset-notes {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: 0.66rem;
+}
+
+.task-asset-notes strong {
+  color: var(--muted);
+  font-size: 0.6rem;
+  font-weight: 600;
+}
+
+.task-asset-notes .production-description {
+  margin: 0;
+}
