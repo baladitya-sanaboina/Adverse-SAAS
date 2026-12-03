@@ -35,6 +35,7 @@ import {
   TaskCard,
   BoardColumnGroups,
   LinkedText,
+  TaskAssetsFacts,
   useSubmissionLink,
   TaskSheet,
   TasksHeader,
@@ -514,6 +515,9 @@ function TaskDetail({
             <p className="production-muted">No description added.</p>
           )}
         </div>
+      </Panel>
+      <Panel icon={<Paperclip />} eyebrow="ASSETS" title="What came with the video">
+        <TaskAssetsFacts assets={task.assets} />
       </Panel>
       {task.my_commission && (
         <Panel icon={<Wallet />} eyebrow="YOUR COMMISSION" title={money(task.my_commission, task.currency)}>

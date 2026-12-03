@@ -2,12 +2,15 @@
 
 /*
  * Access Control (owner request 2026-12-03; was "Client Access"). Tabs for Managers, Employees and
- * Clients. "Everyone" sets the role's default; picking a person changes only them (a Custom badge
+ * Clients. "Everyone" sets the role's default; picking a person changes only them (a Custom tag
  * shows what differs, Use default undoes it). Every page is Show / Hide, Tasks and Content
- * Calendar have levels. Managers and employees also keep their per-client access (Read / Write /
- * Create) below. The server refuses hidden pages and blocked writes; the switches here only say
- * what it should refuse. New switches come from the server's list, so new client features appear
- * here by themselves.
+ * Calendar have levels, all as one-click segmented buttons. Managers and employees also keep their
+ * per-client access (Read / Write / Create) below. The server refuses hidden pages and blocked
+ * writes; the switches here only say what it should refuse. New switches come from the server's
+ * list, so new client features appear here by themselves.
+ *
+ * Redesign (owner feedback 2026-12-03, "UI bad, colours odd"): neutral icons, no status colours,
+ * segmented buttons instead of dropdowns.
  */
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import {
@@ -21,17 +24,17 @@ import {
   Gauge,
   HandCoins,
   KeyRound,
+  LockKeyhole,
   Mail,
+  Megaphone,
   MessagesSquare,
   NotebookTabs,
   ReceiptText,
   RotateCcw,
   Search,
-  ShieldCheck,
   UserRound,
   UsersRound,
 } from "lucide-react";
-import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { api, errorText } from "@/lib/production/client";
 import { OrbitLoader } from "@loopless-shared/branding/orbit-loader";
@@ -39,7 +42,6 @@ import { Toast } from "@loopless-shared/feedback/toast";
 import "@/styles/organization.css";
 import "@/styles/production.css";
 import "@/styles/payment-sheets-page.css";
-import "@/styles/client-access.css";
 import "@/styles/access-control.css";
 
 type Role = "MANAGER" | "EMPLOYEE" | "CLIENT";
@@ -73,6 +75,7 @@ const ICONS: Record<string, ComponentType<{ "aria-hidden"?: boolean }>> = {
   "page.clients": Contact,
   "page.crm": ChartNoAxesCombined,
   "page.billing": ReceiptText,
+  "page.campaigns": Megaphone,
 };
 const ROLE_WORD: Record<Role, string> = { MANAGER: "managers", EMPLOYEE: "employees", CLIENT: "clients" };
 const ONE: Record<Role, string> = { MANAGER: "manager", EMPLOYEE: "employee", CLIENT: "client" };
@@ -81,11 +84,38 @@ function initials(name: string): string {
   return (name.trim()[0] ?? "?").toUpperCase();
 }
 
-/** Green at the highest level, red when hidden, amber for anything in between. */
-function tone(item: Item, value: string): string {
-  if (HIDDEN.has(value)) return "off";
-  if (item.kind === "PAGE") return "on";
-  return value === item.choices[item.choices.length - 1]?.value ? "on" : "view";
+/** One-click choice: Show | Hide, or No access | View | Edit | Create. */
+function Segmented({
+  value,
+  choices,
+  onChange,
+  disabled,
+  label,
+}: {
+  value: string;
+  choices: { value: string; label: string; detail?: string }[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <div className="ac-seg" role="radiogroup" aria-label={label}>
+      {choices.map((choice) => (
+        <button
+          key={choice.value}
+          type="button"
+          role="radio"
+          aria-checked={choice.value === value}
+          className={choice.value === value ? "on" : undefined}
+          title={choice.detail}
+          disabled={disabled}
+          onClick={() => choice.value !== value && onChange(choice.value)}
+        >
+          {choice.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function ClientAccessPage() {
@@ -185,7 +215,7 @@ export function ClientAccessPage() {
       <DashboardHero
         title=""
         highlight="Access Control"
-        description="Choose which pages and features managers, employees and clients get: for everyone in a role, or just one person. The server enforces every switch."
+        description="Choose which pages and features managers, employees and clients get: for everyone in a role, or just one person."
         compact
       />
       <div className="dash-content">
@@ -213,7 +243,6 @@ export function ClientAccessPage() {
                     aria-pressed={item.role === role}
                     onClick={() => pickRole(item.role)}
                   >
-                    {item.role === "CLIENT" ? <Contact /> : item.role === "MANAGER" ? <UsersRound /> : <UserRound />}
                     {item.label}
                     <em>{item.people.length}</em>
                   </button>
@@ -224,18 +253,19 @@ export function ClientAccessPage() {
                 <aside className="ac-people" aria-label={`Choose ${ROLE_WORD[role]}`}>
                   <button
                     type="button"
-                    className={`ac-person everyone${selected === "" ? " active" : ""}`}
+                    className={`ac-person${selected === "" ? " active" : ""}`}
                     onClick={() => setSelected("")}
                   >
-                    <b>
-                      <ShieldCheck aria-hidden="true" />
+                    <b className="everyone">
+                      <UsersRound aria-hidden="true" />
                     </b>
                     <span>
                       <strong>Everyone</strong>
                       <small>Default for all {ROLE_WORD[role]}</small>
                     </span>
                   </button>
-                  {current.people.length > 4 && (
+                  {current.people.length > 0 && <p className="ac-people-label">Or one person</p>}
+                  {current.people.length > 6 && (
                     <label className="ac-search">
                       <Search aria-hidden="true" />
                       <input
@@ -259,9 +289,12 @@ export function ClientAccessPage() {
                         <b>{initials(item.name)}</b>
                         <span>
                           <strong>{item.name}</strong>
-                          <small>{item.code || item.email}</small>
+                          <small>
+                            {changes > 0
+                              ? `${changes} own setting${changes === 1 ? "" : "s"}`
+                              : item.code || item.email}
+                          </small>
                         </span>
-                        {changes > 0 && <i title={`${changes} own setting${changes === 1 ? "" : "s"}`}>Custom</i>}
                       </button>
                     );
                   })}
@@ -269,26 +302,18 @@ export function ClientAccessPage() {
 
                 <div className="ac-main">
                   <header className="ac-head">
-                    <b className={person ? undefined : "everyone"}>
-                      {person ? initials(person.name) : <ShieldCheck aria-hidden="true" />}
-                    </b>
                     <div>
                       <h2>{person ? person.name : `All ${ROLE_WORD[role]}`}</h2>
                       <p>
                         {person
                           ? custom
-                            ? `Follows the default except ${custom} own setting${custom === 1 ? "" : "s"}.`
+                            ? `Follows the default for all ${ROLE_WORD[role]}, except ${custom} own setting${custom === 1 ? "" : "s"}.`
                             : `Follows the default for all ${ROLE_WORD[role]}.`
-                          : `Applies to every ${ONE[role]} without their own setting, and to new ones.`}
+                          : `Applies to every ${ONE[role]} without their own setting, and to new ones.`}{" "}
+                        <span className="ac-count">
+                          {visible.length} of {items.length} on
+                        </span>
                       </p>
-                    </div>
-                    <div className="ac-meter" aria-label={`${visible.length} of ${items.length} on`}>
-                      <strong>
-                        {visible.length}
-                        <small>/{items.length}</small>
-                      </strong>
-                      <span>turned on</span>
-                      <i style={{ width: `${items.length ? (visible.length / items.length) * 100 : 0}%` }} />
                     </div>
                     {person && custom > 0 && (
                       <button
@@ -316,27 +341,16 @@ export function ClientAccessPage() {
                           const builtIn = item.choices.find((entry) => entry.value === item.default)?.label;
                           const Icon = ICONS[item.key] ?? Gauge;
                           return (
-                            <article key={item.key} className={`ac-row ${tone(item, value)}${own ? " own" : ""}`}>
+                            <article key={item.key} className={`ac-row${HIDDEN.has(value) ? " off" : ""}`}>
                               <span className="ac-icon">
                                 <Icon aria-hidden={true} />
                               </span>
                               <div className="ac-text">
                                 <strong>
                                   {item.label}
-                                  {item.kind === "FEATURE" && <em className="ac-kind">Levels</em>}
                                   {own && <em className="ac-own">Custom</em>}
                                 </strong>
-                                <small>{item.detail}</small>
-                                <span className="ac-effect">{saving === item.key ? "Saving…" : choice?.detail}</span>
-                              </div>
-                              <div className="ac-control">
-                                <LooplessSelect
-                                  value={value}
-                                  disabled={saving !== null}
-                                  onValueChange={(next) => void save(item, next)}
-                                  ariaLabel={`${item.label} for ${person?.name ?? `all ${ROLE_WORD[role]}`}`}
-                                  options={item.choices.map((entry) => ({ value: entry.value, label: entry.label }))}
-                                />
+                                <small>{saving === item.key ? "Saving…" : (choice?.detail ?? item.detail)}</small>
                                 {own ? (
                                   <button
                                     type="button"
@@ -357,6 +371,13 @@ export function ClientAccessPage() {
                                   </button>
                                 ) : null}
                               </div>
+                              <Segmented
+                                value={value}
+                                choices={item.choices}
+                                disabled={saving !== null}
+                                onChange={(next) => void save(item, next)}
+                                label={`${item.label} for ${person?.name ?? `all ${ROLE_WORD[role]}`}`}
+                              />
                             </article>
                           );
                         })}
@@ -367,30 +388,43 @@ export function ClientAccessPage() {
                 </div>
 
                 <aside className="ac-preview" aria-label="What their sidebar shows">
-                  <h3>Their sidebar</h3>
-                  <p>{person ? person.name : `Every ${ONE[role]}`} sees:</p>
+                  <h3>
+                    <LockKeyhole aria-hidden="true" /> Their sidebar
+                  </h3>
                   <ul>
                     <li>
                       <Gauge aria-hidden="true" /> Dashboard
                     </li>
-                    {items.map((item) => {
-                      const value = valueOf(item);
-                      const Icon = ICONS[item.key] ?? Gauge;
-                      const level =
-                        tone(item, value) === "view"
-                          ? item.choices.find((entry) => entry.value === value)?.label
-                          : null;
-                      return (
-                        <li key={item.key} className={HIDDEN.has(value) ? "off" : undefined}>
-                          <Icon aria-hidden={true} /> {item.label}
-                          {level && <em>{level}</em>}
-                        </li>
-                      );
-                    })}
+                    {items
+                      .filter((item) => !HIDDEN.has(valueOf(item)))
+                      .map((item) => {
+                        const value = valueOf(item);
+                        const Icon = ICONS[item.key] ?? Gauge;
+                        const top = item.choices[item.choices.length - 1]?.value;
+                        const level =
+                          item.kind === "FEATURE" && value !== top
+                            ? item.choices.find((entry) => entry.value === value)?.label
+                            : null;
+                        return (
+                          <li key={item.key}>
+                            <Icon aria-hidden={true} /> {item.label}
+                            {level && <em>{level}</em>}
+                          </li>
+                        );
+                      })}
                     <li>
                       <UserRound aria-hidden="true" /> Profile
                     </li>
                   </ul>
+                  {items.some((item) => HIDDEN.has(valueOf(item))) && (
+                    <p>
+                      Hidden:{" "}
+                      {items
+                        .filter((item) => HIDDEN.has(valueOf(item)))
+                        .map((item) => item.label)
+                        .join(", ")}
+                    </p>
+                  )}
                 </aside>
               </div>
             </>
@@ -411,7 +445,7 @@ type ClientOverview = {
 };
 
 const LEVELS: { value: "" | Level; label: string; detail: string }[] = [
-  { value: "", label: "No access", detail: "Sees only tasks assigned to them." },
+  { value: "", label: "None", detail: "Sees only tasks assigned to them." },
   { value: "READ", label: "Read", detail: "Sees this client's tickets and content calendar." },
   { value: "WRITE", label: "Write", detail: "Also changes status (up to Review), comments and uploads files." },
   { value: "CREATE", label: "Create", detail: "Also adds videos to the client's calendar; the ticket is theirs." },
@@ -461,7 +495,7 @@ function StaffClientAccess({ personId, personName }: { personId: string; personN
           json: { user_id: personId, client_id: clientId, level: level || null },
         }),
       );
-      const label = LEVELS.find((item) => item.value === level)?.label ?? "No access";
+      const label = LEVELS.find((item) => item.value === level)?.label ?? "None";
       setNotice(
         level
           ? `${personName} now has ${label} access to ${clientName} and is in ${clientName}'s team chat.`
@@ -478,7 +512,7 @@ function StaffClientAccess({ personId, personName }: { personId: string; personN
     <section className="ac-group ac-clients" aria-label="Client access">
       <Toast message={notice} onClose={() => setNotice("")} />
       <h3>
-        <KeyRound aria-hidden="true" /> Clients
+        <KeyRound aria-hidden="true" /> Clients they work on
       </h3>
       <p className="ac-clients-intro">
         Which clients&apos; work {personName} can see, work on or add videos for.
@@ -505,25 +539,19 @@ function StaffClientAccess({ personId, personName }: { personId: string; personN
             const level = levels.get(client.id) ?? "";
             const info = LEVELS.find((item) => item.value === level) ?? LEVELS[0];
             return (
-              <article key={client.id} className={`ac-row ${level ? "on" : "off"}`}>
+              <article key={client.id} className={`ac-row${level ? "" : " off"}`}>
                 <span className="ac-icon letter">{initials(client.name)}</span>
                 <div className="ac-text">
-                  <strong>
-                    {client.name}
-                    {level && <em className={`client-access-level ${level.toLowerCase()}`}>{info.label}</em>}
-                  </strong>
-                  <small>{client.code}</small>
-                  <span className="ac-effect">{saving === client.id ? "Saving…" : info.detail}</span>
+                  <strong>{client.name}</strong>
+                  <small>{saving === client.id ? "Saving…" : `${client.code} · ${info.detail}`}</small>
                 </div>
-                <div className="ac-control">
-                  <LooplessSelect
-                    value={level}
-                    disabled={saving === client.id}
-                    onValueChange={(value) => void change(client.id, client.name, value)}
-                    ariaLabel={`${personName}'s access to ${client.name}`}
-                    options={LEVELS.map((item) => ({ value: item.value, label: item.label }))}
-                  />
-                </div>
+                <Segmented
+                  value={level}
+                  choices={LEVELS}
+                  disabled={saving === client.id}
+                  onChange={(value) => void change(client.id, client.name, value)}
+                  label={`${personName}'s access to ${client.name}`}
+                />
               </article>
             );
           })}

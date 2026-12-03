@@ -5,6 +5,7 @@ import { navigationItems } from "@/lib/navigation";
 import { ProfilePage } from "@/components/profile/ProfilePage";
 import { BillingPage } from "@/components/billing/billing-page";
 import { ContentCalendarPage } from "@/components/calendar/content-calendar";
+import { CampaignsPage } from "@/components/campaigns/campaigns-page";
 import { NotificationsPage } from "@/components/notifications/notification-center";
 
 const errors: Record<string, string> = {
@@ -22,6 +23,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
   if (section === "chat") return <ChatPage role="CLIENT" />;
   if (section === "billing") return <BillingPage />;
   if (section === "calendar") return <ContentCalendarPage role="CLIENT" />;
+  if (section === "campaigns") return <CampaignsPage />;
   if (errors[section]) return <ErrorState code={section} title={errors[section]} />;
   if (companyInternalSections.has(section)) {
     return <ErrorState code="403" title="This company workspace area is not available to client accounts" />;

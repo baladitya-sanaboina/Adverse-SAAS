@@ -98,6 +98,8 @@ export type AdminTaskDetail = AdminTask & {
   files: TaskFile[];
   /** Made on the Tasks page and not delivered: may be deleted with a mailed code (2026-11-28). */
   deletable?: boolean;
+  /** What came with the video from the content calendar (2026-12-03). */
+  assets?: import("@loopless-shared/production/task-board-ui").TaskAssets | null;
 };
 
 export type BudgetCheck = {

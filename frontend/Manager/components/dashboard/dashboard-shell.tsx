@@ -310,8 +310,13 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
     !("feature" in item) || enabledFeatures[String(item.feature)] === true;
   // Pages the admin turned off in Access Control (owner request 2026-12-03).
   const access = currentUser?.access ?? {};
-  const hasAdminAccess = (item: (typeof navigationItems)[number]) =>
-    !("access" in item) || !["OFF", "NONE"].includes(access[String(item.access)] ?? "");
+  // `accessOff`: hidden until the admin turns it on, also while the switches are still loading.
+  const hasAdminAccess = (item: (typeof navigationItems)[number]) => {
+    if (!("access" in item)) return true;
+    const value = access[String(item.access)];
+    if (value === undefined) return !("accessOff" in item);
+    return !["OFF", "NONE"].includes(value);
+  };
   const items = navigationItems.filter((item) => hasModuleAccess(item) && hasPlanAccess(item) && hasAdminAccess(item));
   const requestedItem = navigationItems.find(
     (item) => item.href === pathname || (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`)),
@@ -432,7 +437,7 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
           ) : permissionDenied ? (
             <ErrorState code="403" title="You do not have permission to access this module" />
           ) : accessDenied ? (
-            <ErrorState code="403" title="This page is turned off for you. Ask your admin if you need it." />
+            <ErrorState code="403" title="You don't have access to this page. Ask your admin if you need it." />
           ) : (
             children
           )}
