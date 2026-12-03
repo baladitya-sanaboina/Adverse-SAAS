@@ -5,9 +5,13 @@
  * confirms with their own login password; the server checks it and keeps the new one as a hash.
  * Shown in Settings -> Security with the same fields and footer as the other settings tabs (owner
  * feedback 2026-12-03: the first version looked out of place, and sat inside the settings form).
+ * Redesigned the same day (owner: "security UI marchei"): a note on what it protects, then two
+ * groups with show / hide buttons and live checks, like My Profile -> Security.
  */
 import { useState } from "react";
+import { Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck } from "lucide-react";
 import { api, errorText } from "@/lib/production/client";
+import "@/styles/profile.css";
 
 export function MoneyPasswordSettings() {
   const [admin, setAdmin] = useState("");
@@ -40,46 +44,75 @@ export function MoneyPasswordSettings() {
 
   return (
     <>
-      <header className="settings-section-title">
-        <div>
-          <span>Company settings</span>
-          <h3>Show amounts password</h3>
+      <div className="money-password">
+        <div className="money-password-note">
+          <i aria-hidden="true">
+            <ShieldCheck />
+          </i>
+          <div>
+            <strong>Show amounts password</strong>
+            <p>
+              Amounts on the dashboard stay hidden until this password is entered: revenue, payments and pay. Use a
+              password only you and the people you trust know; it is different from your login password.
+            </p>
+          </div>
         </div>
-        <p>The password the dashboard asks for before it shows money. Confirm with your own login password.</p>
-      </header>
-      <div className="company-settings-fields">
-        <label className="wide">
-          <span>Your login password</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={admin}
-            onChange={(event) => setAdmin(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
-          />
-        </label>
-        <label>
-          <span>New show amounts password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={next}
-            onChange={(event) => setNext(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
-          />
-        </label>
-        <label>
-          <span>New password again</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={again}
-            onChange={(event) => setAgain(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
-          />
-        </label>
+        <section className="money-password-group" aria-labelledby="money-password-who">
+          <header>
+            <KeyRound aria-hidden="true" />
+            <div>
+              <h4 id="money-password-who">Confirm it&apos;s you</h4>
+              <p>Your own login password.</p>
+            </div>
+          </header>
+          <div className="company-settings-fields">
+            <label className="wide">
+              <span>Your login password</span>
+              <PasswordInput
+                value={admin}
+                onChange={setAdmin}
+                autoComplete="current-password"
+                label="your login password"
+              />
+            </label>
+          </div>
+        </section>
+        <section className="money-password-group" aria-labelledby="money-password-new">
+          <header>
+            <LockKeyhole aria-hidden="true" />
+            <div>
+              <h4 id="money-password-new">New show amounts password</h4>
+              <p>At least 4 characters.</p>
+            </div>
+          </header>
+          <div className="company-settings-fields">
+            <label>
+              <span>New password</span>
+              <PasswordInput value={next} onChange={setNext} autoComplete="new-password" label="the new password" />
+              {next && (
+                <span className={`profile-strength ${next.trim().length < 4 ? "weak" : "strong"}`}>
+                  {next.trim().length < 4 ? "Use at least 4 characters" : "Long enough"}
+                </span>
+              )}
+            </label>
+            <label>
+              <span>New password again</span>
+              <PasswordInput
+                value={again}
+                onChange={setAgain}
+                autoComplete="new-password"
+                label="the new password again"
+              />
+              {again && (
+                <span className={`profile-strength ${again === next ? "strong" : "weak"}`}>
+                  {again === next ? "Both match" : "Does not match yet"}
+                </span>
+              )}
+            </label>
+          </div>
+        </section>
         {message && (
-          <p className={`wide money-password-message${message.ok ? " ok" : ""}`} role="status">
+          <p className={`money-password-message${message.ok ? " ok" : ""}`} role="status">
             {message.text}
           </p>
         )}
@@ -111,5 +144,33 @@ export function MoneyPasswordSettings() {
         </button>
       </footer>
     </>
+  );
+}
+
+function PasswordInput({
+  value,
+  onChange,
+  autoComplete,
+  label,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  label: string;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="profile-password-input">
+      <input
+        type={shown ? "text" : "password"}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+      />
+      <button type="button" aria-label={`${shown ? "Hide" : "Show"} ${label}`} onClick={() => setShown(!shown)}>
+        {shown ? <EyeOff /> : <Eye />}
+      </button>
+    </span>
   );
 }
