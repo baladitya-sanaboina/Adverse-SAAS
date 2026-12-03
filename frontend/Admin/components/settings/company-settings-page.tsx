@@ -23,6 +23,7 @@ import { IntegrationsSettings, WorkflowSettings } from "@/components/settings/in
 import { ServicesPricingSettings } from "@/components/settings/services-pricing-settings";
 import { PhoneInput } from "@loopless-shared/forms/phone-input";
 import { MoneyPasswordSettings } from "@/components/settings/money-password-settings";
+import { ClientEmailSettings } from "@/components/settings/client-email-settings";
 import { Toast } from "@loopless-shared/feedback/toast";
 
 type Settings = {
@@ -482,6 +483,7 @@ export function CompanySettingsPage() {
                         </label>
                       ))}
                     </div>
+                    <ClientEmailSettings />
                   </>
                 )}
                 {tab === "preferences" && (

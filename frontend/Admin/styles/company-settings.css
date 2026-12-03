@@ -1199,3 +1199,11 @@
   grid-column: 1 / -1;
   margin: 0;
 }
+
+/* Client emails (owner request 2026-12-03). */
+.settings-empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--muted);
+  font-size: 0.66rem;
+}
