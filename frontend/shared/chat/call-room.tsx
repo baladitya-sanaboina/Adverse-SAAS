@@ -502,6 +502,7 @@ export function CallRoom({
   const [speakerId, setSpeakerId] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
   const [peopleQuery, setPeopleQuery] = useState("");
+  const [askLeave, setAskLeave] = useState(false);
   const [lastSpeaker, setLastSpeaker] = useState<string | null>(null);
 
   const peers = useRef(new Map<string, RTCPeerConnection>());
@@ -972,17 +973,28 @@ export function CallRoom({
       });
     }, 10_000);
     const lobbyTimer = window.setInterval(() => void loadLobby(), 15_000);
+    // Closing the tab: the browser asks first; if the host closes it anyway, the call ends for
+    // everyone (owner request 2026-12-03). Anyone else just leaves.
     const bye = () => {
       const current = callRef.current;
-      if (current) navigator.sendBeacon?.(`/api/chat/calls/${current.id}/leave`);
+      if (!current) return;
+      const host = current.started_by_id === meRef.current?.id;
+      navigator.sendBeacon?.(`/api/chat/calls/${current.id}/${host ? "end" : "leave"}`);
+    };
+    const ask = (event: BeforeUnloadEvent) => {
+      if (!callRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
     };
     window.addEventListener("pagehide", bye);
+    window.addEventListener("beforeunload", ask);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(tick);
       window.clearInterval(ping);
       window.clearInterval(lobbyTimer);
       window.removeEventListener("pagehide", bye);
+      window.removeEventListener("beforeunload", ask);
     };
   }, [phase, loadLobby, loadLines, leave, notify]);
 
@@ -1373,6 +1385,14 @@ export function CallRoom({
   // -- view ----------------------------------------------------------------------------------
 
   const others = useMemo(() => (call?.participants ?? []).filter((seat) => seat.id !== me?.id), [call, me]);
+  const isHost = Boolean(call && me && call.started_by_id === me.id);
+
+  async function endForEveryone() {
+    const current = callRef.current;
+    setAskLeave(false);
+    if (current) await chatApi(`/calls/${current.id}/end`, { method: "POST" }).catch(() => undefined);
+    void leave("ended");
+  }
   const meters = useMemo(() => {
     const streams: Record<string, MediaStream | null> = { ...remote };
     if (me) streams[me.id] = local;
@@ -2033,6 +2053,43 @@ export function CallRoom({
         ))}
       </div>
 
+      {askLeave && (
+        <div className="callroom-dialog-backdrop" onClick={() => setAskLeave(false)}>
+          <section
+            className="callroom-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Leave the call"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header>
+              <strong>Leave the call?</strong>
+              <button type="button" className="callroom-icon" aria-label="Close" onClick={() => setAskLeave(false)}>
+                <X />
+              </button>
+            </header>
+            <p className="callroom-leave-text">
+              You started this call. End it for everyone, or leave and let the others carry on.
+            </p>
+            <div className="callroom-leave-actions">
+              <button
+                type="button"
+                className="callroom-button"
+                onClick={() => {
+                  setAskLeave(false);
+                  void leave("left");
+                }}
+              >
+                Just leave
+              </button>
+              <button type="button" className="callroom-button danger" onClick={() => void endForEveryone()}>
+                End call for everyone
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {settings && (
         <div className="callroom-dialog-backdrop" onClick={() => setSettings(false)}>
           <section
@@ -2265,7 +2322,7 @@ export function CallRoom({
             className="callroom-round leave"
             aria-label="Leave call"
             title="Leave call"
-            onClick={() => void leave("left")}
+            onClick={() => (isHost && others.length > 0 ? setAskLeave(true) : void leave("left"))}
           >
             <Phone className="hang-up" />
           </button>

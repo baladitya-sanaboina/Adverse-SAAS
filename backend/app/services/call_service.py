@@ -324,6 +324,21 @@ class CallService:
             self._update(company_id, row, call)
         return ActiveCallResponse(call=None)
 
+    def end(self, context: AuthContext, call_id: UUID) -> ActiveCallResponse:
+        """End the call for everyone (owner request 2026-12-03): the host, or an admin."""
+        company_id, _, row, call = self._live(call_id, context)
+        if call.started_by_id != context.user_id and context.role != "COMPANY_ADMIN":
+            raise AuthenticationError(
+                403,
+                "HOST_REQUIRED",
+                "Only the person who started the call can end it for everyone.",
+            )
+        if call.ended_at is None:
+            for seat in self.repository.seats(call_id):
+                self.repository.leave(call_id, seat.user_id)
+            self._finish(company_id, row, call)
+        return ActiveCallResponse(call=None)
+
     def ping(self, context: AuthContext, call_id: UUID) -> CallResponse:
         company_id, _, row, call = self._live(call_id, context)
         if call.ended_at is not None or not self.repository.ping(call_id, context.user_id):

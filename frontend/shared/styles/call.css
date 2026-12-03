@@ -1728,3 +1728,29 @@
   margin: 0.75rem 1rem 0;
   border-radius: 0.6rem;
 }
+
+
+/* Host leaving (owner request 2026-12-03). */
+.callroom-leave-text {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.callroom-leave-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.callroom-button.danger {
+  border-color: transparent;
+  background: var(--call-red);
+  color: #fff;
+}
+
+.callroom-button.danger:hover {
+  background: var(--call-red-hover);
+}

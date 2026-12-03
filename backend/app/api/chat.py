@@ -280,6 +280,16 @@ def leave_call(call_id: UUID, context: AuthenticatedContext) -> ActiveCallRespon
 
 
 @router.post(
+    "/calls/{call_id}/end",
+    response_model=ActiveCallResponse,
+    summary="End the call for everyone (the host or an admin)",
+    responses=ERRORS,
+)
+def end_call(call_id: UUID, context: AuthenticatedContext) -> ActiveCallResponse:
+    return call_service.end(context, call_id)
+
+
+@router.post(
     "/calls/{call_id}/ping",
     response_model=CallResponse,
     summary="Still here (every few seconds while in a call)",
