@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Phone, PhoneOff, Video } from "lucide-react";
 import { subscribeRealtime } from "../realtime/realtime";
 import { chatApi, initials } from "./chat-types";
-import { repeat, sounds } from "./call-sounds";
+import { startRingtone } from "./call-sounds";
 import "../styles/chat.css";
 
 type Kind = "AUDIO" | "VIDEO";
@@ -93,10 +93,10 @@ export function CallManager() {
     [whoAmI],
   );
 
-  // Ring tone while a call is coming in; give up after 40 seconds.
+  // The owner's caller ringtone while a call is coming in; give up after 40 seconds.
   useEffect(() => {
     if (!ring) return;
-    const stopTone = repeat(sounds.ring, 2600);
+    const stopTone = startRingtone();
     const stop = window.setTimeout(() => setRing(null), 40_000);
     return () => {
       stopTone();
