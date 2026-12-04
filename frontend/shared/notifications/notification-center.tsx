@@ -21,6 +21,7 @@ import {
   registerWorker,
 } from "../pwa/pwa";
 import { subscribeRealtime } from "../realtime/realtime";
+import { playMessageTone, primeSoundFiles } from "../chat/call-sounds";
 import "../styles/notifications.css";
 import "../styles/alerts.css";
 
@@ -409,6 +410,7 @@ export function NotificationBell() {
       });
     }, 0);
     unlockAudioOnce();
+    primeSoundFiles();
     const unsubscribe = subscribeRealtime((event) => {
       if (event.type === "notification") {
         const item = event.data as unknown as AppNotification & { replaced?: boolean };
@@ -419,7 +421,11 @@ export function NotificationBell() {
         // No alert for a chat that is open on screen; reading it clears the notification.
         const openChat = (window as { __adverseActiveChat?: string }).__adverseActiveChat;
         if (item.type === "chat.message" && !away && openChat && openChat === item.data?.conversation_id) return;
-        if (readPref(SOUND_KEY)) playChime();
+        // Chat messages and mail ring with the owner's message tone (2026-12-04); other updates chime.
+        if (readPref(SOUND_KEY)) {
+          if (item.type === "chat.message" || item.type === "mail.new") playMessageTone(playChime);
+          else playChime();
+        }
         // With Web Push on, the service worker shows the alert when the app is in the background.
         const byWorker = away && pushActive();
         const onDesktop = !byWorker && away && readPref(DESKTOP_KEY) && showDesktop(item, () => go(item));

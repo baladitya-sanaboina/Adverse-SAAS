@@ -1,6 +1,7 @@
 /*
- * Call sounds (owner request 2026-11-14: "sounds anni sariga ravali"). Every sound is made in the
- * browser with Web Audio, so there are no files to load and nothing to block.
+ * Call sounds (owner request 2026-11-14: "sounds anni sariga ravali"). The short call sounds are
+ * made in the browser with Web Audio; the incoming-call ringtone and the message tone are the
+ * owner's own files (see startRingtone and playMessageTone below).
  *
  * Browsers keep sound off until the person clicks on the page. The call page's Join button calls
  * unlockSounds(), which also lets the other people's voices play.
@@ -107,4 +108,89 @@ export function repeat(play: () => void, everyMs: number): () => void {
   play();
   const timer = window.setInterval(play, everyMs);
   return () => window.clearInterval(timer);
+}
+
+/*
+ * The owner's own ringtones (2026-12-04, from the Ringtones folder): public/sounds/ in every app.
+ * An incoming call loops the caller ringtone; a new chat message or mail plays the message tone.
+ * If the browser refuses the file (no click on the page yet), the Web Audio tone plays instead.
+ */
+const RINGTONE_SRC = "/sounds/call-ringtone.mp3";
+const MESSAGE_TONE_SRC = "/sounds/message-tone.mp3";
+
+const files: Record<string, HTMLAudioElement> = {};
+
+function soundFile(src: string): HTMLAudioElement | null {
+  if (typeof Audio === "undefined") return null;
+  files[src] = files[src] ?? Object.assign(new Audio(src), { preload: "auto" });
+  return files[src];
+}
+
+let primed = false;
+
+/**
+ * Safari plays a sound file later only if it was started once from a click: on the first click or
+ * key press, each file is played silently for a moment so it may ring later without a click.
+ */
+export function primeSoundFiles(): void {
+  if (primed || typeof window === "undefined") return;
+  const prime = () => {
+    if (primed) return;
+    primed = true;
+    audioContext();
+    for (const src of [RINGTONE_SRC, MESSAGE_TONE_SRC]) {
+      const file = soundFile(src);
+      if (!file || !file.paused) continue;
+      file.muted = true;
+      void file
+        .play()
+        .then(() => {
+          // A real ring may have started meanwhile: only reset a file that is still silent.
+          if (!file.muted) return;
+          file.pause();
+          file.currentTime = 0;
+          file.muted = false;
+        })
+        .catch(() => {
+          file.muted = false;
+        });
+    }
+  };
+  window.addEventListener("pointerdown", prime, { once: true, capture: true });
+  window.addEventListener("keydown", prime, { once: true, capture: true });
+}
+
+/** Incoming call: loops the caller ringtone until the returned function is called. */
+export function startRingtone(): () => void {
+  const file = soundFile(RINGTONE_SRC);
+  let stopFallback: (() => void) | null = null;
+  let stopped = false;
+  if (file) {
+    file.loop = true;
+    file.muted = false;
+    file.currentTime = 0;
+    void file.play().catch(() => {
+      if (!stopped) stopFallback = repeat(sounds.ring, 2600);
+    });
+  } else {
+    stopFallback = repeat(sounds.ring, 2600);
+  }
+  return () => {
+    stopped = true;
+    stopFallback?.();
+    if (file) {
+      file.pause();
+      file.currentTime = 0;
+      file.loop = false;
+    }
+  };
+}
+
+/** New message: plays the message tone once (from the start if one is still playing). */
+export function playMessageTone(fallback: () => void = sounds.message): void {
+  const file = soundFile(MESSAGE_TONE_SRC);
+  if (!file) return fallback();
+  file.muted = false;
+  file.currentTime = 0;
+  void file.play().catch(fallback);
 }
