@@ -89,7 +89,7 @@ function audioContext(): AudioContext | null {
 
 /**
  * Browsers keep audio locked until the person clicks or types once on the page. We unlock it on
- * the first interaction so a chime can play when a notification arrives later.
+ * the first interaction so a tone can play when a notification arrives later.
  */
 function unlockAudioOnce() {
   const unlock = () => {
@@ -101,41 +101,6 @@ function unlockAudioOnce() {
   };
   window.addEventListener("pointerdown", unlock, { once: true, capture: true });
   window.addEventListener("keydown", unlock, { once: true, capture: true });
-}
-
-/** Soft three-note bell made with Web Audio (no sound file needed). */
-export function playChime() {
-  try {
-    const ctx = audioContext();
-    if (!ctx) return;
-    if (ctx.state === "suspended") void ctx.resume();
-    const now = ctx.currentTime + 0.02;
-    const master = ctx.createGain();
-    master.gain.value = 0.22;
-    master.connect(ctx.destination);
-    // E6, G#6, B6: a bright, friendly major arpeggio with a soft bell overtone.
-    [1318.5, 1661.2, 1975.5].forEach((frequency, index) => {
-      const start = now + index * 0.09;
-      [
-        { ratio: 1, level: 1, type: "sine" as OscillatorType },
-        { ratio: 2.01, level: 0.18, type: "sine" as OscillatorType },
-        { ratio: 0.5, level: 0.12, type: "triangle" as OscillatorType },
-      ].forEach((partial) => {
-        const oscillator = ctx.createOscillator();
-        const gain = ctx.createGain();
-        oscillator.type = partial.type;
-        oscillator.frequency.value = frequency * partial.ratio;
-        gain.gain.setValueAtTime(0.0001, start);
-        gain.gain.exponentialRampToValueAtTime(partial.level, start + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
-        oscillator.connect(gain).connect(master);
-        oscillator.start(start);
-        oscillator.stop(start + 0.95);
-      });
-    });
-  } catch {
-    // Audio is blocked until the user interacts with the page; the visual alert still shows.
-  }
 }
 
 /** Phones (Android Chrome) refuse `new Notification()`; there only the service worker can show one. */
@@ -238,9 +203,9 @@ function PermissionPrompts() {
         writePref(SOUND_KEY, true);
         // Also when the app is closed (Web Push). First, so a failing test alert cannot skip it.
         void enablePush();
-        playChime();
+        playMessageTone();
         const title = "Notifications are on";
-        const body = "You will hear a chime for new updates.";
+        const body = "You will hear a tone for new updates.";
         try {
           new Notification(title, { body });
         } catch {
@@ -421,11 +386,8 @@ export function NotificationBell() {
         // No alert for a chat that is open on screen; reading it clears the notification.
         const openChat = (window as { __adverseActiveChat?: string }).__adverseActiveChat;
         if (item.type === "chat.message" && !away && openChat && openChat === item.data?.conversation_id) return;
-        // Chat messages and mail ring with the owner's message tone (2026-12-04); other updates chime.
-        if (readPref(SOUND_KEY)) {
-          if (item.type === "chat.message" || item.type === "mail.new") playMessageTone(playChime);
-          else playChime();
-        }
+        // Every notification (task assigned, chat, mail, payments...) plays the owner's tone (2026-12-05).
+        if (readPref(SOUND_KEY)) playMessageTone();
         // With Web Push on, the service worker shows the alert when the app is in the background.
         const byWorker = away && pushActive();
         const onDesktop = !byWorker && away && readPref(DESKTOP_KEY) && showDesktop(item, () => go(item));
@@ -691,13 +653,13 @@ export function NotificationsPage() {
           onClick={() => {
             writePref(SOUND_KEY, !sound);
             setSound(!sound);
-            if (!sound) playChime();
+            if (!sound) playMessageTone();
           }}
         >
           {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
           <span>
             <strong>Sound</strong>
-            <small>{sound ? "A chime plays for new notifications" : "Silent"}</small>
+            <small>{sound ? "A tone plays for new notifications" : "Silent"}</small>
           </span>
         </button>
         <button
