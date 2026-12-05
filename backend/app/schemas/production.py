@@ -872,6 +872,7 @@ class TeamEarningPerson(BaseModel):
     id: UUID | None
     name: str
     role: Literal["ADMIN", "MANAGER", "EMPLOYEE", "NONE"]
+    image_url: str | None = None
     videos: int
     value: Money
     pay: Money

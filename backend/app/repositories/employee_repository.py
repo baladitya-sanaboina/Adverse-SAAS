@@ -32,6 +32,7 @@ class EmployeeRecord:
     status: str
     created_at: datetime
     updated_at: datetime
+    profile_image_url: str | None = None  # shown instead of the first letter (2026-12-05)
 
 
 class EmployeeConflict(Exception):
@@ -53,7 +54,7 @@ class EmployeeRepository:
     _fields = (
         "e.id,e.company_id,e.user_id,u.name,u.email,u.first_name,u.last_name,u.phone_number,u.status::text,e.employee_code,"
         "e.department_id,d.name,e.branch_id,b.name,e.role_id,r.name,r.code,"
-        "e.status::text,e.created_at,e.updated_at"
+        "e.status::text,e.created_at,e.updated_at,u.profile_image_url"
     )
     _joins = (
         " FROM employees e JOIN users u ON u.id=e.user_id "

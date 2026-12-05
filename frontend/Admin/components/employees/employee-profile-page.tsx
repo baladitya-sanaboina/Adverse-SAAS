@@ -12,10 +12,12 @@ import { PhoneInput } from "@loopless-shared/forms/phone-input";
 import "@/styles/profile.css";
 import "@/styles/employee-directory.css";
 import { Toast } from "@loopless-shared/feedback/toast";
+import { PersonPhoto } from "@loopless-shared/people/person-photo";
 
 type Employee = {
   id: string;
   user_name: string;
+  profile_image_url?: string | null;
   user_email: string;
   first_name: string | null;
   last_name: string | null;
@@ -253,7 +255,9 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
 
               <section className="profile-identity employee-record-identity">
                 <div className="profile-avatar employee-record-avatar">
-                  <b>{employee.user_name.trim().charAt(0).toUpperCase()}</b>
+                  <b style={employee.profile_image_url ? { overflow: "hidden" } : undefined}>
+                    <PersonPhoto name={employee.user_name} image={employee.profile_image_url} />
+                  </b>
                 </div>
                 <div className="profile-meta">
                   <h2>{employee.user_name}</h2>

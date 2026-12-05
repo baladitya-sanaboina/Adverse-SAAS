@@ -271,7 +271,11 @@ class CallService:
                         if row.type == "DIRECT"
                         else (row.title or row.client_name or "Chat")
                     ),
-                    "from": {"id": str(context.user_id), "name": me.name if me else ""},
+                    "from": {
+                        "id": str(context.user_id),
+                        "name": me.name if me else "",
+                        "image": me.image if me else None,
+                    },
                     "code": code,
                 },
             )

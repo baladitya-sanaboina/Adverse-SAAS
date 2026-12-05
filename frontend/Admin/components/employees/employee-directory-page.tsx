@@ -22,10 +22,12 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import type { CurrentUser } from "@/lib/auth/types";
 import "@/styles/employee-directory.css";
 import { Toast } from "@loopless-shared/feedback/toast";
+import { PersonPhoto } from "@loopless-shared/people/person-photo";
 
 type Employee = {
   id: string;
   user_name: string;
+  profile_image_url?: string | null;
   user_email: string;
   user_status: string;
   employee_code: string;
@@ -311,7 +313,9 @@ export function EmployeeDirectoryPage() {
               {data.items.map((employee) => (
                 <article key={employee.id} role="row">
                   <div className="employee-directory-identity">
-                    <b>{employee.user_name.slice(0, 1).toUpperCase()}</b>
+                    <b style={employee.profile_image_url ? { overflow: "hidden" } : undefined}>
+                      <PersonPhoto name={employee.user_name} image={employee.profile_image_url} />
+                    </b>
                     <span>
                       <strong>{employee.user_name}</strong>
                       <small>{employee.user_email}</small>

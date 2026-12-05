@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Phone, PhoneOff, Video } from "lucide-react";
 import { subscribeRealtime } from "@/lib/realtime";
-import { chatApi, initials } from "./chat-types";
+import { chatApi, initials, photoSrc } from "./chat-types";
 import { startRingtone } from "./call-sounds";
 import "@/styles/chat.css";
 
@@ -22,7 +22,7 @@ type Ring = {
   kind: Kind;
   title: string;
   code?: string | null;
-  from: { id: string; name: string };
+  from: { id: string; name: string; image?: string | null };
 };
 
 /** One named window for calls, so a second Join brings the same tab forward. */
@@ -115,7 +115,18 @@ export function CallManager() {
 
   return (
     <div className="call-incoming" role="alertdialog" aria-label={`Incoming call from ${ring.from.name}`}>
-      <span className="call-incoming-avatar">{initials(ring.from.name)}</span>
+      <span className="call-incoming-avatar">
+        {photoSrc(ring.from.image) ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={photoSrc(ring.from.image) ?? ""}
+            alt=""
+            style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }}
+          />
+        ) : (
+          initials(ring.from.name)
+        )}
+      </span>
       <div>
         <strong>{ring.from.name}</strong>
         <small>
