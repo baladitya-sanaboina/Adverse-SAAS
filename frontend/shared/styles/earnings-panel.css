@@ -252,3 +252,23 @@
     min-width: 0;
   }
 }
+
+/* Money first (owner request 2026-12-05): the series switch of the Admin's one money chart, and
+   red bars for a period that paid out more than came in. */
+.earn-views.earn-series {
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.earn-bar.negative .earn-bar-track i,
+.earn-bar.negative:hover .earn-bar-track i {
+  background: color-mix(in srgb, #b74858 70%, transparent);
+}
+
+.earn-bar.negative.selected .earn-bar-track i {
+  background: #b74858;
+}
+
+.dark .earn-bar.negative .earn-bar-track i {
+  background: color-mix(in srgb, #f0a6af 70%, transparent);
+}

@@ -1583,3 +1583,267 @@
   border-color: #b74858;
   background: #b74858;
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Money-first dashboard (owner request 2026-12-05). Existing colours and tokens only.
+   --------------------------------------------------------------------------------------------- */
+.production-dash-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 -4px;
+  color: var(--muted);
+  font: 700 0.72rem/1 var(--font-poppins), Arial, Helvetica, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.production-dash-section-title b {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #ffffff;
+  background: #0876ed;
+  font-size: 0.68rem;
+  letter-spacing: 0;
+}
+
+.company-dashboard-kpis.production-dash-kpis-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.production-dash-spark {
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 8px 0 2px;
+}
+
+.production-dash-spark polyline {
+  fill: none;
+  stroke: var(--chart-revenue, #0876ed);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.production-dash-stack {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+
+.production-dash-grid2,
+.production-dash-grid3 {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+
+.production-dash-grid2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.production-dash-grid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.production-dash-link-button {
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.production-dash-target {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.production-dash-target svg {
+  width: 72px;
+  height: 72px;
+  flex: none;
+}
+
+.production-dash-target circle {
+  fill: none;
+  stroke-width: 4;
+}
+
+.production-dash-target circle.track {
+  stroke: var(--border);
+}
+
+.production-dash-target circle.done {
+  stroke: #0876ed;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
+}
+
+.production-dash-target .production-dash-footnote {
+  margin: 0;
+}
+
+.production-dash-target-form {
+  display: grid;
+  gap: 12px;
+}
+
+.production-dash-target-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.production-dash-target-form > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.production-dash-error {
+  margin: 0;
+  color: #b74858;
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.production-dash-footnote.warn {
+  color: #c96f05;
+  font-weight: 700;
+}
+
+.dark .production-dash-error {
+  color: #f0a6af;
+}
+
+.dark .production-dash-footnote.warn {
+  color: #e3a04f;
+}
+
+/* Clients table: one row per client, scrolls sideways on small screens. */
+.production-dash-table-wrap {
+  overflow-x: auto;
+}
+
+.production-dash-table.production-dash-clients {
+  min-width: 860px;
+}
+
+.production-dash-clients th[scope="row"] small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.58rem;
+  font-weight: 700;
+}
+
+.production-dash-clients small.near {
+  color: #c96f05;
+}
+
+.production-dash-clients small.over,
+.production-dash-clients td.negative {
+  color: #b74858;
+}
+
+.production-dash-clients td.strong {
+  font-weight: 700;
+}
+
+.dark .production-dash-clients small.near {
+  color: #e3a04f;
+}
+
+.dark .production-dash-clients small.over,
+.dark .production-dash-clients td.negative {
+  color: #f0a6af;
+}
+
+.production-dash-cell-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.production-dash-cell-meter .meter {
+  width: 72px;
+  height: 6px;
+  display: block;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.production-dash-cell-meter .meter i {
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  background: #0876ed;
+}
+
+.production-dash-cell-meter .meter.near i {
+  background: #c96f05;
+}
+
+.production-dash-cell-meter .meter.over i {
+  background: #b74858;
+}
+
+/* Work by status: average time in each status, the slowest one marked. */
+.production-dash-stages a {
+  grid-template-columns: 90px minmax(0, 1fr) 32px 44px;
+}
+
+.production-dash-stages em {
+  color: var(--muted);
+  font-size: 0.6rem;
+  font-style: normal;
+  font-weight: 600;
+  text-align: right;
+}
+
+.production-dash-stages em.slowest {
+  color: #c96f05;
+  font-weight: 700;
+}
+
+.dark .production-dash-stages em.slowest {
+  color: #e3a04f;
+}
+
+@media (max-width: 1280px) {
+  .company-dashboard-kpis.production-dash-kpis-5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1100px) {
+  .production-dash-grid3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .production-dash-grid2 {
+    grid-template-columns: 1fr;
+  }
+
+  .company-dashboard-kpis.production-dash-kpis-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .company-dashboard-kpis.production-dash-kpis-5 {
+    grid-template-columns: 1fr;
+  }
+}

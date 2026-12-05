@@ -6,6 +6,10 @@
  * against the one before, and the work behind it. Click a bar or pick a date to look at that
  * period. The Admin's earnings are client prices of delivered work (with the managers'
  * commission); a manager's are their own commission. The parent passes the lines.
+ *
+ * Money first (owner request 2026-12-05): the Admin's one money chart passes `series` (money
+ * received, work delivered, team cost, margin) and a switch picks which one the panel shows.
+ * Negative totals (a month that paid out more than came in) draw as red bars of their size.
  */
 import { useMemo, useState } from "react";
 import { TrendingDown, TrendingUp, Wallet } from "lucide-react";
@@ -25,6 +29,14 @@ export type EarningItem = {
 };
 
 type View = "day" | "week" | "month" | "year";
+
+export type EarningSeries = {
+  id: string;
+  label: string;
+  items: EarningItem[];
+  amountLabel: string;
+  countLabel: string;
+};
 
 const VIEWS: { id: View; label: string; bars: number }[] = [
   { id: "day", label: "Date", bars: 14 },
@@ -88,15 +100,17 @@ function periodTitle(view: View, start: Date): string {
 }
 
 export function EarningsPanel({
-  items,
+  items: plainItems = [],
+  series,
   money,
   eyebrow = "EARNINGS",
-  amountLabel = "Earned",
-  countLabel = "Items",
+  amountLabel: plainAmountLabel = "Earned",
+  countLabel: plainCountLabel = "Items",
   loading = false,
   error = "",
 }: {
-  items: EarningItem[];
+  items?: EarningItem[];
+  series?: EarningSeries[];
   money: (amount: number) => string;
   eyebrow?: string;
   amountLabel?: string;
@@ -104,6 +118,11 @@ export function EarningsPanel({
   loading?: boolean;
   error?: string;
 }) {
+  const [seriesId, setSeriesId] = useState(series?.[0]?.id ?? "");
+  const active = series?.find((item) => item.id === seriesId) ?? series?.[0];
+  const items = active ? active.items : plainItems;
+  const amountLabel = active ? active.amountLabel : plainAmountLabel;
+  const countLabel = active ? active.countLabel : plainCountLabel;
   const [mode, setMode] = useState<View | "last30" | "custom">("month");
   const [today] = useState(() => isoDay(new Date()));
   const [focus, setFocus] = useState(today);
@@ -173,7 +192,7 @@ export function EarningsPanel({
     }
     return list;
   }, [custom, view, first, lastDay, totals, today, selected]);
-  const highest = Math.max(1, ...columns.map((column) => column.total));
+  const highest = Math.max(1, ...columns.map((column) => Math.abs(column.total)));
   const selectedKey = custom ? "" : isoDay(selected);
 
   const lines = items
@@ -265,6 +284,25 @@ export function EarningsPanel({
           <p className="production-dash-empty">Loading earnings…</p>
         ) : (
           <>
+            {series && series.length > 1 && (
+              <div className="earn-views earn-series" role="tablist" aria-label="Show">
+                {series.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active?.id === item.id}
+                    className={active?.id === item.id ? "active" : undefined}
+                    onClick={() => {
+                      setSeriesId(item.id);
+                      setShowAll(false);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="earn-tiles">
               <span className="main">
                 <small>{amountLabel}</small>
@@ -303,14 +341,20 @@ export function EarningsPanel({
                 <button
                   key={column.key}
                   type="button"
-                  className={`earn-bar${column.key === selectedKey ? " selected" : ""}`}
+                  className={`earn-bar${column.key === selectedKey ? " selected" : ""}${
+                    column.total < 0 ? " negative" : ""
+                  }`}
                   onClick={() => choose(column.key)}
                   aria-pressed={column.key === selectedKey}
                   title={`${periodTitle(view, column.start)}: ${money(column.total)}`}
                 >
-                  <span className="earn-bar-value">{column.total > 0 ? money(column.total) : ""}</span>
+                  <span className="earn-bar-value">{column.total !== 0 ? money(column.total) : ""}</span>
                   <span className="earn-bar-track">
-                    <i style={{ height: `${column.total > 0 ? Math.max(4, (column.total / highest) * 100) : 0}%` }} />
+                    <i
+                      style={{
+                        height: `${column.total !== 0 ? Math.max(4, (Math.abs(column.total) / highest) * 100) : 0}%`,
+                      }}
+                    />
                   </span>
                   <span className="earn-bar-label">{barLabel(view, column.start)}</span>
                 </button>
@@ -320,7 +364,7 @@ export function EarningsPanel({
             {lines.length === 0 ? (
               <p className="production-dash-empty">
                 <Wallet aria-hidden="true" />
-                Nothing earned in {custom ? "these dates" : `this ${view === "day" ? "day" : view}`}.
+                Nothing {active ? "" : "earned "}in {custom ? "these dates" : `this ${view === "day" ? "day" : view}`}.
               </p>
             ) : (
               <>

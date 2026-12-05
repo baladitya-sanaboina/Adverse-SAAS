@@ -8,6 +8,12 @@ from fastapi import APIRouter, Query, Response
 from pydantic import ValidationError
 
 from app.middleware.authentication import AuthenticatedContext
+from app.schemas.dashboard_insights import (
+    AdminInsightsResponse,
+    MoneySeriesResponse,
+    MonthlyTargetRequest,
+    MonthlyTargetResponse,
+)
 from app.schemas.invoices import PaymentSheet, SheetsOverviewResponse
 from app.schemas.production import (
     AdminDashboardResponse,
@@ -39,6 +45,7 @@ from app.schemas.production import (
 )
 from app.schemas.registration import ErrorResponse
 from app.services.authentication_service import AuthenticationError
+from app.services.dashboard_insights_service import dashboard_insights_service
 from app.services.finance_service import finance_service
 from app.services.invoice_service import invoice_service
 from app.services.production_rules import ReportPeriod
@@ -86,6 +93,54 @@ def dashboard(
     end: date | None = Query(None),
 ) -> AdminDashboardResponse:
     return finance_service.admin_dashboard(context, _period(period, start, end))
+
+
+@router.get(
+    "/insights",
+    response_model=AdminInsightsResponse,
+    summary="Admin home, money first (2026-12-05): change, balance, pipeline, aging, clients, "
+    "services, team performance and stages",
+    responses=ERRORS,
+)
+def insights(
+    context: AuthenticatedContext,
+    period: ReportPeriod = Query("this_month"),
+    start: date | None = Query(None),
+    end: date | None = Query(None),
+) -> AdminInsightsResponse:
+    return dashboard_insights_service.admin_insights(context, _period(period, start, end))
+
+
+@router.get(
+    "/money-series",
+    response_model=MoneySeriesResponse,
+    summary="Admin only: money in, delivered and out per day, for the one money chart",
+    responses=ERRORS,
+)
+def money_series(context: AuthenticatedContext) -> MoneySeriesResponse:
+    return dashboard_insights_service.money_series(context)
+
+
+@router.get(
+    "/monthly-target",
+    response_model=MonthlyTargetResponse,
+    summary="Admin only: the monthly money-in target shown on the dashboard",
+    responses=ERRORS,
+)
+def get_monthly_target(context: AuthenticatedContext) -> MonthlyTargetResponse:
+    return dashboard_insights_service.get_target(context)
+
+
+@router.put(
+    "/monthly-target",
+    response_model=MonthlyTargetResponse,
+    summary="Admin only: set or clear the monthly money-in target",
+    responses=ERRORS,
+)
+def put_monthly_target(
+    request: MonthlyTargetRequest, context: AuthenticatedContext
+) -> MonthlyTargetResponse:
+    return dashboard_insights_service.set_target(context, request.monthly_target)
 
 
 @router.get(

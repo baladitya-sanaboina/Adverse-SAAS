@@ -1489,3 +1489,41 @@
     letter-spacing: 0.02em;
   }
 }
+
+/* Money-first dashboards (owner request 2026-12-05): numbered section titles and two equal
+   columns. Same as the Admin's copy of this file. */
+.production-dash-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 -4px;
+  color: var(--muted);
+  font: 700 0.72rem/1 var(--font-poppins), Arial, Helvetica, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.production-dash-section-title b {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #ffffff;
+  background: #0876ed;
+  font-size: 0.68rem;
+  letter-spacing: 0;
+}
+
+.production-dash-grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .production-dash-grid2 {
+    grid-template-columns: 1fr;
+  }
+}
