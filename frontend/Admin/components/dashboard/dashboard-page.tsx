@@ -40,6 +40,7 @@ import { PaymentsByDatePanel, monthRange, type DatedPayment } from "@loopless-sh
 import { EarningsPanel, type EarningItem } from "@loopless-shared/dashboard/earnings-panel";
 import { STATUS_TEXT, ownerLine, type SheetsOverview } from "@/components/sheets/sheet-types";
 import { useLiveRefresh } from "@loopless-shared/realtime/realtime";
+import { PersonPhoto } from "@loopless-shared/people/person-photo";
 import { AvailabilityPanel } from "@loopless-shared/chat/availability-panel";
 import "@/styles/production.css";
 
@@ -93,7 +94,7 @@ type AdminDashboard = {
     is_overdue: boolean;
   }[];
   team: {
-    person: { id: string; name: string; role: "MANAGER" | "EMPLOYEE" };
+    person: { id: string; name: string; role: "MANAGER" | "EMPLOYEE"; image_url?: string | null };
     open_tasks: number;
     completed_tasks: number;
     pending: string;
@@ -646,7 +647,9 @@ function TeamPanel({ data }: { data: AdminDashboard }) {
           <ul className="production-dash-team">
             {data.team.map((row) => (
               <li key={row.person.id}>
-                <b aria-hidden="true">{row.person.name.trim().charAt(0).toUpperCase()}</b>
+                <b aria-hidden="true" style={row.person.image_url ? { overflow: "hidden" } : undefined}>
+                  <PersonPhoto name={row.person.name} image={row.person.image_url} />
+                </b>
                 <span>
                   <strong>{row.person.name}</strong>
                   <small>

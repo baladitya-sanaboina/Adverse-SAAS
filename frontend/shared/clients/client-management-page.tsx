@@ -31,6 +31,7 @@ import type { CurrentUser } from "@/lib/auth/types";
 import { PhoneInput } from "../forms/phone-input";
 import "@loopless-shared/styles/client-management.css";
 import { Toast } from "../feedback/toast";
+import { PersonPhoto } from "../people/person-photo";
 
 // Internal logins (Adverse IDs) use this domain (INTERNAL_EMAIL_DOMAIN on the server).
 const INTERNAL_DOMAIN = "adverseindia.com";
@@ -94,6 +95,7 @@ type ClientHistoryItem = {
   client_id: string;
   created_by_id: string;
   created_by_name: string;
+  created_by_image_url?: string | null;
   content: string;
   created_at: string;
   updated_at: string;
@@ -1796,8 +1798,11 @@ export function ClientManagementPage({
                             <div className="client-history-list">
                               {(historyTab === "notes" ? notes : feedback).map((item) => (
                                 <article key={item.id}>
-                                  <div className="client-history-avatar">
-                                    {item.created_by_name.trim().charAt(0).toUpperCase()}
+                                  <div
+                                    className="client-history-avatar"
+                                    style={item.created_by_image_url ? { overflow: "hidden" } : undefined}
+                                  >
+                                    <PersonPhoto name={item.created_by_name} image={item.created_by_image_url} />
                                   </div>
                                   <div>
                                     <header>

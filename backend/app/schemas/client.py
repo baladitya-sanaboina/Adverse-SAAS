@@ -291,6 +291,7 @@ class ClientNoteResponse(BaseModel):
     content: str
     created_at: datetime
     updated_at: datetime
+    created_by_image_url: str | None = None
 
 
 class ClientNoteListResponse(BaseModel):
@@ -306,6 +307,7 @@ class ClientFeedbackResponse(BaseModel):
     content: str
     created_at: datetime
     updated_at: datetime
+    created_by_image_url: str | None = None
 
 
 class ClientFeedbackListResponse(BaseModel):

@@ -60,6 +60,7 @@ class ClientNoteRecord:
     content: str
     created_at: datetime
     updated_at: datetime
+    created_by_image_url: str | None = None  # writer's photo (2026-12-05)
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class ClientFeedbackRecord:
     content: str
     created_at: datetime
     updated_at: datetime
+    created_by_image_url: str | None = None  # writer's photo (2026-12-05)
 
 
 @dataclass(frozen=True)
@@ -110,11 +112,11 @@ class ClientRepository:
     )
     _note_fields = (
         "note.id,note.client_id,note.created_by_id,creator.name,note.content,"
-        "note.created_at,note.updated_at"
+        "note.created_at,note.updated_at,creator.profile_image_url"
     )
     _feedback_fields = (
         "feedback.id,feedback.client_id,feedback.created_by_id,creator.name,"
-        "feedback.content,feedback.created_at,feedback.updated_at"
+        "feedback.content,feedback.created_at,feedback.updated_at,creator.profile_image_url"
     )
     _activity_fields = (
         "activity.id,activity.client_id,activity.actor_id,actor.name,activity.type,"

@@ -42,6 +42,7 @@ import { openMail } from "../mail/mail-types";
 import "../styles/agenda.css";
 import { LooplessDate } from "@/components/foundation/loopless-date";
 import { Toast } from "../feedback/toast";
+import { PersonPhoto } from "../people/person-photo";
 
 type Role = "ADMIN" | "MANAGER" | "EMPLOYEE";
 type Person = { id: string; name: string; role: string; image?: string | null };
@@ -1250,10 +1251,9 @@ function Details({
 }
 
 function Avatar({ person }: { person: Person }) {
-  const initials = person.name.trim().charAt(0).toUpperCase();
   return (
-    <b className="agenda-avatar" aria-hidden="true">
-      {initials || "?"}
+    <b className="agenda-avatar" aria-hidden="true" style={person.image ? { overflow: "hidden" } : undefined}>
+      <PersonPhoto name={person.name} image={person.image} />
     </b>
   );
 }

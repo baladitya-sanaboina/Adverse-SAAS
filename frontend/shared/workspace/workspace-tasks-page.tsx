@@ -333,6 +333,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
                             client={task.client_name}
                             priority={task.priority}
                             person={task.my_role === "ASSIGNEE" ? "You" : task.assignee_name}
+                            personImage={task.assignee_image_url}
                             personTitle={
                               task.my_role === "ASSIGNEE"
                                 ? ROLE_TEXT.ASSIGNEE

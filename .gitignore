@@ -61,3 +61,7 @@ redis-data/
 /qa/ui-baseline/
 /qa/ui-after/
 /qa/backups/
+
+# Owner source files and generated tool notes (not part of the app)
+/Ringtones/
+frontend/*/AGENTS.md

@@ -68,6 +68,7 @@ class EmployeeResponse(BaseModel):
     status: EmployeeStatus
     created_at: datetime
     updated_at: datetime
+    profile_image_url: str | None = None
 
 
 class EmployeeListFilters(BaseModel):

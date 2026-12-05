@@ -17,6 +17,7 @@ import { TableSkeleton } from "@/components/production/production-ui";
 import { PERIOD_OPTIONS, api, errorText, formatDate, money, query, today } from "@/lib/production/client";
 import type { ReportPeriod } from "@/lib/production/types";
 import { useLiveRefresh } from "@loopless-shared/realtime/realtime";
+import { PersonPhoto } from "@loopless-shared/people/person-photo";
 import "@/styles/organization.css";
 import "@/styles/production.css";
 import "@/styles/earnings.css";
@@ -26,6 +27,7 @@ type Person = {
   id: string | null;
   name: string;
   role: Role;
+  image_url?: string | null;
   videos: number;
   value: string;
   pay: string;
@@ -431,7 +433,9 @@ function PersonCard({
   return (
     <article className={`earn-person ${person.role.toLowerCase()}`}>
       <header>
-        <b aria-hidden="true">{person.name.trim().charAt(0).toUpperCase()}</b>
+        <b aria-hidden="true" style={person.image_url ? { overflow: "hidden" } : undefined}>
+          <PersonPhoto name={person.name} image={person.image_url} />
+        </b>
         <div>
           <strong>{person.role === "ADMIN" ? `${person.name} (you)` : person.name}</strong>
           <small>

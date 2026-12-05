@@ -22,6 +22,7 @@ from app.repositories.finance_repository import (
     SalaryPaymentRow,
     SalaryRecordRow,
 )
+from app.repositories.people_repository import profile_images
 from app.repositories.task_repository import PersonRow, TaskRepository
 from app.schemas.authentication import AuthContext
 from app.schemas.production import (
@@ -1108,13 +1109,19 @@ class FinanceService:
         company_id = self._admin(context, "FINANCE", "VIEW")
         tz, today = self._zone(company_id)
         start, end, period = self._period(query, today)
-        return build_team_earnings(
+        work = self.repository.team_work(company_id, tz, start, end)
+        result = build_team_earnings(
             period=period,
             currency=self.repository.company_currency(company_id),
-            rows=self.repository.team_work(company_id, tz, start, end),
+            rows=work,
             today=today,
             bucket=bucket if bucket in ("day", "week", "month") else None,  # type: ignore[arg-type]
         )
+        images = profile_images(company_id, (person.id for person in result.people))
+        for person in result.people:
+            if person.id is not None:
+                person.image_url = images.get(person.id)
+        return result
 
     def earnings(self, context: AuthContext, years: int = 3) -> EarningsResponse:
         """Admin only: every delivery of the last `years` years (client price and commission),
@@ -1225,7 +1232,9 @@ class FinanceService:
         for record in records:
             by_user.setdefault(record.user_id, []).append(record)
         rows = []
-        for row in self.repository.people_work(company_id, tz, start, end):
+        work = self.repository.people_work(company_id, tz, start, end)
+        images = profile_images(company_id, (row.user_id for row in work))
+        for row in work:
             if row.role == "MANAGER":
                 earnings = money(row.commission_in_range)
                 paid = money(row.payouts_in_range)
@@ -1243,7 +1252,12 @@ class FinanceService:
             salary = _salary_now_or_next(by_user.get(row.user_id, []), today)
             rows.append(
                 TeamReportRow(
-                    person=PersonRef(id=row.user_id, name=row.name, role=row.role),
+                    person=PersonRef(
+                        id=row.user_id,
+                        name=row.name,
+                        role=row.role,
+                        image_url=images.get(row.user_id),
+                    ),
                     total_tasks=row.total_tasks,
                     completed_tasks=row.completed_tasks,
                     open_tasks=row.open_tasks,

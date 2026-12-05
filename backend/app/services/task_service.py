@@ -289,6 +289,7 @@ class TaskService:
                     id=row.assignee_user_id,
                     name=row.assignee_name or "",
                     role=row.assignee_type,
+                    image_url=row.assignee_image_url,
                 )
                 if row.assignee_user_id is not None
                 else None
@@ -428,6 +429,7 @@ class TaskService:
             service_name=row.service_name,
             my_role=role,
             assignee_name=row.assignee_name if role != "ASSIGNEE" else None,
+            assignee_image_url=row.assignee_image_url,
             due_date=row.due_date,
             is_overdue=is_overdue(row.status, row.due_date, today),
             my_commission=row.commission_final if own_manager_task else None,
