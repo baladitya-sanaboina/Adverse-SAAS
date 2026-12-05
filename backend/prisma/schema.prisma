@@ -72,6 +72,8 @@ model Company {
   contactEmail        String?                        @unique @map("contact_email")
   /// The Admin dashboard's "Show amounts" password, hashed (2026-12-02); empty = 3422.
   moneyPasswordHash   String?                        @map("money_password_hash") @db.VarChar(255)
+  /// Monthly money-in target on the Admin dashboard (2026-12-05); empty = no target.
+  monthlyRevenueTarget Decimal?                      @map("monthly_revenue_target") @db.Decimal(12, 2)
   phone               String?
   address             String?
   website             String?

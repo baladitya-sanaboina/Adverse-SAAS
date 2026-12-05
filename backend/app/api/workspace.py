@@ -11,6 +11,7 @@ from fastapi import APIRouter, File, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from app.middleware.authentication import AuthenticatedContext
+from app.schemas.dashboard_insights import MyPerformanceResponse
 from app.schemas.production import (
     ClientWorkspaceSummaryResponse,
     EmployeeSalaryResponse,
@@ -27,6 +28,7 @@ from app.schemas.production import (
     WorkspaceDashboardResponse,
 )
 from app.schemas.registration import ErrorResponse
+from app.services.dashboard_insights_service import dashboard_insights_service
 from app.services.finance_service import finance_service
 from app.services.production_rules import TaskStatus
 from app.services.task_service import task_service
@@ -50,6 +52,16 @@ ERRORS: dict[int | str, dict[str, Any]] = {
 )
 def dashboard(context: AuthenticatedContext) -> WorkspaceDashboardResponse:
     return finance_service.workspace_dashboard(context)
+
+
+@router.get(
+    "/performance",
+    response_model=MyPerformanceResponse,
+    summary="My own work numbers, this month and last month: delivered, on time, revisions",
+    responses=ERRORS,
+)
+def performance(context: AuthenticatedContext) -> MyPerformanceResponse:
+    return dashboard_insights_service.my_performance(context)
 
 
 @router.get(
