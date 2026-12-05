@@ -21,7 +21,7 @@ export type BudgetEntryType = "INITIAL" | "TOP_UP" | "ADJUSTMENT";
 export type ReportPeriod = "all" | "today" | "this_week" | "this_month" | "previous_month" | "last_30_days" | "custom";
 
 export type NamedRef = { id: string; name: string; code: string };
-export type PersonRef = { id: string; name: string; role: AssigneeRole };
+export type PersonRef = { id: string; name: string; role: AssigneeRole; image_url?: string | null };
 export type Paged<T> = { items: T[]; page: number; page_size: number; total: number; total_pages: number };
 
 export type AdminTask = {

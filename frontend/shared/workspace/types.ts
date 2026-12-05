@@ -24,6 +24,7 @@ export type WorkerTask = {
   my_role: "ASSIGNEE" | "MONITOR" | "CLIENT_WRITE" | "CLIENT_READ";
   can_comment: boolean;
   assignee_name: string | null;
+  assignee_image_url?: string | null;
   due_date: string | null;
   is_overdue: boolean;
   my_commission: string | null;

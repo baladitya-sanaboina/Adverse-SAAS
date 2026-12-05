@@ -35,7 +35,7 @@ _TASK_COLUMNS = """
     t.assigned_at, t.started_at, t.submitted_at, t.approved_at, t.completed_at, t.cancelled_at,
     (SELECT COUNT(*) FROM task_files tf WHERE tf.task_id = t.id)::int,
     (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id)::int,
-    t.package_id, t.submission_url
+    t.package_id, t.submission_url, a.profile_image_url
 """
 _TASK_FROM = """
     FROM tasks t
@@ -137,6 +137,7 @@ class TaskRow:
     comments_count: int = 0
     package_id: UUID | None = None  # set when a monthly package covered this video
     submission_url: str | None = None  # link to the finished video, or "N/A" (2026-12-02)
+    assignee_image_url: str | None = None  # assignee's profile photo, shown on task cards
 
     @property
     def code(self) -> str:

@@ -60,6 +60,8 @@ class PersonRef(BaseModel):
     id: UUID
     name: str
     role: AssigneeType
+    # Profile photo path, when the person has one (shown instead of initials).
+    image_url: str | None = None
 
 
 class StatusHistoryResponse(BaseModel):
@@ -357,6 +359,7 @@ class WorkerTaskResponse(BaseModel):
     service_name: str
     my_role: WorkerTaskRole
     assignee_name: str | None
+    assignee_image_url: str | None = None
     due_date: date | None
     is_overdue: bool
     # Only present for a manager viewing a task assigned to them.

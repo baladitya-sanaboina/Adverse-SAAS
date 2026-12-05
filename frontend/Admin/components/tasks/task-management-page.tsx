@@ -636,6 +636,7 @@ function TaskBoard({
                       client={task.client.name}
                       priority={task.priority}
                       person={task.assignee?.name ?? null}
+                      personImage={task.assignee?.image_url}
                       dueDate={task.due_date}
                       overdue={task.is_overdue}
                       closed={CLOSED_STATUSES.includes(task.status)}

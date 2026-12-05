@@ -6,6 +6,7 @@
  * progress bar. Colours and type come from the existing theme tokens only.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { photoSrc } from "../chat/chat-types";
 import {
   CalendarDays,
   Check,
@@ -178,6 +179,25 @@ export function QuickFilters({
   );
 }
 
+/** The person's photo when they have one and it loads, otherwise their initials (owner request 2026-12-05). */
+function PersonBadge({ name, image }: { name: string | null; image?: string | null }) {
+  const src = name ? photoSrc(image) : null;
+  const [failed, setFailed] = useState("");
+  const showPhoto = Boolean(src) && failed !== src;
+  return (
+    <b aria-hidden="true" className={name ? (showPhoto ? "photo" : undefined) : "empty"}>
+      {showPhoto && src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" onError={() => setFailed(src)} />
+      ) : name ? (
+        initials(name)
+      ) : (
+        ""
+      )}
+    </b>
+  );
+}
+
 /** Board card: code (with Urgent/High flag), amount, title, client, assignee, counts and due date. */
 export function TaskCard({
   code,
@@ -186,6 +206,7 @@ export function TaskCard({
   client,
   priority,
   person,
+  personImage,
   personTitle,
   dueDate,
   overdue,
@@ -205,6 +226,8 @@ export function TaskCard({
   client: string;
   priority: TaskPriority;
   person: string | null;
+  /** Profile photo of the person, shown instead of the initials when it loads. */
+  personImage?: string | null;
   personTitle?: string;
   dueDate: string | null;
   overdue: boolean;
@@ -244,9 +267,7 @@ export function TaskCard({
       </span>
       <footer>
         <span className="production-board-person" title={personTitle ?? person ?? "Not assigned"}>
-          <b aria-hidden="true" className={person ? undefined : "empty"}>
-            {person ? initials(person) : ""}
-          </b>
+          <PersonBadge name={person} image={personImage} />
           <span className="name">{person ?? "Unassigned"}</span>
         </span>
         <span className="production-task-card-meta">
