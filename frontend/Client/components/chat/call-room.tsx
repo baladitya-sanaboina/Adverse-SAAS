@@ -60,7 +60,7 @@ import {
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { subscribeRealtime } from "@/lib/realtime";
 import { chatApi, clock, initials, jsonBody, photoSrc, type ChatMessage } from "./chat-types";
-import { audioContext, repeat, sounds, unlockSounds } from "./call-sounds";
+import { audioContext, sounds, startRingback, unlockSounds } from "./call-sounds";
 import { OrbitLoader } from "@/components/loader/orbit-loader";
 import "@/styles/call.css";
 
@@ -1095,7 +1095,7 @@ export function CallRoom({
   const ringback = alone && info?.type === "DIRECT" && call?.started_by_id === me?.id;
   useEffect(() => {
     if (!ringback) return;
-    const stop = repeat(sounds.ringback, 4000);
+    const stop = startRingback();
     const quit = window.setTimeout(stop, 45_000);
     return () => {
       stop();
