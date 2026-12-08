@@ -1,0 +1,164 @@
+"""Approve or ask for changes on submitted work (owner decisions 2026-12-08).
+
+- Admin:   POST /company/tasks/{id}/changes
+- Manager: POST /workspace/tasks/{id}/changes (the task's manager, or write access to its client)
+- Client:  GET /client-portal/reviews, POST .../{id}/approve, POST .../{id}/changes
+Each note: text, where in the video, a voice note and a screenshot (multipart form). The voice
+note and screenshot are downloaded from .../changes/{change id}/voice|image.
+"""
+
+from typing import Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, File, Form, UploadFile
+from fastapi.responses import FileResponse
+
+from app.middleware.authentication import AuthenticatedContext
+from app.schemas.authentication import AuthContext
+from app.schemas.production import (
+    AdminTaskDetailResponse,
+    ClientReviewListResponse,
+    WorkerTaskDetailResponse,
+)
+from app.schemas.registration import ErrorResponse
+from app.services.task_review_service import ChangeInput, task_review_service
+from app.services.task_service import task_service
+
+admin_router = APIRouter(prefix="/company/tasks", tags=["task-reviews"])
+staff_router = APIRouter(prefix="/workspace/tasks", tags=["task-reviews"])
+client_router = APIRouter(prefix="/client-portal/reviews", tags=["task-reviews"])
+ERRORS: dict[int | str, dict[str, Any]] = {
+    401: {"model": ErrorResponse, "description": "Authentication is required."},
+    403: {"model": ErrorResponse, "description": "You cannot do this on this task."},
+    404: {"model": ErrorResponse, "description": "The task or file was not found."},
+    409: {"model": ErrorResponse, "description": "The work is not waiting for review."},
+    413: {"model": ErrorResponse, "description": "The file is too large."},
+    422: {"model": ErrorResponse, "description": "Nothing was written or attached."},
+}
+FileKind = Literal["voice", "image"]
+
+
+def _change(
+    body: str,
+    video_timestamp: str,
+    voice: UploadFile | None,
+    seconds: int | None,
+    image: UploadFile | None,
+) -> ChangeInput:
+    # Browsers send an empty file part when nothing was chosen.
+    voice = voice if voice is not None and voice.filename else None
+    image = image if image is not None and image.filename else None
+    return ChangeInput(body, video_timestamp or None, voice, seconds, image)
+
+
+def _file(context: AuthContext, task_id: UUID, change_id: UUID, kind: str) -> FileResponse:
+    found = task_review_service.change_file(context, task_id, change_id, kind)
+    return FileResponse(found.path, media_type=found.mime, filename=found.name)
+
+
+@admin_router.post(
+    "/{task_id}/changes",
+    response_model=AdminTaskDetailResponse,
+    summary="Ask for changes on submitted work (moves it to Review)",
+    responses=ERRORS,
+)
+def admin_request_changes(
+    task_id: UUID,
+    context: AuthenticatedContext,
+    body: str = Form(""),
+    video_timestamp: str = Form(""),
+    voice_seconds: int | None = Form(None),
+    voice: UploadFile | None = File(None),
+    image: UploadFile | None = File(None),
+) -> AdminTaskDetailResponse:
+    change = _change(body, video_timestamp, voice, voice_seconds, image)
+    task_review_service.request_changes_admin(context, task_id, change)
+    return task_service.get_task(context, task_id)
+
+
+@admin_router.get(
+    "/{task_id}/changes/{change_id}/{kind}", summary="A voice note or screenshot", responses=ERRORS
+)
+def admin_change_file(
+    task_id: UUID, change_id: UUID, kind: FileKind, context: AuthenticatedContext
+) -> FileResponse:
+    return _file(context, task_id, change_id, kind)
+
+
+@staff_router.post(
+    "/{task_id}/changes",
+    response_model=WorkerTaskDetailResponse,
+    summary="The task's manager asks for changes on submitted work",
+    responses=ERRORS,
+)
+def staff_request_changes(
+    task_id: UUID,
+    context: AuthenticatedContext,
+    body: str = Form(""),
+    video_timestamp: str = Form(""),
+    voice_seconds: int | None = Form(None),
+    voice: UploadFile | None = File(None),
+    image: UploadFile | None = File(None),
+) -> WorkerTaskDetailResponse:
+    change = _change(body, video_timestamp, voice, voice_seconds, image)
+    task_review_service.request_changes_worker(context, task_id, change)
+    return task_service.get_worker_task(context, task_id)
+
+
+@staff_router.get(
+    "/{task_id}/changes/{change_id}/{kind}", summary="A voice note or screenshot", responses=ERRORS
+)
+def staff_change_file(
+    task_id: UUID, change_id: UUID, kind: FileKind, context: AuthenticatedContext
+) -> FileResponse:
+    return _file(context, task_id, change_id, kind)
+
+
+@client_router.get(
+    "",
+    response_model=ClientReviewListResponse,
+    summary="My videos waiting for my review or being changed (no prices, no editor names)",
+    responses=ERRORS,
+)
+def client_reviews(context: AuthenticatedContext) -> ClientReviewListResponse:
+    return task_review_service.client_reviews(context)
+
+
+@client_router.post(
+    "/{task_id}/approve",
+    response_model=ClientReviewListResponse,
+    summary="Approve my video",
+    responses=ERRORS,
+)
+def client_approve(task_id: UUID, context: AuthenticatedContext) -> ClientReviewListResponse:
+    task_review_service.approve_client(context, task_id)
+    return task_review_service.client_reviews(context)
+
+
+@client_router.post(
+    "/{task_id}/changes",
+    response_model=ClientReviewListResponse,
+    summary="Ask for changes on my video",
+    responses=ERRORS,
+)
+def client_request_changes(
+    task_id: UUID,
+    context: AuthenticatedContext,
+    body: str = Form(""),
+    video_timestamp: str = Form(""),
+    voice_seconds: int | None = Form(None),
+    voice: UploadFile | None = File(None),
+    image: UploadFile | None = File(None),
+) -> ClientReviewListResponse:
+    change = _change(body, video_timestamp, voice, voice_seconds, image)
+    task_review_service.request_changes_client(context, task_id, change)
+    return task_review_service.client_reviews(context)
+
+
+@client_router.get(
+    "/{task_id}/changes/{change_id}/{kind}", summary="My voice note or screenshot", responses=ERRORS
+)
+def client_change_file(
+    task_id: UUID, change_id: UUID, kind: FileKind, context: AuthenticatedContext
+) -> FileResponse:
+    return _file(context, task_id, change_id, kind)

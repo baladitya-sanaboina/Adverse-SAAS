@@ -17,6 +17,7 @@ import {
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { Field, Panel, TableSkeleton } from "../production/production-ui";
+import { ChangesBadge, ChangesPanel } from "../production/changes-panel";
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -348,6 +349,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
                             dragging={dragging?.id === task.id}
                             draggable={task.allowed_statuses.length > 0}
                             onOpen={() => open(task.id)}
+                            changesRound={task.changes_open ? task.change_round : null}
                             onDragStart={(event) => {
                               event.dataTransfer.effectAllowed = "move";
                               event.dataTransfer.setData("text/plain", task.id);
@@ -479,6 +481,7 @@ function TaskDetail({
           <>
             <em className={statusTone(task.status)}>{STATUS_LABELS[task.status]}</em>
             {task.is_overdue && <em className="overdue">Overdue</em>}
+            <ChangesBadge round={task.change_round} open={task.changes_open} />
             <em>{ROLE_TEXT[task.my_role]}</em>
             <em>{PRIORITY_LABELS[task.priority]} priority</em>
           </>
@@ -492,6 +495,23 @@ function TaskDetail({
       <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
         <FinishedVideoFacts url={task.submission_url} status={task.status} />
       </Panel>
+      <ChangesPanel<WorkerTaskDetail>
+        changes={task.changes ?? []}
+        fileBase={`/api/workspace/tasks/${task.id}/changes`}
+        postUrl={task.can_request_changes ? `/api/workspace/tasks/${task.id}/changes` : null}
+        description={
+          task.changes_open && task.my_role === "ASSIGNEE"
+            ? "Make these changes, then resubmit the task below."
+            : task.can_request_changes
+              ? "Asking for changes moves the task to Review and tells the person doing it."
+              : undefined
+        }
+        onSaved={(next) => {
+          setTask(next);
+          onNotice("Changes sent. The person doing the work has been told.");
+          onChanged();
+        }}
+      />
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">
@@ -605,7 +625,10 @@ function StatusPanel({
   onSaved: (task: WorkerTaskDetail, message: string) => void;
 }) {
   const canSubmit = task.allowed_statuses.includes("SUBMITTED");
-  const [target, setTarget] = useState(startSubmit && canSubmit ? "SUBMITTED" : "");
+  // Changes asked (2026-12-08): from Review the only step is to resubmit the fixed work.
+  const fixing = task.status === "REVIEW" && Boolean(task.changes_open) && canSubmit;
+  const [target, setTarget] = useState((startSubmit || fixing) && canSubmit ? "SUBMITTED" : "");
+  const resubmit = fixing && target === "SUBMITTED";
   const [link, setLink] = useState("");
   const [linkProblem, setLinkProblem] = useState("");
   const [note, setNote] = useState("");
@@ -629,7 +652,12 @@ function StatusPanel({
           ...(target === "SUBMITTED" ? { submission_url: link.trim() } : {}),
         },
       });
-      onSaved(result, `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`);
+      onSaved(
+        result,
+        resubmit
+          ? "Resubmitted. The client has been told the changes are done."
+          : `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`,
+      );
     } catch (requestError) {
       setError(errorText(requestError, "Unable to change the status."));
     } finally {
@@ -645,9 +673,11 @@ function StatusPanel({
       description={
         task.my_role === "CLIENT_READ"
           ? "You can view this client's work; the people on it change its status."
-          : task.my_role === "ASSIGNEE"
-            ? "Submit your work when it is ready. Only the Admin approves it."
-            : "You can only change the status. Only the Admin approves work."
+          : fixing
+            ? "Changes were asked. Fix the work, add the new link and resubmit."
+            : task.my_role === "ASSIGNEE"
+              ? "Submit your work when it is ready. The client approves it or asks for changes."
+              : "You can only change the status. The client or the Admin approves work."
       }
     >
       <div className="production-panel-body">
@@ -697,7 +727,7 @@ function StatusPanel({
                 onClick={() => void submit()}
               >
                 {saving && <RefreshCw className="spin" />}
-                {saving ? "Saving…" : "Update status"}
+                {saving ? "Saving…" : resubmit ? "Resubmit" : "Update status"}
               </button>
             </div>
           </>

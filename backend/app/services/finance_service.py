@@ -103,6 +103,7 @@ from app.services.production_rules import (
 )
 from app.services.task_events import money_text
 from app.services.task_service import WORKER_ROLES, TaskService
+from app.services.whatsapp_service import whatsapp_service
 
 logger = logging.getLogger(__name__)
 ZERO = Decimal("0.00")
@@ -868,6 +869,18 @@ class FinanceService:
             mailbox_user=request.user_id,
             attachments=self._payslip_attachment(company_id, request.user_id, payment.period_month),
         )
+        # WhatsApp to the employee's own number only (owner request 2026-12-08).
+        whatsapp_service.send_template(
+            company_id,
+            "salary_paid",
+            [
+                payment.employee_name,
+                money_text(payment.amount, payment.currency),
+                f"{payment.period_month:%B %Y}",
+            ],
+            user_id=request.user_id,
+            once_key=f"wa-salary:{payment_id}",
+        )
         return payment
 
     def _payslip_attachment(
@@ -987,6 +1000,17 @@ class FinanceService:
                 once_key=f"receipt:{payment.id}",
                 mailbox_user=notification_service.client_user(company_id, client_id),
             )
+            whatsapp_service.send_template(
+                company_id,
+                "payment_received",
+                [
+                    payment.client.name,
+                    money_text(payment.amount, payment.currency),
+                    f"{payment.received_on:%d %b %Y}",
+                ],
+                user_id=notification_service.client_user(company_id, client_id),
+                once_key=f"wa-receipt:{payment.id}",
+            )
         except Exception:  # noqa: BLE001
             logger.warning("Payment receipt mail failed", exc_info=True)
 
@@ -1053,6 +1077,13 @@ class FinanceService:
                 once_key=f"topup:{payout.id}",
                 attachments=attachments,
                 mailbox_user=manager_id,
+            )
+            whatsapp_service.send_template(
+                company_id,
+                "topup_received",
+                [person, money_text(payout.amount, payout.currency), f"{payout.paid_on:%d %b %Y}"],
+                user_id=manager_id,
+                once_key=f"wa-topup:{payout.id}",
             )
         except Exception:  # noqa: BLE001
             logger.warning("Top-up mail failed", exc_info=True)

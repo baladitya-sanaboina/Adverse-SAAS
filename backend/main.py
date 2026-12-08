@@ -62,10 +62,14 @@ from app.api.role_management import router as role_management_router
 from app.api.service_pricing import router as service_pricing_router
 from app.api.subscription_management import router as subscription_management_router
 from app.api.task_drafts import router as task_drafts_router
+from app.api.task_reviews import admin_router as task_reviews_admin_router
+from app.api.task_reviews import client_router as task_reviews_client_router
+from app.api.task_reviews import staff_router as task_reviews_staff_router
 from app.api.tasks import router as tasks_router
 from app.api.tenant import router as tenant_router
 from app.api.user_assignments import router as user_assignments_router
 from app.api.users import router as users_router
+from app.api.whatsapp import router as whatsapp_router
 from app.api.workspace import portal_router as client_portal_router
 from app.api.workspace import router as workspace_router
 from app.core.settings import settings
@@ -372,6 +376,12 @@ app.include_router(crm_router, prefix=settings.api_prefix)
 app.include_router(audit_logs_router, prefix=settings.api_prefix)
 app.include_router(applications_router, prefix=settings.api_prefix)
 app.include_router(public_applications_router, prefix=settings.api_prefix)
+# Meta's WhatsApp webhook (2026-12-08): called by Meta, no login, signature-checked.
+app.include_router(whatsapp_router, prefix=settings.api_prefix)
+# Approve / ask for changes on submitted work (2026-12-08).
+app.include_router(task_reviews_admin_router, prefix=settings.api_prefix)
+app.include_router(task_reviews_staff_router, prefix=settings.api_prefix)
+app.include_router(task_reviews_client_router, prefix=settings.api_prefix)
 # Public logos and profile pictures. The folder only appears after the first upload, and a
 # missing folder made every /storage request a 500, so create it up front.
 PUBLIC_STORAGE = Path("storage")
@@ -404,6 +414,7 @@ app.add_middleware(
         f"{settings.api_prefix}/leads",
         f"{settings.api_prefix}/opportunities",
         f"{settings.api_prefix}/crm",
+        f"{settings.api_prefix}/webhooks/whatsapp",
     },
     exempt_paths={
         f"{settings.api_prefix}/health",

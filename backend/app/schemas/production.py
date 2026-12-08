@@ -235,6 +235,24 @@ class PriceChangeResponse(BaseModel):
     created_at: datetime
 
 
+class TaskChangeResponse(BaseModel):
+    """One note in a round of changes. The voice note and screenshot are fetched separately."""
+
+    id: UUID
+    round: int
+    requested_by_name: str
+    requested_by_role: Literal["CLIENT", "ADMIN", "MANAGER"]
+    body: str
+    video_timestamp: str | None = None
+    has_voice: bool = False
+    voice_seconds: int | None = None
+    voice_transcript: str | None = None
+    has_image: bool = False
+    image_name: str | None = None
+    created_at: datetime
+    resolved_at: datetime | None = None
+
+
 class AdminTaskResponse(BaseModel):
     id: UUID
     code: str
@@ -272,6 +290,9 @@ class AdminTaskResponse(BaseModel):
     approved_at: datetime | None
     completed_at: datetime | None
     cancelled_at: datetime | None
+    # Changes asked on submitted work (owner request 2026-12-08).
+    change_round: int = 0
+    changes_open: bool = False
 
 
 class TaskAssets(BaseModel):
@@ -296,6 +317,8 @@ class AdminTaskDetailResponse(AdminTaskResponse):
     deletable: bool = False
     # The links, script and notes the video came with; None when it was made on the Tasks page.
     assets: TaskAssets | None = None
+    changes: list[TaskChangeResponse] = []
+    can_request_changes: bool = False
 
 
 class TaskDeleteCodeResponse(BaseModel):
@@ -375,6 +398,28 @@ class WorkerTaskResponse(BaseModel):
     submitted_at: datetime | None
     approved_at: datetime | None
     completed_at: datetime | None
+    change_round: int = 0
+    changes_open: bool = False
+
+
+class ClientReviewItem(BaseModel):
+    """A video waiting for the client: no prices, no editor names, no internal notes."""
+
+    id: UUID
+    code: str
+    title: str
+    service_name: str
+    status: TaskStatus
+    submission_url: str | None = None
+    submitted_at: datetime | None = None
+    change_round: int = 0
+    changes_open: bool = False
+    # Only the client's own notes; the team's internal changes are never shown to the client.
+    changes: list[TaskChangeResponse] = []
+
+
+class ClientReviewListResponse(BaseModel):
+    items: list[ClientReviewItem]
 
 
 class ClientAccessPerson(BaseModel):
@@ -420,6 +465,8 @@ class WorkerTaskDetailResponse(WorkerTaskResponse):
     comments: list[TaskCommentResponse]
     files: list[TaskFileResponse]
     assets: TaskAssets | None = None
+    changes: list[TaskChangeResponse] = []
+    can_request_changes: bool = False
 
 
 class WorkerTaskListResponse(BaseModel):

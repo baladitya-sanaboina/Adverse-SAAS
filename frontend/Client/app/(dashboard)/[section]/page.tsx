@@ -7,6 +7,7 @@ import { BillingPage } from "@/components/billing/billing-page";
 import { ContentCalendarPage } from "@/components/calendar/content-calendar";
 import { CampaignsPage } from "@/components/campaigns/campaigns-page";
 import { NotificationsPage } from "@/components/notifications/notification-center";
+import { ReviewsPage } from "@/components/reviews/reviews-page";
 
 const errors: Record<string, string> = {
   "401": "Unauthorized",
@@ -22,6 +23,7 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
   if (section === "notifications") return <NotificationsPage />;
   if (section === "chat") return <ChatPage role="CLIENT" />;
   if (section === "billing") return <BillingPage />;
+  if (section === "reviews") return <ReviewsPage />;
   if (section === "calendar") return <ContentCalendarPage role="CLIENT" />;
   if (section === "campaigns") return <CampaignsPage />;
   if (errors[section]) return <ErrorState code={section} title={errors[section]} />;

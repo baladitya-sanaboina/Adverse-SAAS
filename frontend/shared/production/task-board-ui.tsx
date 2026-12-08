@@ -219,6 +219,7 @@ export function TaskCard({
   onOpen,
   onDragStart,
   onDragEnd,
+  changesRound,
 }: {
   code: string;
   service: string;
@@ -240,6 +241,8 @@ export function TaskCard({
   onOpen: () => void;
   onDragStart: (event: DragEvent<HTMLButtonElement>) => void;
   onDragEnd: () => void;
+  /** Open round of changes asked on this work (2026-12-08); shown as "Changes · R2". */
+  changesRound?: number | null;
 }) {
   const flagged = priority === "URGENT" || priority === "HIGH";
   return (
@@ -258,6 +261,11 @@ export function TaskCard({
           {flagged && (
             <em className={`production-priority priority-${priority.toLowerCase()}`}>{PRIORITY_LABELS[priority]}</em>
           )}
+          {changesRound ? (
+            <em className="production-priority priority-urgent" title="Changes requested">
+              Changes · R{changesRound}
+            </em>
+          ) : null}
         </small>
         {amount && <span className="production-task-card-amount">{amount}</span>}
       </span>

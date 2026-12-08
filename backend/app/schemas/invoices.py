@@ -163,6 +163,10 @@ class InvoiceSendResponse(BaseModel):
     message: str
 
 
+class InvoiceWhatsAppResponse(BaseModel):
+    message: str
+
+
 class InvoiceListResponse(BaseModel):
     items: list[InvoiceResponse]
     page: int

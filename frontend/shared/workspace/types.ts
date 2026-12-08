@@ -3,6 +3,7 @@ import type {
   ManagerPayout,
   SalaryPayment,
   StatusHistory,
+  TaskChange,
   TaskComment,
   TaskFile,
   TaskPriority,
@@ -38,12 +39,16 @@ export type WorkerTask = {
   submitted_at: string | null;
   approved_at: string | null;
   completed_at: string | null;
+  change_round?: number;
+  changes_open?: boolean;
 };
 
 export type WorkerTaskDetail = WorkerTask & {
   status_history: StatusHistory[];
   comments: TaskComment[];
   files: TaskFile[];
+  changes?: TaskChange[];
+  can_request_changes?: boolean;
   /** What came with the video from the content calendar (2026-12-03). */
   assets?: import("../production/task-board-ui").TaskAssets | null;
 };

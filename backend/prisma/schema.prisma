@@ -112,6 +112,7 @@ model Company {
   taskStatusHistory   TaskStatusHistory[]
   taskPriceChanges    TaskPriceChange[]
   taskComments        TaskComment[]
+  taskChangeRequests  TaskChangeRequest[]
   notifications       Notification[]
   invoices            Invoice[]
   invoiceCounter      InvoiceCounter?
@@ -648,6 +649,8 @@ model User {
   language                String                   @default("en")
   themePreference         String                   @default("system") @map("theme_preference")
   emailNotifications      Boolean                  @default(true) @map("email_notifications")
+  /// WhatsApp messages on or off for this person (owner request 2026-12-08).
+  whatsappNotifications   Boolean                  @default(true) @map("whatsapp_notifications")
   failedLoginAttempts     Int                      @default(0) @map("failed_login_attempts")
   lockedUntil             DateTime?                @map("locked_until")
   company                 Company?                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -685,6 +688,7 @@ model User {
   taskStatusChanges       TaskStatusHistory[]      @relation("TaskStatusActor")
   taskPriceChanges        TaskPriceChange[]        @relation("TaskPriceActor")
   taskComments            TaskComment[]            @relation("TaskCommentAuthor")
+  taskChangeRequests      TaskChangeRequest[]      @relation("TaskChangeRequester")
   notifications           Notification[]           @relation("NotificationRecipient")
   invoicesCreated         Invoice[]                @relation("InvoiceCreator")
   clientPackagesCreated   ClientPackage[]          @relation("ClientPackageCreator")
@@ -1458,6 +1462,9 @@ model Task {
   statusHistory      TaskStatusHistory[]
   priceChanges       TaskPriceChange[]
   comments           TaskComment[]
+  changeRequests     TaskChangeRequest[]
+  /// When the client was reminded about this submission (one reminder 30 minutes after submit).
+  clientRemindedAt   DateTime?              @map("client_reminded_at")
   files              TaskFile[]
   invoiceLines       InvoiceLine[]
   calendarEntries    ContentCalendarEntry[]
@@ -1548,6 +1555,74 @@ model TaskComment {
 
   @@index([taskId, createdAt])
   @@map("task_comments")
+}
+
+/// Changes asked for on submitted work (owner request 2026-12-08): by the client or the team.
+/// One round per Submitted -> Review; notes added while the round is open join it. A round is
+/// resolved when the assignee resubmits.
+model TaskChangeRequest {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  taskId          String    @map("task_id") @db.Uuid
+  round           Int
+  requestedById   String    @map("requested_by_id") @db.Uuid
+  /// CLIENT, ADMIN or MANAGER. Only CLIENT notes are shown back to the client.
+  requestedByRole String    @map("requested_by_role") @db.VarChar(12)
+  body            String    @default("")
+  /// Where in the video, as typed ("0:42").
+  videoTimestamp  String?   @map("video_timestamp") @db.VarChar(20)
+  voicePath       String?   @map("voice_path")
+  voiceMime       String?   @map("voice_mime") @db.VarChar(100)
+  voiceSeconds    Int?      @map("voice_seconds")
+  voiceTranscript String?   @map("voice_transcript")
+  imagePath       String?   @map("image_path")
+  imageMime       String?   @map("image_mime") @db.VarChar(100)
+  imageName       String?   @map("image_name") @db.VarChar(255)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  resolvedAt      DateTime? @map("resolved_at")
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  task            Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  requestedBy     User      @relation("TaskChangeRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt])
+  @@index([companyId, createdAt])
+  @@map("task_change_requests")
+}
+
+/// Every WhatsApp message the app sends (owner request 2026-12-08), with Meta's delivery status.
+/// QUEUED (waiting, e.g. quiet hours) -> SENT -> DELIVERED -> READ, or FAILED / SKIPPED.
+model WhatsappMessage {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String?   @map("company_id") @db.Uuid
+  userId      String?   @map("user_id") @db.Uuid
+  toPhone     String    @map("to_phone") @db.VarChar(20)
+  /// Our template key (see whatsapp_templates.py); TEXT / AUDIO for free-form replies.
+  template    String    @db.VarChar(64)
+  payload     Json      @default("{}")
+  status      String    @default("QUEUED") @db.VarChar(12)
+  waMessageId String?   @unique @map("wa_message_id") @db.VarChar(128)
+  error       String?
+  onceKey     String?   @unique @map("once_key") @db.VarChar(200)
+  attempts    Int       @default(0)
+  sendAfter   DateTime  @default(now()) @map("send_after")
+  sentAt      DateTime? @map("sent_at")
+  deliveredAt DateTime? @map("delivered_at")
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @default(now()) @map("updated_at")
+
+  @@index([status, sendAfter])
+  @@index([companyId, createdAt])
+  @@map("whatsapp_messages")
+}
+
+/// When each number last wrote to us: WhatsApp allows free-form messages (like a voice note)
+/// only within 24 hours of that.
+model WhatsappContact {
+  phone         String   @id @db.VarChar(20)
+  lastInboundAt DateTime @map("last_inbound_at")
+
+  @@map("whatsapp_contacts")
 }
 
 model TaskFile {
