@@ -61,6 +61,9 @@ export type AdminTask = {
   approved_at: string | null;
   completed_at: string | null;
   cancelled_at: string | null;
+  /** Rounds of changes asked on submitted work (owner request 2026-12-08). */
+  change_round?: number;
+  changes_open?: boolean;
 };
 
 export type StatusHistory = {
@@ -113,6 +116,8 @@ export type AdminTaskDetail = AdminTask & {
   deletable?: boolean;
   /** What came with the video from the content calendar (2026-12-03). */
   assets?: import("@loopless-shared/production/task-board-ui").TaskAssets | null;
+  changes?: import("@loopless-shared/production/types").TaskChange[];
+  can_request_changes?: boolean;
 };
 
 export type BudgetCheck = {

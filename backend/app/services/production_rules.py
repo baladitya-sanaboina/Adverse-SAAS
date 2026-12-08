@@ -76,8 +76,12 @@ def is_billable(status: str) -> bool:
     return status in BILLABLE_STATUSES
 
 
-def allowed_transitions(role: TaskActorRole, current: str, has_assignee: bool) -> list[str]:
-    """Statuses the given actor may move a task to from its current status."""
+def allowed_transitions(
+    role: TaskActorRole, current: str, has_assignee: bool, changes_open: bool = False
+) -> list[str]:
+    """Statuses the given actor may move a task to from its current status.
+    `changes_open`: the task is in Review because changes were asked (owner request 2026-12-08);
+    the people doing the work may then resubmit it (Review -> Submitted)."""
     if role == "ADMIN":
         options: list[str] = []
         for status in ALL_STATUSES:
@@ -92,7 +96,10 @@ def allowed_transitions(role: TaskActorRole, current: str, has_assignee: bool) -
     if role == "CLIENT_READ":
         return []
     table = _ASSIGNEE_TRANSITIONS if role == "ASSIGNEE" else _MONITOR_TRANSITIONS
-    return sorted(table.get(current, frozenset()), key=ALL_STATUSES.index)
+    allowed = set(table.get(current, frozenset()))
+    if current == "REVIEW" and changes_open:
+        allowed.add("SUBMITTED")
+    return sorted(allowed, key=ALL_STATUSES.index)
 
 
 def access_allows(level: str | None, needed: str) -> bool:
@@ -100,8 +107,10 @@ def access_allows(level: str | None, needed: str) -> bool:
     return level is not None and ACCESS_RANK.get(level, 0) >= ACCESS_RANK[needed]
 
 
-def can_transition(role: TaskActorRole, current: str, target: str, has_assignee: bool) -> bool:
-    return target in allowed_transitions(role, current, has_assignee)
+def can_transition(
+    role: TaskActorRole, current: str, target: str, has_assignee: bool, changes_open: bool = False
+) -> bool:
+    return target in allowed_transitions(role, current, has_assignee, changes_open)
 
 
 def status_timestamp_updates(

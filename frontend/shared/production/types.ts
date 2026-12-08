@@ -61,6 +61,26 @@ export type AdminTask = {
   approved_at: string | null;
   completed_at: string | null;
   cancelled_at: string | null;
+  /** Rounds of changes asked on submitted work (owner request 2026-12-08). */
+  change_round?: number;
+  changes_open?: boolean;
+};
+
+/** One note in a round of changes; its voice note and screenshot are fetched by URL. */
+export type TaskChange = {
+  id: string;
+  round: number;
+  requested_by_name: string;
+  requested_by_role: "CLIENT" | "ADMIN" | "MANAGER";
+  body: string;
+  video_timestamp: string | null;
+  has_voice: boolean;
+  voice_seconds: number | null;
+  voice_transcript: string | null;
+  has_image: boolean;
+  image_name: string | null;
+  created_at: string;
+  resolved_at: string | null;
 };
 
 export type StatusHistory = {
@@ -96,6 +116,8 @@ export type AdminTaskDetail = AdminTask & {
   price_changes: PriceChange[];
   comments: TaskComment[];
   files: TaskFile[];
+  changes?: TaskChange[];
+  can_request_changes?: boolean;
 };
 
 export type BudgetCheck = {

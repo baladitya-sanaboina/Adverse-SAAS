@@ -20,7 +20,7 @@ type Profile = {
   last_name: string | null;
   phone_number: string | null;
   profile_image_url: string | null;
-  settings: { timezone: string; language: string; theme_preference: string; email_notifications: boolean };
+  settings: { timezone: string; language: string; theme_preference: string; email_notifications: boolean; whatsapp_notifications?: boolean };
 };
 const passwordError = (value: string) =>
   value.length >= 12 && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value)
@@ -39,6 +39,7 @@ export function ProfilePage({ initialTab = "profile" }: { initialTab?: Tab }) {
     language: "en",
     theme_preference: "system",
     email_notifications: true,
+    whatsapp_notifications: true,
   });
   const [passwords, setPasswords] = useState({ current_password: "", new_password: "", confirm_password: "" });
   const [visiblePasswords, setVisiblePasswords] = useState<Record<PasswordField, boolean>>({
@@ -354,6 +355,17 @@ export function ProfilePage({ initialTab = "profile" }: { initialTab?: Tab }) {
                               type="checkbox"
                               checked={form.email_notifications}
                               onChange={(e) => setForm({ ...form, email_notifications: e.target.checked })}
+                            />
+                          </label>
+                          <label className="profile-setting-row profile-notification-row">
+                            <span>
+                              <b>WhatsApp notifications</b>
+                              <small>Get work, invoice and payment updates on WhatsApp. Mail still comes when this is off.</small>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={form.whatsapp_notifications}
+                              onChange={(e) => setForm({ ...form, whatsapp_notifications: e.target.checked })}
                             />
                           </label>
                         </div>

@@ -35,7 +35,10 @@ _TASK_COLUMNS = """
     t.assigned_at, t.started_at, t.submitted_at, t.approved_at, t.completed_at, t.cancelled_at,
     (SELECT COUNT(*) FROM task_files tf WHERE tf.task_id = t.id)::int,
     (SELECT COUNT(*) FROM task_comments tc WHERE tc.task_id = t.id)::int,
-    t.package_id, t.submission_url, a.profile_image_url
+    t.package_id, t.submission_url, a.profile_image_url,
+    (SELECT COALESCE(MAX(r.round), 0) FROM task_change_requests r WHERE r.task_id = t.id)::int,
+    EXISTS (SELECT 1 FROM task_change_requests r WHERE r.task_id = t.id AND r.resolved_at IS NULL),
+    t.client_reminded_at
 """
 _TASK_FROM = """
     FROM tasks t
@@ -72,6 +75,7 @@ _UPDATABLE_COLUMNS = frozenset(
         "completed_at",
         "cancelled_at",
         "submission_url",
+        "client_reminded_at",
     }
 )
 _ENUM_CASTS = {
@@ -138,6 +142,9 @@ class TaskRow:
     package_id: UUID | None = None  # set when a monthly package covered this video
     submission_url: str | None = None  # link to the finished video, or "N/A" (2026-12-02)
     assignee_image_url: str | None = None  # assignee's profile photo, shown on task cards
+    change_round: int = 0  # how many rounds of changes were asked (2026-12-08)
+    changes_open: bool = False  # in Review with changes asked and not yet resubmitted
+    client_reminded_at: datetime | None = None  # the one reminder for this submission
 
     @property
     def code(self) -> str:
@@ -265,6 +272,21 @@ class TaskRepository:
             )
             row = cursor.fetchone()
             return ClientRef(*row) if row else None
+
+    def user_app_role(self, user_id: UUID) -> str:
+        """ADMIN, MANAGER, EMPLOYEE or CLIENT: the app this person signs in to."""
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT r.code FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = %s",
+                (user_id,),
+            )
+            row = cursor.fetchone()
+        code = str(row[0]) if row else ""
+        return {
+            "COMPANY_MANAGER": "MANAGER",
+            "COMPANY_EMPLOYEE": "EMPLOYEE",
+            "COMPANY_CLIENT": "CLIENT",
+        }.get(code, "ADMIN")
 
     def get_client_for_user(self, company_id: UUID, user_id: UUID) -> ClientRef | None:
         """The client this login belongs to. A login whose client was never linked (owner report

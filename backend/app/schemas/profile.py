@@ -10,6 +10,8 @@ class ProfileSettings(BaseModel):
     language: str
     theme_preference: str
     email_notifications: bool
+    # WhatsApp messages on or off (owner request 2026-12-08).
+    whatsapp_notifications: bool = True
 
 
 class ProfileResponse(CurrentUserResponse):
@@ -30,6 +32,8 @@ class UpdateProfileRequest(BaseModel):
     language: str = Field(default="en", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
     theme_preference: Literal["system", "light", "dark"] = "system"
     email_notifications: bool = True
+    # None keeps the current switch (older pages do not send it).
+    whatsapp_notifications: bool | None = None
 
 
 class ChangePasswordRequest(BaseModel):

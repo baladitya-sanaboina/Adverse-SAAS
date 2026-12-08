@@ -53,6 +53,7 @@ class ProfileService:
                 language=details.language,
                 theme_preference=details.theme_preference,
                 email_notifications=details.email_notifications,
+                whatsapp_notifications=details.whatsapp_notifications,
             ),
         )
 

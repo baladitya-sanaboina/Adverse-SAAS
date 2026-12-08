@@ -1,0 +1,342 @@
+"""Approve or ask for changes on submitted work (owner decisions 2026-12-08).
+
+The flow, agreed with the owner:
+  Submitted -> the client hears straight away (mail, mailbox, WhatsApp) and may Approve
+  (-> Approved) or Request changes (-> Review, "Changes requested · Round N"). The admin, and
+  the task's manager, may ask for changes too; the client never sees the team's own notes.
+  In Review the assignee fixes the work and resubmits (Review -> Submitted), which closes the
+  round. One reminder goes to the client 30 minutes after a submission they have not answered.
+
+Each note may carry text, where in the video ("0:42"), a voice note and a screenshot.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import UploadFile
+
+from app.repositories.task_change_repository import NewChange, TaskChangeRepository
+from app.repositories.task_repository import TaskMutation, TaskRow
+from app.schemas.authentication import AuthContext
+from app.schemas.production import (
+    ClientReviewItem,
+    ClientReviewListResponse,
+    TaskStatusChangeRequest,
+)
+from app.services.authentication_service import AuthenticationError
+from app.services.task_events import review_url
+from app.services.task_service import TaskService, _not_found, task_service
+from app.services.whatsapp_service import whatsapp_service
+
+logger = logging.getLogger(__name__)
+
+REVIEWABLE = ("SUBMITTED", "REVIEW")
+MAX_VOICE_BYTES = 25 * 1024 * 1024
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+REMINDER_MINUTES = 30
+
+
+@dataclass(frozen=True)
+class ChangeInput:
+    body: str = ""
+    video_timestamp: str | None = None
+    voice: UploadFile | None = None
+    voice_seconds: int | None = None
+    image: UploadFile | None = None
+
+
+@dataclass(frozen=True)
+class ChangeFile:
+    path: Path
+    mime: str
+    name: str
+
+
+def _summary(change: ChangeInput) -> str:
+    """One line for the messages: the text, where in the video, and what is attached."""
+    parts = []
+    if change.video_timestamp:
+        parts.append(f"At {change.video_timestamp}:")
+    parts.append(change.body or "(no text)")
+    if change.voice is not None:
+        parts.append("· Voice note attached, listen in the task.")
+    if change.image is not None:
+        parts.append("· Screenshot attached.")
+    return " ".join(parts)
+
+
+def _check_upload(upload: UploadFile | None, kind: str, limit: int) -> None:
+    if upload is None:
+        return
+    mime = (upload.content_type or "").lower()
+    if not mime.startswith(f"{kind}/"):
+        label = "a voice recording" if kind == "audio" else "an image"
+        raise AuthenticationError(422, "WRONG_FILE_TYPE", f"Please attach {label}.")
+    size = getattr(upload, "size", None)
+    if size is not None and size > limit:
+        raise AuthenticationError(
+            413, "FILE_TOO_LARGE", f"The file can be at most {limit // (1024 * 1024)} MB."
+        )
+
+
+class TaskReviewService:
+    def __init__(
+        self, tasks: TaskService | None = None, changes: TaskChangeRepository | None = None
+    ):
+        self.tasks = tasks or task_service
+        self.changes = changes or TaskChangeRepository()
+
+    # -- who may ask ------------------------------------------------------------------------
+
+    def _client(self, context: AuthContext) -> tuple[UUID, UUID]:
+        """(company id, client id) for a client login."""
+        if context.role != "COMPANY_CLIENT" or context.company_id is None:
+            raise AuthenticationError(403, "CLIENT_REQUIRED", "Only client accounts can do this.")
+        client = self.tasks.repository.get_client_for_user(context.company_id, context.user_id)
+        if client is None:
+            raise AuthenticationError(
+                404,
+                "CLIENT_PROFILE_NOT_LINKED",
+                "This login is not linked to a client profile yet. Please contact the agency.",
+            )
+        return context.company_id, client.id
+
+    def _client_task(self, company_id: UUID, client_id: UUID, task_id: UUID) -> TaskRow:
+        row = self.tasks.repository.get_task(company_id, task_id)
+        if row is None or row.client_id != client_id:
+            raise _not_found()
+        return row
+
+    def request_changes_admin(
+        self, context: AuthContext, task_id: UUID, change: ChangeInput
+    ) -> None:
+        company_id = self.tasks._admin(context, "EDIT")
+        self._request(company_id, task_id, context.user_id, "ADMIN", change)
+
+    def request_changes_worker(
+        self, context: AuthContext, task_id: UUID, change: ChangeInput
+    ) -> None:
+        company_id, _ = self.tasks._worker(context)
+        _, role = self.tasks._load_for_worker(company_id, context.user_id, task_id)
+        if role not in ("MONITOR", "CLIENT_WRITE"):
+            raise AuthenticationError(
+                403,
+                "CHANGES_NOT_ALLOWED",
+                "Only the task's manager or the Admin can ask for changes on this work.",
+            )
+        self._request(company_id, task_id, context.user_id, "MANAGER", change)
+
+    def request_changes_client(
+        self, context: AuthContext, task_id: UUID, change: ChangeInput
+    ) -> None:
+        company_id, client_id = self._client(context)
+        self._client_task(company_id, client_id, task_id)
+        self._request(company_id, task_id, context.user_id, "CLIENT", change)
+
+    # -- asking for changes -----------------------------------------------------------------
+
+    def _request(
+        self, company_id: UUID, task_id: UUID, actor_id: UUID, kind: str, change: ChangeInput
+    ) -> None:
+        body = change.body.strip()[:5000]
+        stamp = (change.video_timestamp or "").strip()[:20] or None
+        if not body and change.voice is None and change.image is None:
+            raise AuthenticationError(
+                422, "CHANGES_EMPTY", "Write what to change, or add a voice note or screenshot."
+            )
+        _check_upload(change.voice, "audio", MAX_VOICE_BYTES)
+        _check_upload(change.image, "image", MAX_IMAGE_BYTES)
+        voice = self.tasks.storage.save(company_id, task_id, change.voice) if change.voice else None
+        image = self.tasks.storage.save(company_id, task_id, change.image) if change.image else None
+        state: dict[str, int] = {}
+
+        def plan(row: TaskRow) -> TaskMutation:
+            if row.status not in REVIEWABLE:
+                raise AuthenticationError(
+                    409, "NOT_WAITING_FOR_REVIEW", "Changes can be asked only on submitted work."
+                )
+            # Notes added while a round is still open join it; otherwise a new round starts.
+            open_round = row.status == "REVIEW" and row.changes_open
+            state["round"] = row.change_round if open_round else row.change_round + 1
+            if row.status == "SUBMITTED":
+                return TaskMutation(
+                    updates={"status": "REVIEW"},
+                    status_change=(
+                        "SUBMITTED",
+                        "REVIEW",
+                        f"Changes requested (round {state['round']})",
+                    ),
+                )
+            return TaskMutation()
+
+        try:
+            self.tasks._mutate(company_id, task_id, actor_id, plan)
+            change_id = self.changes.add(
+                company_id,
+                task_id,
+                NewChange(
+                    round=state["round"],
+                    requested_by_id=actor_id,
+                    requested_by_role=kind,
+                    body=body,
+                    video_timestamp=stamp,
+                    voice_path=voice.storage_path if voice else None,
+                    voice_mime=voice.mime_type if voice else None,
+                    voice_seconds=change.voice_seconds,
+                    image_path=image.storage_path if image else None,
+                    image_mime=image.mime_type if image else None,
+                    image_name=image.file_name if image else None,
+                ),
+            )
+        except BaseException:
+            for stored in (voice, image):
+                if stored is not None:
+                    self.tasks.storage.delete(stored.storage_path)
+            raise
+        self.tasks.events.changes_requested(
+            company_id,
+            task_id,
+            actor_id,
+            self.changes.user_name(actor_id) or "The Admin",
+            kind == "CLIENT",
+            _summary(ChangeInput(body, stamp, change.voice, change.voice_seconds, change.image)),
+            voice.storage_path if voice else None,
+            change_id,
+        )
+
+    # -- the client approves -----------------------------------------------------------------
+
+    def approve_client(self, context: AuthContext, task_id: UUID) -> None:
+        company_id, client_id = self._client(context)
+        self._approve(company_id, client_id, context.user_id, task_id)
+
+    def _approve(self, company_id: UUID, client_id: UUID, user_id: UUID, task_id: UUID) -> None:
+        previous: dict[str, str] = {}
+
+        def plan(row: TaskRow) -> TaskMutation:
+            if row.client_id != client_id:
+                raise _not_found()
+            if row.status not in REVIEWABLE:
+                raise AuthenticationError(
+                    409, "NOT_WAITING_FOR_REVIEW", "This video is not waiting for your approval."
+                )
+            previous["status"] = row.status
+            request = TaskStatusChangeRequest(status="APPROVED", note="Approved by the client")
+            try:
+                mutation = self.tasks._status_plan(row, "ADMIN", request)
+            except AuthenticationError as error:
+                if error.code == "CLIENT_PRICE_REQUIRED":
+                    raise AuthenticationError(
+                        409,
+                        "NOT_READY_TO_APPROVE",
+                        "The team is still setting this video up. Please try again later.",
+                    ) from error
+                raise
+            self.tasks._cover_by_package(company_id, row, mutation)
+            return mutation
+
+        self.tasks._mutate(company_id, task_id, user_id, plan)
+        self.tasks._close_changes(company_id, task_id, previous.get("status"), "APPROVED")
+        self.tasks.events.status_changed(
+            company_id, task_id, user_id, previous.get("status"), by_admin=False, by_client=True
+        )
+
+    # -- what the client sees ----------------------------------------------------------------
+
+    def client_reviews(self, context: AuthContext) -> ClientReviewListResponse:
+        company_id, client_id = self._client(context)
+        items = []
+        for task_id in self.changes.client_review_task_ids(company_id, client_id):
+            row = self.tasks.repository.get_task(company_id, task_id)
+            if row is None:
+                continue
+            items.append(
+                ClientReviewItem(
+                    id=row.id,
+                    code=row.code,
+                    title=row.title,
+                    service_name=row.service_name,
+                    status=row.status,
+                    submission_url=row.submission_url,
+                    submitted_at=row.submitted_at,
+                    change_round=row.change_round,
+                    changes_open=row.changes_open,
+                    changes=self.tasks._change_responses(row.id, client_view=True),
+                )
+            )
+        return ClientReviewListResponse(items=items)
+
+    # -- voice notes and screenshots ---------------------------------------------------------
+
+    def change_file(
+        self, context: AuthContext, task_id: UUID, change_id: UUID, kind: str
+    ) -> ChangeFile:
+        """A voice note or screenshot, for the people who may see that note."""
+        if context.role == "COMPANY_CLIENT":
+            company_id, client_id = self._client(context)
+            self._client_task(company_id, client_id, task_id)
+        elif context.role == "COMPANY_ADMIN":
+            company_id = self.tasks._admin(context, "VIEW")
+        else:
+            company_id, _ = self.tasks._worker(context)
+            self.tasks._load_for_worker(company_id, context.user_id, task_id)
+        found = self.changes.get(company_id, task_id, change_id)
+        if found is None or (
+            context.role == "COMPANY_CLIENT" and found.requested_by_role != "CLIENT"
+        ):
+            raise AuthenticationError(404, "FILE_NOT_FOUND", "The file was not found.")
+        if kind == "voice" and found.voice_path:
+            return ChangeFile(
+                self.tasks.storage.path_for(found.voice_path),
+                found.voice_mime or "audio/webm",
+                f"voice-note-round-{found.round}",
+            )
+        if kind == "image" and found.image_path:
+            return ChangeFile(
+                self.tasks.storage.path_for(found.image_path),
+                found.image_mime or "image/png",
+                found.image_name or "screenshot",
+            )
+        raise AuthenticationError(404, "FILE_NOT_FOUND", "The file was not found.")
+
+    # -- WhatsApp buttons and the reminder ---------------------------------------------------
+
+    def whatsapp_button(self, phone: str, action: str, task_id: UUID) -> str | None:
+        """The client tapped Approve or Request changes in WhatsApp. Only the task's own
+        client (matched by phone number) can act. Returns the reply to send them."""
+        found = self.changes.task_for_client_phone(task_id, phone)
+        if found is None:
+            return None
+        company_id, user_id = found
+        if action == "CHANGES":
+            return (
+                "Please tell us what to change here. You can type, record a voice note or add "
+                f"a screenshot: {review_url(task_id)}"
+            )
+        client = self.tasks.repository.get_client_for_user(company_id, user_id)
+        if client is None:
+            return None
+        try:
+            self._approve(company_id, client.id, user_id, task_id)
+        except AuthenticationError as error:
+            if error.code == "NOT_WAITING_FOR_REVIEW":
+                return "This video has already been approved or is being changed. Thank you!"
+            return error.detail
+        return "Thank you! Your video is approved. ✅"
+
+    def send_review_reminders(self, skip_companies: set[UUID] | None = None) -> int:
+        """The one reminder to clients who have not answered a submission for 30 minutes."""
+        sent = 0
+        for item in self.changes.claim_review_reminders(REMINDER_MINUTES, skip_companies or set()):
+            self.tasks.events.remind_client(item.company_id, item.task_id)
+            sent += 1
+        return sent
+
+
+task_review_service = TaskReviewService()
+# The client's Approve / Request changes buttons in WhatsApp come back through Meta's webhook.
+whatsapp_service.button_handler = task_review_service.whatsapp_button

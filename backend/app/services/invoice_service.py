@@ -36,6 +36,7 @@ from app.schemas.invoices import (
     InvoiceResponse,
     InvoiceSendResponse,
     InvoiceUpdateRequest,
+    InvoiceWhatsAppResponse,
     PackageCreateRequest,
     PackageEndRequest,
     PackageResponse,
@@ -69,6 +70,7 @@ from app.services.production_rules import (
     resolve_period,
     running_budget_left,
 )
+from app.services.whatsapp_service import whatsapp_service
 
 logger = logging.getLogger(__name__)
 
@@ -701,6 +703,10 @@ class InvoiceService:
                 logger.warning("Invoice email failed", exc_info=True)
                 message = "The email could not be sent; the invoice is in the client portal."
         self._invoice_to_mailbox(company_id, row, company.name)
+        # WhatsApp goes with the mail, PDF attached (owner request 2026-12-08).
+        whatsapp_note = self._whatsapp_invoice(company_id, row, content, filename)
+        if whatsapp_note:
+            message = f"{message} {whatsapp_note}"
         if row.status == "DRAFT":
             self.repository.update(
                 company_id,
@@ -720,6 +726,54 @@ class InvoiceService:
         return InvoiceSendResponse(
             invoice=self._detail(company_id, invoice_id), emailed=emailed, message=message
         )
+
+    def _whatsapp_invoice(
+        self, company_id: UUID, row: InvoiceRow, content: bytes, filename: str
+    ) -> str:
+        """Queue the invoice on WhatsApp to the client's own number. Returns a short note for
+        the Admin ("" when WhatsApp is not set up)."""
+        if not settings.whatsapp_configured:
+            return ""
+        client_user = notification_service.client_user(company_id, row.client_id)
+        if client_user is None:
+            return "No WhatsApp: this client has no login."
+        recipient = whatsapp_service.recipient(client_user)
+        if not recipient.phone:
+            return "No WhatsApp: no phone number on file for this client."
+        if not recipient.enabled:
+            return "No WhatsApp: the client turned WhatsApp off."
+        whatsapp_service.send_template(
+            company_id,
+            "invoice_sent",
+            [
+                row.client_name,
+                row.code,
+                amount_text(row.total, row.currency),
+                f"{row.due_date:%d %b %Y}" if row.due_date else "on receipt",
+                _portal_url(),
+            ],
+            user_id=client_user,
+            document=(content, filename),
+        )
+        return f"WhatsApp queued to +{recipient.phone}."
+
+    def send_whatsapp(self, context: AuthContext, invoice_id: UUID) -> InvoiceWhatsAppResponse:
+        """The Invoices page's "Send on WhatsApp" button (owner request 2026-12-08)."""
+        company_id = self._admin(context, "EDIT")
+        row = self.repository.get(company_id, invoice_id)
+        if row is None:
+            raise AuthenticationError(404, "INVOICE_NOT_FOUND", "Invoice was not found.")
+        if row.status == "VOID":
+            raise AuthenticationError(409, "INVOICE_VOID", "A void invoice cannot be sent.")
+        if not settings.whatsapp_configured:
+            raise AuthenticationError(
+                409, "WHATSAPP_NOT_SET_UP", "WhatsApp is not connected yet. See docs/WhatsApp.md."
+            )
+        content, filename = self._pdf(company_id, invoice_id)
+        note = self._whatsapp_invoice(company_id, row, content, filename)
+        if not note.startswith("WhatsApp queued"):
+            raise AuthenticationError(409, "WHATSAPP_NOT_POSSIBLE", note)
+        return InvoiceWhatsAppResponse(message=note)
 
     def create_for_used_up_budget(self, company_id: UUID, client_id: UUID, actor_id: UUID) -> None:
         """Kept for callers of Phase 11; invoices now follow payment sheets."""

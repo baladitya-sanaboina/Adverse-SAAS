@@ -1527,3 +1527,96 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Changes asked on submitted work (owner request 2026-12-08): rounds, voice notes, screenshots.
+   Same chip colours as the detail header's Active / Overdue labels. */
+.production-change-rounds {
+  display: grid;
+  gap: 14px;
+}
+
+.production-change-round h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.74rem;
+  font-weight: 750;
+}
+
+.production-change-round h3 em {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.6rem;
+  font-style: normal;
+  font-weight: 750;
+}
+
+.production-change-round h3 em.active {
+  border-color: #c5e7d2;
+  background: #ebf8f0;
+  color: #287150;
+}
+
+.production-change-round h3 em.overdue {
+  border-color: #efc8ce;
+  background: #fbf0f2;
+  color: #9a4551;
+}
+
+.dark .production-change-round h3 em.active {
+  border-color: #28533a;
+  background: #173025;
+  color: #86d3a9;
+}
+
+.dark .production-change-round h3 em.overdue {
+  border-color: #63323a;
+  background: #361f24;
+  color: #f0a6af;
+}
+
+.production-change-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #065ec1;
+  font-weight: 700;
+}
+
+.dark .production-change-stamp {
+  color: #a7d7ff;
+}
+
+.production-change-stamp svg {
+  width: 12px;
+  height: 12px;
+}
+
+.production-change-round audio,
+.production-voice audio {
+  display: block;
+  width: min(100%, 320px);
+  height: 36px;
+  margin: 6px 0;
+}
+
+.production-change-image {
+  display: block;
+  max-width: min(100%, 260px);
+  max-height: 180px;
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  object-fit: cover;
+}
+
+.production-voice {
+  display: grid;
+  gap: 8px;
+}
+
+.production-voice button.production-upload {
+  cursor: pointer;
+}

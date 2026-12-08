@@ -15,6 +15,7 @@ class ProfileDetailsRecord:
     theme_preference: str
     email_notifications: bool
     password_hash: str
+    whatsapp_notifications: bool = True
 
 
 class ProfileRepository:
@@ -22,7 +23,7 @@ class ProfileRepository:
         with database_pool.connection(timeout=2) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT first_name,last_name,phone_number,profile_image_url,timezone,language,theme_preference,email_notifications,password_hash FROM users WHERE id=%s",
+                    "SELECT first_name,last_name,phone_number,profile_image_url,timezone,language,theme_preference,email_notifications,password_hash,whatsapp_notifications FROM users WHERE id=%s",
                     (user_id,),
                 )
                 record = cursor.fetchone()
@@ -37,6 +38,7 @@ class ProfileRepository:
                     """UPDATE users
                        SET first_name=%s,last_name=%s,phone_number=%s,timezone=%s,
                            language=%s,theme_preference=%s,email_notifications=%s,
+                           whatsapp_notifications=COALESCE(%s,whatsapp_notifications),
                            name=COALESCE(
                                NULLIF(TRIM(CONCAT_WS(' ',%s::text,%s::text)),''),
                                name

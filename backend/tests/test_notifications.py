@@ -149,51 +149,49 @@ class DeliveredNotificationTest(unittest.TestCase):
         self.assertEqual(delivered[0].args[1], [client_login])
         self.assertNotIn("800", delivered[0].args[3] + delivered[0].args[4])
 
-    def test_client_gets_one_mail_when_a_video_is_first_submitted(self) -> None:
-        # Owner request 2026-11-28: once per video, no price; resubmitting does not mail again.
-        from types import SimpleNamespace
+    def test_client_gets_a_review_mail_on_every_submission(self) -> None:
+        # Owner decision 2026-12-08 (replaces "once per video" of 2026-11-28): every submission
+        # goes straight to the client for review, the resubmission after changes too. No price.
+        from dataclasses import replace
         from unittest.mock import MagicMock, patch
 
         from app.services.task_events import TaskEvents
 
         repository = MagicMock()
-        repository.get_task.return_value = self._row("SUBMITTED")
         notifier = MagicMock()
         notifier.client_user.return_value = uuid4()
         notifier.admins.return_value = []
-        first = [SimpleNamespace(to_status="SUBMITTED")]
-        again = [SimpleNamespace(to_status="SUBMITTED"), SimpleNamespace(to_status="SUBMITTED")]
         with patch("app.services.outbound_mail.deliver") as deliver:
-            repository.list_history.return_value = first
+            repository.get_task.return_value = self._row("SUBMITTED")
             TaskEvents(repository, notifier).status_changed(
                 uuid4(), uuid4(), uuid4(), "IN_PROGRESS", by_admin=False
             )
-            repository.list_history.return_value = again
+            repository.get_task.return_value = replace(self._row("SUBMITTED"), change_round=1)
             TaskEvents(repository, notifier).status_changed(
-                uuid4(), uuid4(), uuid4(), "IN_PROGRESS", by_admin=False
+                uuid4(), uuid4(), uuid4(), "REVIEW", by_admin=False
             )
-        self.assertEqual(deliver.call_count, 1)
-        mail = deliver.call_args.kwargs
-        self.assertEqual(mail["user_id"], notifier.client_user.return_value)
-        self.assertNotIn(
-            "800", " ".join([mail["subject"], *mail["lines"], *(v for _, v in mail["rows"])])
-        )
+        self.assertEqual(deliver.call_count, 2)
+        first, again = (call.kwargs for call in deliver.call_args_list)
+        self.assertEqual(first["user_id"], notifier.client_user.return_value)
+        self.assertIn("ready for your review", first["subject"])
+        self.assertIn("Updated video", again["subject"])
+        self.assertIn("/reviews?task=", first["action_url"])
+        for mail in (first, again):
+            self.assertNotIn(
+                "800", " ".join([mail["subject"], *mail["lines"], *(v for _, v in mail["rows"])])
+            )
 
     def test_submitted_mail_carries_the_video_link(self) -> None:
-        # Owner request 2026-12-03: the link given on submit goes in the client's mail.
+        # Owner request 2026-12-03: the link given on submit goes in the client's mail; the
+        # button opens the review page (Approve / Request changes, 2026-12-08).
         from dataclasses import replace
-        from types import SimpleNamespace
         from unittest.mock import MagicMock, patch
 
         from app.services.task_events import TaskEvents
 
-        for link, button in [
-            ("https://drive.google.com/x", "https://drive.google.com/x"),
-            ("N/A", None),
-        ]:
+        for link, shown in [("https://drive.google.com/x", True), ("N/A", False)]:
             repository = MagicMock()
             repository.get_task.return_value = replace(self._row("SUBMITTED"), submission_url=link)
-            repository.list_history.return_value = [SimpleNamespace(to_status="SUBMITTED")]
             notifier = MagicMock()
             notifier.admins.return_value = []
             with patch("app.services.outbound_mail.deliver") as deliver:
@@ -201,12 +199,11 @@ class DeliveredNotificationTest(unittest.TestCase):
                     uuid4(), uuid4(), uuid4(), "IN_PROGRESS", by_admin=False
                 )
             mail = deliver.call_args.kwargs
-            if button:
-                self.assertEqual(mail["action_url"], button)
-                self.assertEqual(mail["action_label"], "Watch the video")
-                self.assertIn(("Video link", button), mail["rows"])
+            self.assertEqual(mail["action_label"], "Approve or ask for changes")
+            if shown:
+                self.assertIn(("Video link", link), mail["rows"])
+                self.assertIn(f"Watch it here: {link}", mail["lines"])
             else:
-                self.assertEqual(mail["action_label"], "Open your portal")
                 self.assertNotIn("N/A", " ".join(mail["lines"]))
 
     def test_no_client_alert_for_work_in_progress(self) -> None:

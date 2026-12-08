@@ -66,6 +66,24 @@ class Settings(BaseSettings):
     vapid_public_key: str = ""
     vapid_private_key: SecretStr = SecretStr("")
     vapid_subject: str = "mailto:admin@localhost"
+    # WhatsApp Business Cloud API (Meta), owner request 2026-12-08. Empty token or phone number
+    # id = WhatsApp off (mail and the bell still work). See docs/WhatsApp.md.
+    whatsapp_access_token: SecretStr = SecretStr("")
+    whatsapp_phone_number_id: str = ""
+    whatsapp_business_account_id: str = ""
+    # Signs Meta's webhook calls (X-Hub-Signature-256); empty = webhook POSTs are refused.
+    whatsapp_app_secret: SecretStr = SecretStr("")
+    # The text typed into Meta's webhook "Verify token" box.
+    whatsapp_verify_token: SecretStr = SecretStr("")
+    whatsapp_api_version: str = "v23.0"
+    whatsapp_template_language: str = "en"
+    # Like MAIL_DELIVERY_ENABLED: False on the dev site, so real people get nothing from testing,
+    # except numbers in WHATSAPP_ALLOWED_RECIPIENTS (comma-separated, e.g. +919392513422).
+    whatsapp_delivery_enabled: bool = True
+    whatsapp_allowed_recipients: str = ""
+    # Quiet hours in the company's timezone: no WhatsApp from 22:00 to 08:00, held until 08:00.
+    whatsapp_quiet_start_hour: int = Field(default=22, ge=0, le=23)
+    whatsapp_quiet_end_hour: int = Field(default=8, ge=0, le=23)
     # Logins are internal addresses (name@adverseindia.com) that exist only inside the app; no
     # mail is ever sent to them by SMTP. Outside mail goes to the person's own Gmail.
     internal_email_domain: str = "adverseindia.com"
@@ -118,6 +136,10 @@ class Settings(BaseSettings):
     def is_internal_email(self, address: str | None) -> bool:
         domain = self.internal_email_domain.strip().lower().lstrip("@")
         return bool(domain and address and address.strip().lower().endswith(f"@{domain}"))
+
+    @property
+    def whatsapp_configured(self) -> bool:
+        return bool(self.whatsapp_access_token.get_secret_value() and self.whatsapp_phone_number_id)
 
     @property
     def allowed_origins(self) -> list[str]:

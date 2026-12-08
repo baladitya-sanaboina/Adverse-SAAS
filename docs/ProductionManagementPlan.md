@@ -233,6 +233,7 @@ All tables are tenant-scoped with `company_id`, UUID ids and `created_at`/`updat
 | 48. Owner ringtones (2026-12-04) | ✅ Done (2026-12-04), not pushed yet | The owner's two sounds (from `Ringtones/`) are in every app's `public/sounds/`: an incoming call (the call popup on any page of Admin, Manager, Employee, Client) loops `call-ringtone.mp3` until answered, declined or 40 seconds; a new chat message or mail plays `message-tone.mp3` (other notifications keep the chime; the Sound switch on Notifications still mutes all). The files are primed on the first click so Safari can play them later; if the browser still refuses, the old built-in tone plays. Sounds inside a running call (join, leave, chat line) are unchanged. With the app closed, the phone/computer plays its own notification sound (browsers do not allow a custom one). |
 | 49. Money-first dashboards (2026-12-05) | ✅ Built (2026-12-05), not pushed yet | Owner approved a skeleton: money first, then work. **Admin** (amounts still behind the Show amounts password): **1 · Money**: five tiles (Received, Team cost, Margin, Cash in hand = all time received minus paid out, To collect) with a 6-month line and the change against the previous period on cost and margin too; **one money chart** (Received / Delivered / Team cost / Margin, by date, week, month, year, 30 days or custom; red bars when more went out than came in) that replaces *Revenue vs team cost* and *Earnings*; beside it a **monthly target** (set on the dashboard, `companies.monthly_revenue_target`, migration `20261205100000_monthly_revenue_target`), **pipeline** (client price of work not delivered yet) and **top client share** (warns over 40%); **to collect by age** (0–30 / 31–60 / 60+ days, payments cover the oldest work first), **profit per client** and **margin by service** (client price minus commission; salaries not split); one **Clients** table (budget used, billed, received, due, unpaid for, last payment, invoices, sheet status) that replaces *Budget watch*, *Client payments* and the client half of *Payment sheets*; **manager sheets** that need a top-up; **payments by date** closed until *Show*. **2 · Work and team**: Today's focus; work by status with the average time in each status and the slowest one; team performance (delivered, open, on time, sent back, days per task, to pay). Removed: *Needs attention* (same as Today's focus) and *Who's around* (in Chat). **Manager / Employee** (amounts always shown, as decided 2026-11-28): **1 · My money**: tiles (manager: commission this month with change, due/advance, top-ups this month, commission this year; employee: salary this month, not paid yet, paid for last month, paid this year), then the manager's due panel, commission chart and top-ups by date, or the employee's salary for the last 6 months; **2 · My work**: tiles (open, waiting for review, delivered with change, on time), Today's focus, work by status, **my performance** this month vs last month, deliveries and recently approved. Removed: the duplicate *Commission, last 6 months* chart, *Due soon* (same as Today's focus) and *Who's around*. **Server:** `GET /company/finance/insights`, `/money-series`, `GET/PUT /monthly-target` (Admin, FINANCE view) and `GET /workspace/performance` (own counts and days, no money); `dashboard_insights_service.py`. 7 tests. |
 | 50. Only the owner's sounds (2026-12-05) | ✅ Done (2026-12-05) | Owner: the old tone still played when a task was assigned, when a call was cut, and sometimes elsewhere. Now every sound is one of the owner's two files: `call-ringtone.mp3` for an incoming call and (softer) for the caller waiting; `message-tone.mp3` for every notification (task assigned, chat, mail, payments…), the Sound switch test, and sounds inside a call (join, leave, waiting in the lobby, admitted, raised hand, call chat, call ended). The old built-in chime and Web Audio tones are removed: if the browser refuses the mp3, the same mp3 is played through Web Audio (decoded on the first click). `shared/chat/call-sounds.ts`, `shared/notifications/notification-center.tsx`, `shared/chat/call-room.tsx` and the Client copies. With the app closed, the device still plays its own notification sound (browsers allow no custom sound for push). |
+| 51. Changes flow and WhatsApp (2026-12-08) | ✅ Built (2026-12-08), not pushed yet; WhatsApp waits for the owner's Meta setup | Section 11. **Changes:** on Submitted the client gets mail + WhatsApp straight away with Approve / Request changes, and one reminder after 30 minutes (held to 08:00 in quiet hours). Client, Admin or the task's manager ask for changes (text, time in the video, voice note, screenshot) → Review, "Changes requested · Round N"; more notes join the open round; the assignee **Resubmits** (Review → Submitted) and the round closes. Client approval (app or WhatsApp button) runs the same budget, advance and invoice steps as Admin approval. The client never sees the team's own notes. New client page **Reviews**; CHANGES panel on the Admin and team task pages. **WhatsApp** (Meta Cloud API only): task assigned (assignee + manager), due/overdue (assignee + manager), changes, invoice sent with PDF plus **Send on WhatsApp** on the invoice, invoice overdue, payment, top-up, salary, nightly commission, budget 80% (client + Admins). Queue table with retries and no repeats; quiet hours 22:00–08:00; per-person switch in Profile → Settings; money only to the person's own number; mail stays the fallback; dev site never sends (`WHATSAPP_DELIVERY_ENABLED=false`). Webhook `/webhooks/whatsapp` (signed). Meta setup steps and the 13 template texts: `docs/WhatsApp.md`. ffmpeg added to the production API image for voice notes. Not done: voice notes are not transcribed (no speech-to-text provider chosen), so WhatsApp carries a link to the voice note, not its words. |
 
 Approve/Complete stay Admin-only (confirmed by the owner's "go", 2026-11-13).
 
@@ -338,3 +339,56 @@ The owner asked for a second set of features after Phase 7. Their reference mate
 
 - Real-time needs Redis (already in Docker) and long-lived connections; four dev servers in 7.7 GB of Docker memory are already slow, so raise Docker memory to 12 GB or more before Phase 10.
 - Privacy stays server-side: every new endpoint filters by role (clients only their own data; staff only clients they have access to; money only to those allowed).
+
+## 11. Round 3: changes flow and WhatsApp messages (owner, 2026-12-08)
+
+Agreed in discussion with the owner on 2026-12-08. Built 2026-12-08 (Progress row 51) with Meta's WhatsApp Cloud API; account setup steps are in `docs/WhatsApp.md`.
+
+### 11.1 Task flow
+
+```
+ Assigned ──► In Progress ──► SUBMITTED ──► (client approves) ──► APPROVED ──► Completed
+                                 │  ▲
+             client or admin     │  │  employee clicks [Resubmit]
+             requests changes    ▼  │
+                               REVIEW  (Changes requested · Round N)
+```
+
+| Topic | Decision |
+|---|---|
+| Video ready | On **Submitted** the client gets WhatsApp + mail straight away ("Your video is ready", with Approve and Request changes). No admin check in between; admin and manager get an app notification only. |
+| No answer | **One reminder 30 minutes after submit** if the client has neither approved nor asked for changes. Nothing after that; the task stays Submitted until approved. A reminder that falls in quiet hours waits until 8am. |
+| Client approves | The client gets one **Approve** button (app and WhatsApp): Submitted → Approved. Admin can still approve. Approval keeps counting revenue, budget and commission as now. |
+| Changes | Client (one **Request changes** button) or admin writes changes on a Submitted task → it moves to **Review** automatically, labelled **"Changes requested · Round N"**. The client never picks a status. Review now means "changes requested". |
+| Changes box | Each round is kept on the task: who, when, text, voice note (with its text transcript), screenshot, video timestamp ("0:42 …"). |
+| Resubmit | The assignee gets a **Resubmit** button only while changes are open: Review → Submitted, and the client is told again ("Updated video ready"). |
+| Revision count | Counted from change rounds, not status moves. Dashboards treat a Review task with open changes as the employee's turn. |
+| Changes message | Ticket holder: WhatsApp + mail + app. Task's manager: mail + app. Admin: app only. Changes written by admin are not shown to the client. |
+| Voice note | WhatsApp cannot send audio as a business-started message: send the template with the transcript and a **Listen** link; also send the audio file when the person wrote to the number in the last 24 hours. |
+
+### 11.2 WhatsApp messages
+
+| Event | WhatsApp to |
+|---|---|
+| Task assigned | Assignee (employee or manager) + the task's manager |
+| Due tomorrow / overdue | Assignee + manager |
+| Video ready (Submitted) and the 30-minute reminder | Client |
+| Changes requested | Ticket holder |
+| Invoice sent (with PDF, together with the mail) / overdue reminder | Client |
+| **Send on WhatsApp** button on the Invoices page | Client |
+| Payment received | Client |
+| Salary paid | Employee |
+| Top-up received | Manager |
+| Commission (one nightly summary: today ₹X, total ₹Y) | Manager |
+| Budget 80% used | Client + admin |
+
+Rules: each person can switch WhatsApp off in their profile (then mail only); no WhatsApp 10pm–8am (held until 8am); if WhatsApp fails the mail still goes and the failure is logged; money figures go only to that person's own number (server-checked). Not on WhatsApp: chat messages, every status change, the internal mailbox.
+
+Later (not now): revision limit per video (needs a pricing decision), Sent / Delivered / Read ticks.
+
+### 11.3 Build order
+
+1. Changes flow: changes table, Request changes / Approve (client), Resubmit (assignee), Review label, revision count, 30-minute reminder, mails.
+2. WhatsApp setup (owner gives provider and number): connection, templates, per-person On/Off, quiet hours, send log.
+3. WhatsApp on every event above, Invoices button.
+4. Approve / Request changes buttons inside the client's WhatsApp, nightly commission summary.

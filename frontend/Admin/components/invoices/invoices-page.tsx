@@ -13,6 +13,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  MessageCircleMore,
   Plus,
   ReceiptText,
   RefreshCw,
@@ -813,6 +814,24 @@ function InvoiceDetailSheet({
         <a className="management-secondary-action" href={pdfUrl} target="_blank" rel="noreferrer">
           <ExternalLink /> Preview
         </a>
+        {(invoice.status === "SENT" || invoice.status === "PAID") && (
+          // The invoice with its PDF to the client's WhatsApp (owner request 2026-12-08).
+          <button
+            type="button"
+            className="management-secondary-action"
+            disabled={Boolean(busy)}
+            onClick={() =>
+              void run("whatsapp", async () => {
+                const result = await api<{ message: string }>(`/api/company/invoices/${invoice.id}/whatsapp`, {
+                  method: "POST",
+                });
+                return result.message;
+              })
+            }
+          >
+            {busy === "whatsapp" ? <RefreshCw className="spin" /> : <MessageCircleMore />} Send on WhatsApp
+          </button>
+        )}
         {invoice.status === "SENT" && (
           <button
             type="button"

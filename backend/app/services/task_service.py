@@ -21,6 +21,7 @@ from fastapi import UploadFile
 from app.repositories.client_access_repository import ClientAccessRepository
 from app.repositories.finance_repository import FinanceRepository
 from app.repositories.package_repository import PackageRepository
+from app.repositories.task_change_repository import ChangeRow, TaskChangeRepository
 from app.repositories.task_repository import (
     PersonRow,
     ServiceRef,
@@ -44,6 +45,7 @@ from app.schemas.production import (
     StatusHistoryResponse,
     TaskAssets,
     TaskAssignRequest,
+    TaskChangeResponse,
     TaskCommentRequest,
     TaskCommentResponse,
     TaskCreateRequest,
@@ -84,6 +86,25 @@ from app.services.task_events import NoTaskEvents, TaskEvents
 from app.services.task_file_storage import TaskFileStorage
 
 logger = logging.getLogger(__name__)
+
+
+def change_response(row: ChangeRow) -> TaskChangeResponse:
+    return TaskChangeResponse(
+        id=row.id,
+        round=row.round,
+        requested_by_name=row.requested_by_name,
+        requested_by_role=row.requested_by_role,
+        body=row.body,
+        video_timestamp=row.video_timestamp,
+        has_voice=bool(row.voice_path),
+        voice_seconds=row.voice_seconds,
+        voice_transcript=row.voice_transcript,
+        has_image=bool(row.image_path),
+        image_name=row.image_name,
+        created_at=row.created_at,
+        resolved_at=row.resolved_at,
+    )
+
 
 WORKER_ROLES = {"COMPANY_MANAGER": "MANAGER", "COMPANY_EMPLOYEE": "EMPLOYEE"}
 # Statuses in which the assignee is still working and may add or remove deliverables.
@@ -157,8 +178,10 @@ class TaskService:
         events: TaskEvents | None = None,
         packages: PackageRepository | None = None,
         access: ClientAccessRepository | None = None,
+        changes: TaskChangeRepository | None = None,
     ):
         self.repository = repository or TaskRepository()
+        self.changes = changes or TaskChangeRepository()
         self.finance = finance_repository or FinanceRepository()
         self.packages = packages or PackageRepository()
         self.access = access or ClientAccessRepository()
@@ -311,7 +334,9 @@ class TaskService:
             commission=row.commission_final,
             commission_reason=row.commission_reason,
             margin=task_margin(row.client_price_final, row.commission_final),
-            allowed_statuses=allowed_transitions("ADMIN", row.status, has_assignee),
+            allowed_statuses=allowed_transitions(
+                "ADMIN", row.status, has_assignee, row.changes_open
+            ),
             files_count=row.files_count,
             comments_count=row.comments_count,
             created_by_name=row.created_by_name,
@@ -323,6 +348,8 @@ class TaskService:
             approved_at=row.approved_at,
             completed_at=row.completed_at,
             cancelled_at=row.cancelled_at,
+            change_round=row.change_round,
+            changes_open=row.changes_open,
         )
 
     def _shared_detail(
@@ -380,6 +407,8 @@ class TaskService:
             deletable=row.status not in BILLABLE_STATUSES
             and self.repository.task_source(company_id, task_id) == "TASKS_PAGE",
             assets=self._assets(company_id, task_id),
+            changes=self._change_responses(task_id),
+            can_request_changes=row.status in ("SUBMITTED", "REVIEW"),
         )
 
     def _assets(self, company_id: UUID, task_id: UUID) -> TaskAssets | None:
@@ -434,7 +463,7 @@ class TaskService:
             is_overdue=is_overdue(row.status, row.due_date, today),
             my_commission=row.commission_final if own_manager_task else None,
             currency=row.currency,
-            allowed_statuses=allowed_transitions(role, row.status, True),
+            allowed_statuses=allowed_transitions(role, row.status, True, row.changes_open),
             can_upload_deliverables=works_on_it and row.status in _WORKING_STATUSES,
             can_comment=role != "CLIENT_READ",
             files_count=row.files_count,
@@ -444,12 +473,14 @@ class TaskService:
             submitted_at=row.submitted_at,
             approved_at=row.approved_at,
             completed_at=row.completed_at,
+            change_round=row.change_round,
+            changes_open=row.changes_open,
         )
 
     def _worker_detail(
         self, company_id: UUID, user_id: UUID, task_id: UUID
     ) -> WorkerTaskDetailResponse:
-        row, _ = self._load_for_worker(company_id, user_id, task_id)
+        row, role = self._load_for_worker(company_id, user_id, task_id)
         history, comments, files = self._shared_detail(task_id)
         levels = self._levels(company_id, user_id)
         return WorkerTaskDetailResponse(
@@ -458,6 +489,10 @@ class TaskService:
             comments=comments,
             files=files,
             assets=self._assets(company_id, task_id),
+            changes=self._change_responses(task_id),
+            # The task's manager (or someone with write access) checks work too (2026-12-08).
+            can_request_changes=role in ("MONITOR", "CLIENT_WRITE")
+            and row.status in ("SUBMITTED", "REVIEW"),
         )
 
     def budget_check(
@@ -881,6 +916,7 @@ class TaskService:
             return mutation
 
         self._mutate(company_id, task_id, context.user_id, plan)
+        self._close_changes(company_id, task_id, previous.get("status"), request.status)
         self.events.status_changed(
             company_id, task_id, context.user_id, previous.get("status"), by_admin=True
         )
@@ -925,7 +961,7 @@ class TaskService:
         if target != "CANCELLED":
             _require_price(row)
         has_assignee = row.assignee_user_id is not None
-        if not can_transition(role, row.status, target, has_assignee):
+        if not can_transition(role, row.status, target, has_assignee, row.changes_open):
             if role == "ADMIN" and not has_assignee:
                 detail = "Assign someone to this task before moving it forward."
             elif role == "ADMIN":
@@ -966,7 +1002,34 @@ class TaskService:
                     "The link should start with https:// (or choose N/A).",
                 )
             updates["submission_url"] = link
+            # Each submission gets its own one reminder to the client (owner request 2026-12-08).
+            updates["client_reminded_at"] = None
         return TaskMutation(updates=updates, status_change=(row.status, target, request.note))
+
+    def _change_responses(
+        self, task_id: UUID, client_view: bool = False
+    ) -> list[TaskChangeResponse]:
+        """The rounds of changes on a task; `client_view`: only the client's own notes."""
+        try:
+            rows = self.changes.list_for_task(task_id)
+        except Exception:  # noqa: BLE001 - the task still opens without them
+            logger.warning("Could not load the task's changes", exc_info=True)
+            return []
+        return [
+            change_response(row)
+            for row in rows
+            if not client_view or row.requested_by_role == "CLIENT"
+        ]
+
+    def _close_changes(
+        self, company_id: UUID, task_id: UUID, previous: str | None, target: str
+    ) -> None:
+        """Resubmitted or approved: the open round of changes is done (2026-12-08)."""
+        if previous == "REVIEW" and target == "SUBMITTED" or target in BILLABLE_STATUSES:
+            try:
+                self.changes.resolve_open(company_id, task_id)
+            except Exception:  # noqa: BLE001 - the status change itself is saved
+                logger.warning("Could not close the round of changes", exc_info=True)
 
     def _mutate(self, company_id: UUID, task_id: UUID, actor_id: UUID, plan: object) -> None:
         try:
@@ -1257,6 +1320,7 @@ class TaskService:
             return self._status_plan(row, role, request)
 
         self._mutate(company_id, task_id, context.user_id, plan)
+        self._close_changes(company_id, task_id, previous.get("status"), request.status)
         self.events.status_changed(
             company_id, task_id, context.user_id, previous.get("status"), by_admin=False
         )

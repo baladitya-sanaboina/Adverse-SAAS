@@ -25,6 +25,7 @@ from app.schemas.invoices import (
     InvoiceSendResponse,
     InvoiceStatus,
     InvoiceUpdateRequest,
+    InvoiceWhatsAppResponse,
     PackageCreateRequest,
     PackageEndRequest,
     SheetEmailRequest,
@@ -218,6 +219,16 @@ def delete_invoice(context: AuthenticatedContext, invoice_id: UUID) -> Response:
 )
 def send_invoice(context: AuthenticatedContext, invoice_id: UUID) -> InvoiceSendResponse:
     return invoice_service.send(context, invoice_id)
+
+
+@router.post(
+    "/{invoice_id}/whatsapp",
+    response_model=InvoiceWhatsAppResponse,
+    summary="Send the invoice PDF to the client on WhatsApp",
+    responses=ERRORS,
+)
+def whatsapp_invoice(context: AuthenticatedContext, invoice_id: UUID) -> InvoiceWhatsAppResponse:
+    return invoice_service.send_whatsapp(context, invoice_id)
 
 
 @router.get("/{invoice_id}/pdf", summary="Invoice PDF", responses=ERRORS)

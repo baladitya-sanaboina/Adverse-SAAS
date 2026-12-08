@@ -37,6 +37,7 @@ import {
   type QuickFilter,
   type TaskView,
 } from "@loopless-shared/production/task-board-ui";
+import { ChangesBadge, ChangesPanel } from "@loopless-shared/production/changes-panel";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { ManagementModal } from "@/components/foundation/management-modal";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
@@ -646,6 +647,7 @@ function TaskBoard({
                       dragging={dragging?.id === task.id}
                       draggable={!saving}
                       onOpen={() => onOpen(task.id)}
+                      changesRound={task.changes_open ? task.change_round : null}
                       onDragStart={(event) => {
                         event.dataTransfer.effectAllowed = "move";
                         event.dataTransfer.setData("text/plain", task.id);
@@ -1354,6 +1356,7 @@ function TaskDetail({
           <>
             <em className={statusTone(task.status)}>{STATUS_LABELS[task.status]}</em>
             {task.is_overdue && <em className="overdue">Overdue</em>}
+            <ChangesBadge round={task.change_round} open={task.changes_open} />
             {task.billable && <em className="active">Billable</em>}
             <em>{PRIORITY_LABELS[task.priority]} priority</em>
           </>
@@ -1401,6 +1404,18 @@ function TaskDetail({
       <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
         <FinishedVideoFacts url={task.submission_url} status={task.status} />
       </Panel>
+      {/* Changes asked by the client or the team (owner request 2026-12-08). */}
+      <ChangesPanel<AdminTaskDetail>
+        changes={task.changes ?? []}
+        fileBase={`/api/company/tasks/${task.id}/changes`}
+        postUrl={task.can_request_changes ? `/api/company/tasks/${task.id}/changes` : null}
+        description={
+          task.can_request_changes
+            ? "Your notes go to the person doing the work and the task's manager, not to the client."
+            : undefined
+        }
+        onSaved={(next) => applyWrite(next, "Changes sent. The task moved to Review.")}
+      />
       <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">

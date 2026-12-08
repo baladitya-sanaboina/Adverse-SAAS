@@ -14,6 +14,7 @@ from uuid import UUID
 from app.repositories.task_repository import TaskRepository, TaskRow
 from app.services.mail_service import MailService, mail_card, mail_service
 from app.services.notification_service import NotificationService, notification_service
+from app.services.whatsapp_service import WhatsAppService, whatsapp_service
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,24 @@ def _video_link(row: TaskRow) -> str | None:
 
 def _link(row: TaskRow) -> str:
     return f"/tasks?task={row.id}"
+
+
+def _staff_url(row: TaskRow, user_role: str) -> str:
+    """A link to the task in the person's own app (each role has its own site)."""
+    from app.services.outbound_mail import app_url
+
+    return app_url(user_role, _link(row))
+
+
+def review_url(task_id: UUID) -> str:
+    """Where the client approves or asks for changes (owner request 2026-12-08)."""
+    from app.services.outbound_mail import app_url
+
+    return app_url("CLIENT", f"/reviews?task={task_id}")
+
+
+def _due_text(row: TaskRow) -> str:
+    return f"{row.due_date:%d %b %Y}" if row.due_date else "No date set"
 
 
 def money_text(amount: Decimal, currency: str) -> str:
@@ -66,11 +85,39 @@ class TaskEvents:
         repository: TaskRepository | None = None,
         notifier: NotificationService | None = None,
         mail: MailService | None = None,
+        whatsapp: WhatsAppService | None = None,
     ):
         self.repository = repository or TaskRepository()
         self.notifier = notifier or notification_service
         # Internal mail (owner request 2026-11-15); off when a test passes its own notifier.
         self.mail = mail if mail is not None else (mail_service if notifier is None else None)
+        # WhatsApp (owner request 2026-12-08); off like mail when a test passes its notifier.
+        self.whatsapp = (
+            whatsapp if whatsapp is not None else (whatsapp_service if notifier is None else None)
+        )
+
+    def _wa(
+        self,
+        company_id: UUID,
+        user_id: UUID | None,
+        template: str,
+        params: list[object],
+        actor_id: UUID | None = None,
+        **options: object,
+    ) -> None:
+        """One WhatsApp message to one person; never to the person who acted."""
+        if self.whatsapp is None or user_id is None or user_id == actor_id:
+            return
+        self.whatsapp.send_template(
+            company_id, template, params, user_id=user_id, **options  # type: ignore[arg-type]
+        )
+
+    def _role_of(self, user_id: UUID) -> str:
+        """ADMIN, MANAGER, EMPLOYEE or CLIENT: which app a link should open."""
+        try:
+            return self.repository.user_app_role(user_id)
+        except Exception:  # noqa: BLE001
+            return "ADMIN"
 
     def _mail(
         self,
@@ -204,6 +251,44 @@ class TaskEvents:
                     actor_id,
                     "PRIMARY",
                 )
+            if row.assignee_user_id and row.assignee_user_id != previous_assignee:
+                self._wa(
+                    company_id,
+                    row.assignee_user_id,
+                    "task_assigned",
+                    [
+                        f"{row.code} {row.title}",
+                        row.client_name,
+                        _due_text(row),
+                        _staff_url(row, self._role_of(row.assignee_user_id)),
+                    ],
+                    actor_id,
+                    once_key=f"wa-task-assigned:{row.id}:{row.assignee_user_id}",
+                )
+            # The task's manager hears too (owner request 2026-12-08), when it is not themself.
+            manager_changed = row.monitor_user_id and row.monitor_user_id != previous_monitor
+            assignee_changed = row.assignee_user_id != previous_assignee
+            if (
+                row.monitor_user_id
+                and row.monitor_user_id != row.assignee_user_id
+                and (manager_changed or assignee_changed)
+            ):
+                self._wa(
+                    company_id,
+                    row.monitor_user_id,
+                    "task_manager_assigned",
+                    [
+                        f"{row.code} {row.title}",
+                        row.client_name,
+                        row.assignee_name or "nobody yet",
+                        _due_text(row),
+                        _staff_url(row, "MANAGER"),
+                    ],
+                    actor_id,
+                    once_key=(
+                        f"wa-task-manager:{row.id}:{row.monitor_user_id}:{row.assignee_user_id}"
+                    ),
+                )
             if row.monitor_user_id and row.monitor_user_id != previous_monitor:
                 self._mail(
                     company_id,
@@ -229,26 +314,42 @@ class TaskEvents:
         except Exception:  # noqa: BLE001
             logger.warning("Assignment notification failed", exc_info=True)
 
-    def _tell_client_submitted(self, company_id: UUID, row: TaskRow) -> None:
-        """The client hears, once per video, that it is edited and with the team for a final
-        check (owner request 2026-11-28): Gmail and their Adverse mailbox, no price. A task
-        sent back and submitted again does not mail twice."""
+    def _tell_client_submitted(
+        self, company_id: UUID, row: TaskRow, reminder: bool = False
+    ) -> None:
+        """The client hears on every submission that the video is ready for their review (owner
+        decision 2026-12-08: straight away, no admin check first), by Gmail, their Adverse
+        mailbox and WhatsApp, with Approve / Request changes. No price, no editor's name.
+        `reminder`: the one reminder 30 minutes later when they have not answered."""
         try:
-            history = self.repository.list_history(row.id)
-            if sum(1 for item in history if item.to_status == "SUBMITTED") != 1:
-                return
             client_user = self.notifier.client_user(company_id, row.client_id)
             if client_user is None:
                 return
-            from app.services.outbound_mail import app_url, deliver
+            from app.services.outbound_mail import deliver
 
             day = f"{datetime.now(timezone.utc):%d %b %Y}"
-            # The finished video's link goes in the mail too (owner request 2026-12-03).
             link = _video_link(row)
+            review = review_url(row.id)
+            again = row.change_round > 0
+            stamp = f"{(row.submitted_at or datetime.now(timezone.utc)).timestamp():.0f}"
+            if reminder:
+                subject = f"Reminder: your video is waiting for your review: {row.title}"
+                title = "Your video is waiting for you"
+                opening = f"Hello {row.client_name}, \u201c{row.title}\u201d is still waiting for your review."
+            elif again:
+                subject = f"Updated video ready for your review: {row.title}"
+                title = "Your changes are done"
+                opening = (
+                    f"Hello {row.client_name}, the team has made your changes to "
+                    f"\u201c{row.title}\u201d."
+                )
+            else:
+                subject = f"Your video is ready for your review: {row.title}"
+                title = "Your video is ready"
+                opening = f"Hello {row.client_name}, the team has finished \u201c{row.title}\u201d."
             lines = [
-                f"Hello {row.client_name}, the team has finished editing \u201c{row.title}\u201d.",
-                "It is now with us for a final check. You will see it in your portal as soon "
-                "as it is approved.",
+                opening,
+                "Please watch it and approve it, or tell us what to change.",
             ]
             if link:
                 lines.append(f"Watch it here: {link}")
@@ -256,8 +357,8 @@ class TaskEvents:
                 company_id,
                 to_email=None,
                 user_id=client_user,
-                subject=f"Your video is edited: {row.title}",
-                title="Your video is edited",
+                subject=subject,
+                title=title,
                 lines=lines,
                 rows=[
                     ("Video", row.title),
@@ -265,14 +366,37 @@ class TaskEvents:
                     ("Submitted", day),
                     *([("Video link", link)] if link else []),
                 ],
-                action_label="Watch the video" if link else "Open your portal",
-                action_url=link or app_url("client", "/dashboard"),
-                once_key=f"task-submitted-client:{row.id}",
+                action_label="Approve or ask for changes",
+                action_url=review,
+                once_key=f"task-submitted-client:{row.id}:{stamp}:{int(reminder)}",
                 mailbox_user=client_user,
-                eyebrow="Update",
+                eyebrow="Reminder" if reminder else "Review",
+            )
+            self.notifier.notify(
+                company_id,
+                [client_user],
+                "task.review",
+                title,
+                f"{row.title} · approve it or ask for changes.",
+                f"/reviews?task={row.id}",
+                {"task_id": str(row.id)},
+            )
+            self._wa(
+                company_id,
+                client_user,
+                "video_review_reminder" if reminder else "video_ready_review",
+                [row.client_name, row.title, link or "the link is in your portal", review],
+                buttons=[f"APPROVE:{row.id}", f"CHANGES:{row.id}"],
+                once_key=f"wa-review:{row.id}:{stamp}:{int(reminder)}",
             )
         except Exception:  # noqa: BLE001 - never block the submission
             logger.warning("Client submitted mail failed", exc_info=True)
+
+    def remind_client(self, company_id: UUID, task_id: UUID) -> None:
+        """The one reminder, 30 minutes after a submission the client has not answered."""
+        row = self._row(company_id, task_id)
+        if row is not None and row.status == "SUBMITTED":
+            self._tell_client_submitted(company_id, row, reminder=True)
 
     def status_changed(
         self,
@@ -281,7 +405,9 @@ class TaskEvents:
         actor_id: UUID,
         previous_status: str | None,
         by_admin: bool,
+        by_client: bool = False,
     ) -> None:
+        """`by_client`: the client approved it themself (owner decision 2026-12-08)."""
         try:
             row = self._row(company_id, task_id)
             if row is None or previous_status == row.status:
@@ -292,11 +418,14 @@ class TaskEvents:
             if not by_admin:
                 recipients += self.notifier.admins(company_id)
             label = STATUS_LABELS.get(row.status, row.status)
-            title = (
-                f"{row.code} is ready for review"
-                if row.status in {"SUBMITTED", "REVIEW"} and not by_admin
-                else f"{row.code} moved to {label}"
-            )
+            if by_client:
+                title = f"{row.client_name} approved {row.code}"
+            elif row.status == "SUBMITTED" and previous_status == "REVIEW":
+                title = f"{row.code} was resubmitted with the changes"
+            elif row.status in {"SUBMITTED", "REVIEW"} and not by_admin:
+                title = f"{row.code} is ready for review"
+            else:
+                title = f"{row.code} moved to {label}"
             self.notifier.notify(
                 company_id,
                 recipients,
@@ -334,7 +463,11 @@ class TaskEvents:
                     f"task-changes:{row.id}",
                     actor_id,
                 )
-            if by_admin and row.status in BILLABLE and previous_status not in BILLABLE:
+            if (
+                (by_admin or by_client)
+                and row.status in BILLABLE
+                and previous_status not in BILLABLE
+            ):
                 # Phase 15: the client hears that their video is ready (no price in the alert).
                 self.notifier.notify(
                     company_id,
@@ -354,6 +487,69 @@ class TaskEvents:
                 invoice_service.ensure_sheet_invoices(company_id, row.client_id, actor_id)
         except Exception:  # noqa: BLE001
             logger.warning("Status notification failed", exc_info=True)
+
+    def changes_requested(
+        self,
+        company_id: UUID,
+        task_id: UUID,
+        actor_id: UUID,
+        actor_name: str,
+        by_client: bool,
+        summary: str,
+        voice_path: str | None = None,
+        change_id: UUID | None = None,
+    ) -> None:
+        """Changes were asked (owner decisions 2026-12-08): the person doing the work gets mail,
+        WhatsApp and the bell; the task's manager mail and the bell; admins the bell. The
+        client is never told about the team's own changes."""
+        try:
+            row = self._row(company_id, task_id)
+            if row is None:
+                return
+            who = f"{row.client_name} (client)" if by_client else actor_name
+            heading = f"Changes requested: {row.code} {row.title}"
+            body = f"Round {row.change_round} · by {who}"
+            self.notifier.notify(
+                company_id,
+                [row.assignee_user_id, row.monitor_user_id, *self.notifier.admins(company_id)],
+                "task.changes",
+                heading,
+                f"{body}: {summary[:120]}",
+                _link(row),
+                {"task_id": str(row.id), "round": row.change_round},
+                exclude=actor_id,
+            )
+            self._mail(
+                company_id,
+                [row.assignee_user_id, row.monitor_user_id],
+                heading,
+                [f"{body}.", summary, "Make the changes, then resubmit the task."],
+                row,
+                f"task-changes:{row.id}:{change_id or row.change_round}",
+                actor_id,
+                "PRIMARY",
+            )
+            holder = row.assignee_user_id
+            self._wa(
+                company_id,
+                holder,
+                "changes_requested",
+                [
+                    f"{row.code} {row.title}",
+                    row.client_name,
+                    row.change_round,
+                    who,
+                    summary,
+                    _staff_url(row, self._role_of(holder)) if holder else "",
+                ],
+                actor_id,
+                once_key=f"wa-changes:{row.id}:{change_id or row.change_round}",
+            )
+            # The voice note itself too, when WhatsApp allows it (they wrote to us in 24 h).
+            if voice_path and holder and holder != actor_id and self.whatsapp is not None:
+                self.whatsapp.send_audio(company_id, holder, voice_path)
+        except Exception:  # noqa: BLE001
+            logger.warning("Changes notification failed", exc_info=True)
 
     def _budget_check(self, company_id: UUID, row: TaskRow, actor_id: UUID) -> None:
         totals = self.repository.budget_totals(company_id, row.client_id)
@@ -389,6 +585,23 @@ class TaskEvents:
             client_title = "80% of your budget is used"
             client_body = f"{left} left."
         data = {"client_id": str(row.client_id), "level": crossed}
+        # WhatsApp to the client and the admins (owner request 2026-12-08).
+        used_text = "80%" if crossed == "near" else "all"
+        for person in [
+            self.notifier.client_user(company_id, row.client_id),
+            *self.notifier.admins(company_id),
+        ]:
+            self._wa(
+                company_id,
+                person,
+                "budget_alert",
+                [
+                    row.client_name,
+                    used_text,
+                    money_text(max(totals.total - totals.used, Decimal("0")), row.currency),
+                ],
+                once_key=f"wa-budget-{crossed}:{row.client_id}:{person}:{totals.total}",
+            )
         if self.mail is not None:
             self.mail.system(
                 company_id,
@@ -542,6 +755,12 @@ class NoTaskEvents(TaskEvents):
         return None
 
     def commented(self, *args: object, **kwargs: object) -> None:
+        return None
+
+    def changes_requested(self, *args: object, **kwargs: object) -> None:
+        return None
+
+    def remind_client(self, *args: object, **kwargs: object) -> None:
         return None
 
     def file_added(self, *args: object, **kwargs: object) -> None:
