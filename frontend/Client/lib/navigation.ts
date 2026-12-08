@@ -1,4 +1,13 @@
-import { CalendarDays, ClipboardCheck, Gauge, Mail, Megaphone, MessagesSquare, ReceiptText, UserRound } from "lucide-react";
+import {
+  CalendarDays,
+  ClipboardCheck,
+  Gauge,
+  Mail,
+  Megaphone,
+  MessagesSquare,
+  ReceiptText,
+  UserRound,
+} from "lucide-react";
 
 // `access`: the Access Control switch that can hide the page (owner request 2026-12-03).
 export const navigationItems = [
