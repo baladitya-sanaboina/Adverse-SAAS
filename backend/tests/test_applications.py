@@ -98,3 +98,54 @@ class ApplicationAccessTests(unittest.TestCase):
             self.service.delete_for_admin(other_admin, application_id)
         self.assertEqual(error.exception.status_code, 403)
         self.repository.delete.assert_called_once_with(self.company_id, application_id)
+
+
+class StaffApplicationAccessTests(unittest.TestCase):
+    """Managers and employees get Applications only through Access Control (2026-12-08)."""
+
+    def setUp(self):
+        self.repository = create_autospec(ApplicationRepository)
+        self.users = create_autospec(AuthenticationRepository)
+        self.level = "NONE"
+        self.service = ApplicationService(self.repository, self.users, lambda _: self.level)
+        self.company_id = uuid4()
+        owner = create_autospec(AuthenticationUserRecord, instance=True)
+        owner.company_id = self.company_id
+        self.users.find_user_by_email.return_value = owner
+
+    def context(self, role: str, company_id=None) -> AuthContext:
+        now = datetime.now(timezone.utc)
+        return AuthContext(
+            user_id=uuid4(),
+            role=role,
+            company_id=company_id or self.company_id,
+            user_type="company",
+            session_id=uuid4(),
+            issued_at=now,
+            expires_at=now,
+        )
+
+    def test_off_by_default(self):
+        for role in ("COMPANY_MANAGER", "COMPANY_EMPLOYEE"):
+            with self.assertRaises(AuthenticationError) as error:
+                self.service.list_for_staff(self.context(role), ApplicationFilters())
+            self.assertEqual(error.exception.status_code, 403)
+        self.repository.list.assert_not_called()
+
+    def test_view_reads_but_cannot_delete(self):
+        self.level = "VIEW"
+        context = self.context("COMPANY_EMPLOYEE")
+        self.service.list_for_staff(context, ApplicationFilters())
+        with self.assertRaises(AuthenticationError):
+            self.service.delete_for_staff(context, uuid4())
+        self.repository.delete.assert_not_called()
+
+    def test_manage_deletes_in_own_company_only(self):
+        self.level = "MANAGE"
+        application_id = uuid4()
+        self.service.delete_for_staff(self.context("COMPANY_MANAGER"), application_id)
+        self.repository.delete.assert_called_once_with(self.company_id, application_id)
+        with self.assertRaises(AuthenticationError):
+            self.service.delete_for_staff(self.context("COMPANY_MANAGER", uuid4()), application_id)
+        with self.assertRaises(AuthenticationError):
+            self.service.list_for_staff(self.context("COMPANY_CLIENT"), ApplicationFilters())

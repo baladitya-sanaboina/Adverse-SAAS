@@ -562,16 +562,40 @@ class ChatService:
         realtime.publish(others, "chat.message", event)
         sender = message.sender.name
         preview = text[:120] or ("Sent a file" if len(stored) == 1 else f"Sent {len(stored)} files")
+        room = row.title or row.client_name or "Chat"
+        # @mentions (owner request 2026-12-08): the people named get "X mentioned you".
+        mentioned = set(self._mentioned(row.id, text, context.user_id)) & set(others)
+        if mentioned:
+            notification_service.notify_chat(
+                company_id,
+                list(mentioned),
+                conversation_id,
+                f"{sender} mentioned you" + ("" if row.type == "DIRECT" else f" · {room}"),
+                preview,
+            )
         notification_service.notify_chat(
             company_id,
-            others,
+            [user for user in others if user not in mentioned],
             conversation_id,
-            sender if row.type == "DIRECT" else (row.title or row.client_name or "Chat"),
+            sender if row.type == "DIRECT" else room,
             preview if row.type == "DIRECT" else f"{sender}: {preview}",
         )
         # The sender's other tabs update too, but must not chime.
         realtime.publish([context.user_id], "chat.message", {**event, "own": True})
         return message
+
+    def _mentioned(self, conversation_id: UUID, text: str, sender_id: UUID) -> list[UUID]:
+        """Members whose full name follows an @ in the message, e.g. "@Ravi Kumar"."""
+        lowered = text.lower()
+        if "@" not in lowered:
+            return []
+        return [
+            member.user_id
+            for member in self.repository.members([conversation_id])
+            if member.user_id != sender_id
+            and member.name
+            and f"@{member.name.strip().lower()}" in lowered
+        ]
 
     def _own_message(
         self, context: AuthContext, message_id: UUID

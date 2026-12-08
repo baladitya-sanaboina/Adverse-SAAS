@@ -1462,7 +1462,11 @@ function Thread({
                           <em>This message was deleted</em>
                         ) : (
                           <>
-                            {message.body && <p>{message.body}</p>}
+                            {message.body && (
+                              <p>
+                                <MentionText body={message.body} people={chat.members} meId={me.id} />
+                              </p>
+                            )}
                             {message.attachments.map((file) =>
                               file.mime_type.startsWith("image/") ? (
                                 <a
@@ -1629,6 +1633,7 @@ function Thread({
 
         <Composer
           chatId={chat.id}
+          people={chat.members.filter((member) => member.id !== me.id)}
           reply={reply}
           editing={editing}
           files={files}
@@ -1998,8 +2003,48 @@ function PendingFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   );
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** A message body with "@Full Name" of the chat's people highlighted (owner request 2026-12-08). */
+function MentionText({ body, people, meId }: { body: string; people: ChatPerson[]; meId: string }) {
+  const named = people.filter((person) => person.name.trim()).sort((a, b) => b.name.length - a.name.length);
+  if (!body.includes("@") || named.length === 0) return <>{body}</>;
+  const pattern = new RegExp(`@(${named.map((person) => escapeRegExp(person.name.trim())).join("|")})`, "gi");
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  for (const match of body.matchAll(pattern)) {
+    const at = match.index ?? 0;
+    if (at > last) parts.push(body.slice(last, at));
+    const person = named.find((one) => one.name.trim().toLowerCase() === match[1].toLowerCase());
+    parts.push(
+      <span key={at} className={`chat-mention${person?.id === meId ? " me" : ""}`}>
+        {match[0]}
+      </span>,
+    );
+    last = at + match[0].length;
+  }
+  if (last < body.length) parts.push(body.slice(last));
+  return <>{parts}</>;
+}
+
+/** True on phone-width screens, so the composer can use a short placeholder. */
+function useNarrowScreen(): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 720px)");
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return narrow;
+}
+
 function Composer({
   chatId,
+  people,
   reply,
   editing,
   files,
@@ -2010,6 +2055,7 @@ function Composer({
   onError,
 }: {
   chatId: string;
+  people: ChatPerson[];
   reply: ChatMessage | null;
   editing: ChatMessage | null;
   files: File[];
@@ -2023,6 +2069,44 @@ function Composer({
   const [busy, setBusy] = useState(false);
   const lastTyping = useRef(0);
   const box = useRef<HTMLTextAreaElement | null>(null);
+  const narrow = useNarrowScreen();
+  // "@" opens a list of the chat's people; picking one writes "@Full Name ".
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const mentionMatches = mention
+    ? people
+        .filter((person) => person.name.toLowerCase().includes(mention.query.toLowerCase()))
+        .sort(
+          (a, b) =>
+            Number(!a.name.toLowerCase().startsWith(mention.query.toLowerCase())) -
+            Number(!b.name.toLowerCase().startsWith(mention.query.toLowerCase())),
+        )
+        .slice(0, 6)
+    : [];
+
+  function findMention(value: string, caret: number) {
+    const found = /(?:^|\s)@([^@\n]{0,30})$/.exec(value.slice(0, caret));
+    if (!found || people.length === 0) return setMention(null);
+    const query = found[1];
+    const any = people.some((person) => person.name.toLowerCase().includes(query.toLowerCase()));
+    if (!any && /\s/.test(query)) return setMention(null);
+    setMention({ start: caret - query.length - 1, query });
+    setMentionIndex(0);
+  }
+
+  function pickMention(person: ChatPerson) {
+    if (!mention) return;
+    const caret = mention.start + 1 + mention.query.length;
+    const inserted = `@${person.name.trim()} `;
+    const next = `${text.slice(0, mention.start)}${inserted}${text.slice(caret)}`;
+    setText(next);
+    setMention(null);
+    const position = mention.start + inserted.length;
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(position, position);
+    });
+  }
 
   // Starting an edit puts the message's text in the box (state derived during render).
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -2059,6 +2143,7 @@ function Composer({
         onSent(await chatApi<ChatMessage>(`/conversations/${chatId}/messages`, { method: "POST", body: form }));
       }
       setText("");
+      setMention(null);
     } catch (reason) {
       onError(reason instanceof Error ? reason.message : "Could not send the message.");
     } finally {
@@ -2097,15 +2182,40 @@ function Composer({
         </ul>
       )}
       <div className="chat-composer-row">
+        {mention && mentionMatches.length > 0 && (
+          <ul className="chat-mention-menu" role="listbox" aria-label="Mention someone">
+            {mentionMatches.map((person, index) => (
+              <li key={person.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={index === mentionIndex}
+                  className={index === mentionIndex ? "active" : undefined}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setMentionIndex(index)}
+                  onClick={() => pickMention(person)}
+                >
+                  <Avatar person={person} size={26} />
+                  <span>{person.name}</span>
+                  <small>{person.role.charAt(0) + person.role.slice(1).toLowerCase()}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {!editing && <AttachMenu onFiles={onFiles} />}
         <textarea
           ref={box}
           rows={1}
           value={text}
           maxLength={4000}
-          placeholder="Write a message… (Enter to send, Shift+Enter for a new line)"
+          placeholder={narrow ? "Message…" : "Write a message… (Enter to send, Shift+Enter for a new line)"}
           aria-label="Message"
-          onChange={(event) => typed(event.target.value)}
+          onChange={(event) => {
+            typed(event.target.value);
+            findMention(event.target.value, event.target.selectionStart ?? event.target.value.length);
+          }}
+          onBlur={() => window.setTimeout(() => setMention(null), 150)}
           onPaste={(event) => {
             if (!editing && event.clipboardData.files.length) {
               event.preventDefault();
@@ -2113,6 +2223,24 @@ function Composer({
             }
           }}
           onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+            if (mention && mentionMatches.length > 0) {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                const step = event.key === "ArrowDown" ? 1 : -1;
+                setMentionIndex((index) => (index + step + mentionMatches.length) % mentionMatches.length);
+                return;
+              }
+              if (event.key === "Enter" || event.key === "Tab") {
+                event.preventDefault();
+                pickMention(mentionMatches[Math.min(mentionIndex, mentionMatches.length - 1)]);
+                return;
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setMention(null);
+                return;
+              }
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void send();

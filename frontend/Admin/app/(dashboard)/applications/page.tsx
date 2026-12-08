@@ -1,4 +1,4 @@
-import { ApplicationsPage } from "@/components/applications/applications-page";
+import { ApplicationsPage } from "@loopless-shared/applications/applications-page";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ search?: string | string[] }> }) {
   const { search } = await searchParams;
