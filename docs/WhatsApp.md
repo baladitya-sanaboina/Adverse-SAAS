@@ -232,11 +232,11 @@ Approve it, or tell us what to change: {{4}}
 Body:
 
 ```
-Changes requested on {{1}} ({{2}}), round {{3}}, by {{4}}:
+Changes have been requested on the task {{1}} for {{2}}. This is change round {{3}}, asked by {{4}}.
 
-{{5}}
+What to change: {{5}}
 
-Open the task: {{6}}
+Please make these changes and submit the work again. Open the task here: {{6}}
 
 – Adverse India
 ```
@@ -312,7 +312,9 @@ Hello {{1}}, your salary of {{2}} for {{3}} has been paid.
 Body:
 
 ```
-Hello {{1}}, a top-up of {{2}} has been added on {{3}}.
+Hello {{1}}, a top-up of {{2}} has been added to your account on {{3}}. Thank you!
+
+– Adverse India
 ```
 
 ### `commission_summary`
@@ -325,8 +327,10 @@ Hello {{1}}, a top-up of {{2}} has been added on {{3}}.
 Body:
 
 ```
-Hello {{1}}, your commission today: {{2}} on {{3}} approved videos.
-This month so far: {{4}}.
+Hello {{1}}, your commission today is {{2}} on {{3}} approved videos.
+Your commission this month so far is {{4}}.
+
+– Adverse India
 ```
 
 ### `budget_alert`

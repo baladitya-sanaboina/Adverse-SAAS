@@ -3,7 +3,8 @@
 WhatsApp lets a business start a conversation only with a template that Meta approved first.
 Each entry below must be created once in WhatsApp Manager (Message templates) with the same
 name, category Utility, language English, and exactly this body text; docs/WhatsApp.md lists
-them ready to copy. Meta refuses a body that starts or ends with a {{n}}, hence the sign-off. {{1}}, {{2}}... are filled in by the app, in order.
+them ready to copy. Meta refuses a body that starts or ends with a {{n}} (a full stop after it still counts),
+or that has too many {{n}} for its length, hence the sign-off and the fuller wording. {{1}}, {{2}}... are filled in by the app, in order.
 
 Buttons: QUICK_REPLY buttons come back to our webhook with the payload we set when sending
 ("APPROVE:<task id>"), so the client can approve from WhatsApp.
@@ -61,8 +62,9 @@ TEMPLATES: dict[str, Template] = {
         ),
         Template(
             "changes_requested",
-            "Changes requested on {{1}} ({{2}}), round {{3}}, by {{4}}:\n\n{{5}}\n\n"
-            "Open the task: {{6}}\n\n– Adverse India",
+            "Changes have been requested on the task {{1}} for {{2}}. This is change round "
+            "{{3}}, asked by {{4}}.\n\nWhat to change: {{5}}\n\nPlease make these changes "
+            "and submit the work again. Open the task here: {{6}}\n\n– Adverse India",
             6,
         ),
         Template(
@@ -90,13 +92,14 @@ TEMPLATES: dict[str, Template] = {
         ),
         Template(
             "topup_received",
-            "Hello {{1}}, a top-up of {{2}} has been added on {{3}}.",
+            "Hello {{1}}, a top-up of {{2}} has been added to your account on {{3}}. "
+            "Thank you!\n\n– Adverse India",
             3,
         ),
         Template(
             "commission_summary",
-            "Hello {{1}}, your commission today: {{2}} on {{3}} approved videos.\n"
-            "This month so far: {{4}}.",
+            "Hello {{1}}, your commission today is {{2}} on {{3}} approved videos.\n"
+            "Your commission this month so far is {{4}}.\n\n– Adverse India",
             4,
         ),
         Template(

@@ -68,7 +68,8 @@ class ParamTest(unittest.TestCase):
         # Meta refuses such templates when they are submitted for approval.
         for name, template in TEMPLATES.items():
             body = template.body.strip()
-            self.assertFalse(body.startswith("{{") or body.endswith("}}"), name)
+            # A full stop after the last {{n}} still counts as ending with it.
+            self.assertFalse(body.startswith("{{") or body.rstrip(" .!?,:;").endswith("}}"), name)
 
 
 class QuietHoursTest(unittest.TestCase):
