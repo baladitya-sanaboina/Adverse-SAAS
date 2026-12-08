@@ -775,9 +775,20 @@ export function CallRoom({
       if (initiator) watchChannel(userId, connection.createDataChannel("state"));
       connection.ondatachannel = (event) => watchChannel(userId, event.channel);
       connection.onicecandidate = (event) => event.candidate && signal(userId, "ice", event.candidate.toJSON());
+      // One stream per person with every track they send. In an audio call the video line has no
+      // stream, and replacing the voice stream with it silenced audio calls (owner report 2026-12-08).
       connection.ontrack = (event) => {
-        const incoming = event.streams[0] ?? new MediaStream([event.track]);
-        setRemote((current) => ({ ...current, [userId]: incoming }));
+        setRemote((current) => {
+          const previous = current[userId];
+          const kept = (previous?.getTracks() ?? []).filter(
+            (track) => track.kind !== event.track.kind && track.readyState !== "ended",
+          );
+          const fromStream = event.streams[0]?.getTracks() ?? [];
+          const tracks = [...kept, ...fromStream, event.track].filter(
+            (track, index, all) => all.findIndex((other) => other.id === track.id) === index,
+          );
+          return { ...current, [userId]: new MediaStream(tracks) };
+        });
       };
       connection.onconnectionstatechange = () => {
         if (connection.connectionState === "failed")
@@ -828,6 +839,8 @@ export function CallRoom({
           track.stop();
           localRef.current?.removeTrack(track);
         });
+        setCamOn(false);
+        stateRef.current = { ...stateRef.current, cam: false };
       }
       // The newcomer calls everyone already there.
       for (const seat of joined.participants) {
@@ -1154,7 +1167,7 @@ export function CallRoom({
   }
 
   function toggleCamera() {
-    void turnCamera(!camOn);
+    void turnCamera(!(camOn && Boolean(localRef.current?.getVideoTracks().length)));
   }
 
   async function turnCamera(next: boolean) {
@@ -1356,7 +1369,7 @@ export function CallRoom({
   useEffect(() => {
     keys.current = {
       d: toggleMic,
-      e: () => callKind === "VIDEO" && toggleCamera(),
+      e: toggleCamera,
       h: toggleHand,
       c: () => openPanel("chat"),
       p: () => openPanel("people"),
@@ -1621,7 +1634,7 @@ export function CallRoom({
             image: me.image,
             role: "",
             stream: sharing && screen ? screen : local,
-            video: sharing ? true : callKind === "VIDEO" && camOn && hasCamera,
+            video: sharing ? true : camOn && hasCamera,
             mic: micOn,
             mine: true,
             screen: sharing,
@@ -1637,7 +1650,8 @@ export function CallRoom({
         image: seat.image,
         role: ROLE_LABEL[seat.role] ?? "",
         stream: remote[seat.id] ?? null,
-        video: callKind === "VIDEO" && (state ? state.cam || state.sharing : true) && Boolean(remote[seat.id]),
+        // Audio calls can turn the camera on too (owner request 2026-12-08): the state says so.
+        video: (state ? state.cam || state.sharing : callKind === "VIDEO") && Boolean(remote[seat.id]),
         mic: state ? state.mic : true,
         mine: false,
         screen: Boolean(state?.sharing),
@@ -2111,7 +2125,7 @@ export function CallRoom({
                 {(
                   [
                     ["audio", "Audio", <Volume2 key="i" />],
-                    ...(callKind === "VIDEO" ? ([["video", "Video", <Video key="i" />]] as const) : []),
+                    ["video", "Video", <Video key="i" />],
                     ["layout", "Layout", <LayoutGrid key="i" />],
                   ] as const
                 ).map(([value, label, icon]) => (
@@ -2239,31 +2253,37 @@ export function CallRoom({
           >
             {micOn ? <Mic /> : <MicOff />}
           </button>
-          {callKind === "VIDEO" && (
-            <>
-              <button
-                type="button"
-                className={`callroom-round${camOn && hasCamera ? "" : " off"}`}
-                aria-label={camOn ? "Turn camera off" : "Turn camera on"}
-                title={
-                  hasCamera ? `${camOn ? "Turn camera off" : "Turn camera on"} (Ctrl + E)` : "Camera not available"
-                }
-                disabled={!hasCamera}
-                onClick={toggleCamera}
-              >
-                {camOn && hasCamera ? <Video /> : <VideoOff />}
-              </button>
-              <button
-                type="button"
-                className={`callroom-round${sharing ? " on" : ""}`}
-                aria-label={sharing ? "Stop presenting" : "Present your screen"}
-                title={sharing ? "Stop presenting" : "Present your screen"}
-                onClick={() => void toggleShare()}
-              >
-                <MonitorUp />
-              </button>
-            </>
-          )}
+          {(() => {
+            // An audio call starts without a camera; the button asks for it (owner request 2026-12-08).
+            const canAsk = callKind === "AUDIO" || hasCamera;
+            return (
+              <>
+                <button
+                  type="button"
+                  className={`callroom-round${camOn && hasCamera ? "" : " off"}`}
+                  aria-label={camOn && hasCamera ? "Turn camera off" : "Turn camera on"}
+                  title={
+                    canAsk
+                      ? `${camOn && hasCamera ? "Turn camera off" : "Turn camera on"} (Ctrl + E)`
+                      : "Camera not available"
+                  }
+                  disabled={!canAsk}
+                  onClick={() => void turnCamera(!(camOn && hasCamera))}
+                >
+                  {camOn && hasCamera ? <Video /> : <VideoOff />}
+                </button>
+                <button
+                  type="button"
+                  className={`callroom-round${sharing ? " on" : ""}`}
+                  aria-label={sharing ? "Stop presenting" : "Present your screen"}
+                  title={sharing ? "Stop presenting" : "Present your screen"}
+                  onClick={() => void toggleShare()}
+                >
+                  <MonitorUp />
+                </button>
+              </>
+            );
+          })()}
           <div className="callroom-react">
             <button
               type="button"

@@ -675,6 +675,65 @@
   min-width: 200px;
 }
 
+/* Column widths by drag (owner request 2026-12-08). */
+.sheet .sheet-head th {
+  position: relative;
+}
+
+.sheet-col-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sheet-col-resize::after {
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0%);
+  content: "";
+  transition: background-color 120ms ease;
+}
+
+.sheet .sheet-head th:hover .sheet-col-resize::after,
+.sheet-col-resize:active::after {
+  background: rgb(255 255 255 / 70%);
+}
+
+.sheet.resized .sheet-head th,
+.sheet.resized tbody tr:not(.sheet-new) td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.sheet-resizing,
+body.sheet-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* Full screen (owner request 2026-12-08): the calendar covers the app until Exit or Escape. */
+.cal-page.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  overflow: auto;
+  padding: 14px;
+  background: var(--background);
+}
+
+.cal-page.fullscreen .sheet-wrap {
+  max-height: none;
+}
+
 .sheet .sheet-head th.script-text {
   min-width: 140px;
 }

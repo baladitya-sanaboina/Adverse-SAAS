@@ -147,6 +147,25 @@ CLIENT_CALENDAR = AccessItem(
     href="/calendar",
 )
 
+# Job applications (owner request 2026-12-08): the Admin's Applications page, for a manager or
+# employee only when the Admin gives it to them. Off for everyone until then.
+STAFF_APPLICATIONS = AccessItem(
+    key="feature.applications",
+    label="Applications",
+    detail="Video Editor job applications from the website form.",
+    kind="FEATURE",
+    group="People",
+    choices=(
+        Choice("NONE", "No access", "No Applications page."),
+        Choice("VIEW", "View", "Reads the applications but cannot delete them."),
+        Choice("MANAGE", "Manage", "Reads and deletes applications."),
+    ),
+    default="NONE",
+    paths=("/workspace/applications",),
+    blocks={"VIEW": (Block(WRITES, r"^/workspace/applications"),)},
+    href="/applications",
+)
+
 CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
     "MANAGER": (
         STAFF_TASKS,
@@ -190,6 +209,7 @@ CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
         ),
         page("page.clients", "Clients", "The client list.", "People", "/clients", ("/clients",)),
         page("page.crm", "CRM", "Leads and the sales pipeline.", "People", "/crm", ("/crm",)),
+        STAFF_APPLICATIONS,
     ),
     "EMPLOYEE": (
         STAFF_TASKS,
@@ -222,6 +242,7 @@ CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
         page("page.mail", "Mail", "The internal mailbox.", "Talk", "/mail", ("/mail",)),
         page("page.clients", "Clients", "The client list.", "People", "/clients", ("/clients",)),
         page("page.crm", "CRM", "Leads and the sales pipeline.", "People", "/crm", ("/crm",)),
+        STAFF_APPLICATIONS,
     ),
     "CLIENT": (
         CLIENT_CALENDAR,

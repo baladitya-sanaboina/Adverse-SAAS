@@ -629,10 +629,13 @@
   }
 }
 
+/* The whole camera picture, never cropped (owner report 2026-12-08: a phone's portrait camera
+   looked zoomed in a wide tile, and a wide camera in a tall phone tile). */
 .callroom-tile video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--call-tile);
 }
 
 .callroom-tile.screen video {
@@ -674,8 +677,10 @@
 .callroom-alone {
   display: grid;
   flex: none;
+  /* One column as wide as the card, so long names and the link fit on a phone. */
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
-  place-content: center;
+  align-content: center;
   justify-items: center;
   gap: 0.6rem;
   padding: 1.5rem;
@@ -684,9 +689,29 @@
   text-align: center;
 }
 
+.callroom-alone strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .callroom-alone span {
   color: var(--call-dim);
   font-size: 0.9rem;
+}
+
+@media (max-width: 720px) {
+  .callroom-alone {
+    padding: 1rem;
+  }
+
+  .callroom-alone strong {
+    font-size: 0.95rem;
+  }
+
+  .callroom-alone span,
+  .callroom-linkbox {
+    font-size: 0.78rem;
+  }
 }
 
 .callroom-linkbox {

@@ -8,8 +8,8 @@ import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { ApplicationDetails, formatApplicationDate, type Application } from "./application-details";
 import { ApplicationFilters, emptyApplicationFilters, type ApplicationFilter } from "./application-filters";
 import "@/styles/employee-directory.css";
-import "@/styles/applications.css";
-import { Toast } from "@loopless-shared/feedback/toast";
+import "../styles/applications.css";
+import { Toast } from "../feedback/toast";
 
 type ApplicationsResponse = { items: Application[]; total: number; page: number; page_size: number };
 type ListResult = { key: string; data: ApplicationsResponse | null; error: string };
@@ -17,7 +17,20 @@ type ListResult = { key: string; data: ApplicationsResponse | null; error: strin
 const pageSize = 25;
 const refreshInterval = 15_000;
 
-export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: string }) {
+/**
+ * Video Editor applications. The Admin's page, and the same page for a manager or employee the
+ * Admin gave Applications to in Access Control (owner request 2026-12-08): `apiBase` is their
+ * API and `canDelete` is the Manage level. The server checks both again.
+ */
+export function ApplicationsPage({
+  initialSearch = "",
+  apiBase = "/api/company/applications",
+  canDelete = true,
+}: {
+  initialSearch?: string;
+  apiBase?: string;
+  canDelete?: boolean;
+}) {
   const [filters, setFilters] = useState(() => ({ ...emptyApplicationFilters, search: initialSearch }));
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
@@ -39,7 +52,7 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
   const salaryRangeInvalid = Boolean(
     filters.salary_min && filters.salary_max && Number(filters.salary_min) > Number(filters.salary_max),
   );
-  const requestUrl = salaryRangeInvalid ? null : `/api/company/applications?${query}`;
+  const requestUrl = salaryRangeInvalid ? null : `${apiBase}?${query}`;
   const resultKey = `${revision}:${requestUrl}`;
   const current = result?.key === resultKey ? result : null;
   const data = current?.data;
@@ -148,7 +161,7 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
     deleteInProgress.current = true;
     setDeleting(true);
     try {
-      const response = await fetch(`/api/company/applications/${encodeURIComponent(deleteTarget.id)}`, {
+      const response = await fetch(`${apiBase}/${encodeURIComponent(deleteTarget.id)}`, {
         method: "DELETE",
         cache: "no-store",
       });
@@ -201,12 +214,14 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
                 <span>Video Editor · {openApplication.reference}</span>
                 <strong>{openApplication.name}</strong>
               </div>
-              <CrudActionButtons
-                remove={{
-                  label: `Delete application from ${openApplication.name}`,
-                  onClick: () => showDeletion(openApplication),
-                }}
-              />
+              {canDelete && (
+                <CrudActionButtons
+                  remove={{
+                    label: `Delete application from ${openApplication.name}`,
+                    onClick: () => showDeletion(openApplication),
+                  }}
+                />
+              )}
             </div>
             <div className="application-page-body">
               <ApplicationDetails application={openApplication} />
@@ -349,12 +364,14 @@ export function ApplicationsPage({ initialSearch = "" }: { initialSearch?: strin
                               >
                                 <Eye aria-hidden="true" />
                               </button>
-                              <CrudActionButtons
-                                remove={{
-                                  label: `Delete application from ${application.name}`,
-                                  onClick: () => showDeletion(application),
-                                }}
-                              />
+                              {canDelete && (
+                                <CrudActionButtons
+                                  remove={{
+                                    label: `Delete application from ${application.name}`,
+                                    onClick: () => showDeletion(application),
+                                  }}
+                                />
+                              )}
                             </div>
                           </article>
                         </div>

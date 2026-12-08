@@ -392,3 +392,11 @@ Later (not now): revision limit per video (needs a pricing decision), Sent / Del
 2. WhatsApp setup (owner gives provider and number): connection, templates, per-person On/Off, quiet hours, send log.
 3. WhatsApp on every event above, Invoices button.
 4. Approve / Request changes buttons inside the client's WhatsApp, nightly commission summary.
+
+## 12. Round 4: owner requests of 2026-12-08 (built)
+
+- **Font on phones**: Poppins is now served by each app (`public/fonts`, `@font-face` in `globals.css`). Before, it loaded only on the sign-in pages, so phones without Poppins installed showed Arial/Helvetica.
+- **Content Calendar**: a Full screen button (Escape leaves). Sheet columns resize by dragging the header's right edge. Widths are kept in the browser; double-click a header edge to reset all.
+- **Applications in Access Control**: a new "Applications" item for managers and employees (No access / View / Manage). The default is No access for everyone. View reads the list; Manage can also delete. The server checks both (`/workspace/applications`).
+- **Chat @mentions**: typing @ lists the chat's people. A mentioned person gets a "X mentioned you" notification, and their name is highlighted in the message.
+- **Calls**: an audio call can turn the camera on. Camera video is no longer cropped (it showed zoomed in). On phones the "Calling …" card fits the screen and the chat box uses a short placeholder.

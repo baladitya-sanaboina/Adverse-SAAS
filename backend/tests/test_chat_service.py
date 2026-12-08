@@ -339,6 +339,20 @@ class ChatRulesTest(unittest.TestCase):
         self.assertEqual(call.args[3], "Reels")
         self.assertEqual(call.args[4], "Employee: Draft ready")
 
+    def test_mention_notifies_the_named_person_apart(
+        self, realtime: Any, notifications: Any
+    ) -> None:
+        realtime.online.return_value = set()
+        room = self.service.room(
+            context(ADMIN),
+            RoomRequest(client_id=CLIENT_ID, title="Reels", member_ids=[EMPLOYEE.id]),
+        )
+        self.service.send(context(EMPLOYEE), room.id, f"@{ADMIN.name} draft ready", None, [])
+        mention, rest = notifications.notify_chat.call_args_list[-2:]
+        self.assertEqual(mention.args[1], [ADMIN.id])
+        self.assertEqual(mention.args[3], f"{EMPLOYEE.name} mentioned you · Reels")
+        self.assertEqual(set(rest.args[1]), {CLIENT.id})
+
     def test_reading_a_chat_clears_its_notifications(
         self, realtime: Any, notifications: Any
     ) -> None:

@@ -1403,6 +1403,77 @@
   border-color: #0876ed;
 }
 
+/* @mentions (owner request 2026-12-08) */
+.chat-composer-row {
+  position: relative;
+}
+
+.chat-mention-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  max-width: 320px;
+  max-height: 240px;
+  margin: 0;
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 18%);
+  list-style: none;
+}
+
+.chat-mention-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--foreground);
+  background: none;
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-mention-menu button.active {
+  background: var(--surface-muted);
+}
+
+.chat-mention-menu button span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-mention-menu small {
+  color: var(--muted);
+  font-size: 0.56rem;
+  font-weight: 500;
+}
+
+.chat-mention {
+  color: #0876ed;
+  font-weight: 600;
+}
+
+.chat-mention.me {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #0876ed 16%, transparent);
+}
+
 /* Dialogs */
 .chat-dialog-backdrop {
   position: fixed;
@@ -2500,4 +2571,11 @@
     height: 34px;
     flex: 0 0 auto;
   }
+}
+
+/* A mention inside my own (blue) bubble stays readable. */
+.chat-message.mine .chat-mention {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

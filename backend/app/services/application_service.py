@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from decimal import Decimal
 from uuid import UUID
 
@@ -16,6 +17,8 @@ from app.services import realtime
 from app.services.authentication_service import AuthenticationError
 
 APPLICATION_ADMIN_EMAIL = "admin@adverseindia.com"
+STAFF_ROLES = ("COMPANY_MANAGER", "COMPANY_EMPLOYEE")
+STAFF_ACCESS_KEY = "feature.applications"
 _SALARY = re.compile(
     r"(?:₹\s*|(?:INR|Rs\.?)\s*)?"
     r"(?P<amount>[0-9]{1,10}|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})"
@@ -44,9 +47,12 @@ class ApplicationService:
         self,
         repository: ApplicationRepository | None = None,
         users: AuthenticationRepository | None = None,
+        access: Callable[[AuthContext], str] | None = None,
     ):
         self.repository = repository or ApplicationRepository()
         self.users = users or AuthenticationRepository()
+        # The person's Applications level; tests pass their own.
+        self.access = access
 
     def submit(self, submission: VideoEditorSubmission) -> ApplicationReceipt:
         owner = self.users.find_user_by_email(APPLICATION_ADMIN_EMAIL)
@@ -94,6 +100,37 @@ class ApplicationService:
 
     def delete_for_admin(self, context: AuthContext, application_id: UUID) -> None:
         self.repository.delete(self._admin_company(context), application_id)
+
+    # A manager or employee the Admin gave Applications to in Access Control (2026-12-08).
+
+    def list_for_staff(self, context: AuthContext, filters: ApplicationFilters) -> ApplicationList:
+        return self.repository.list(self._staff_company(context, ("VIEW", "MANAGE")), filters)
+
+    def delete_for_staff(self, context: AuthContext, application_id: UUID) -> None:
+        self.repository.delete(self._staff_company(context, ("MANAGE",)), application_id)
+
+    def _staff_company(self, context: AuthContext, levels: tuple[str, ...]) -> UUID:
+        owner = self.users.find_user_by_email(APPLICATION_ADMIN_EMAIL)
+        if (
+            context.role in STAFF_ROLES
+            and context.company_id is not None
+            and owner is not None
+            and owner.company_id == context.company_id
+            and self._level(context) in levels
+        ):
+            return context.company_id
+        raise AuthenticationError(
+            403,
+            "APPLICATIONS_ACCESS_REQUIRED",
+            "Applications are not turned on for you. Ask your admin if you need them.",
+        )
+
+    def _level(self, context: AuthContext) -> str:
+        if self.access is not None:
+            return self.access(context)
+        from app.services.access_control_service import access_control_service
+
+        return access_control_service.values(context).get(STAFF_ACCESS_KEY, "NONE")
 
     def _admin_company(self, context: AuthContext) -> UUID:
         if context.role == "COMPANY_ADMIN" and context.company_id is not None:

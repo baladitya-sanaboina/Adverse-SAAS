@@ -9,7 +9,14 @@
  * Insta-Posted | Youtube-Post | Script | PDF's LINKS (+ Client and Ticket for the Admin).
  */
 import Link from "next/link";
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import {
   CirclePlay,
   FileSpreadsheet,
@@ -32,6 +39,19 @@ type TextField = "title" | "reference_url" | "script_url" | "pdf_url" | "notes" 
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MERGED = 9; // Video Topic … PDF's LINKS, one cell on a "No Reel" row
+
+// Column widths the person dragged, kept in this browser (owner request 2026-12-08).
+const WIDTHS_KEY = "adverse.calendar-sheet.widths";
+const MIN_WIDTH = 44;
+
+function savedWidths(): Record<string, number> {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(WIDTHS_KEY) ?? "{}");
+    return value && typeof value === "object" ? (value as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function parse(value: string): Date {
   const [year, month, day] = value.split("-").map(Number);
@@ -284,6 +304,76 @@ export function CalendarSheet({
   const readOnly = role === "STAFF";
   const showTicket = role !== "CLIENT";
   const columns = 13 + (showClient ? 1 : 0) + (showTicket ? 1 : 0) + 1;
+  const heads: { key: string; label: string; className?: string }[] = [
+    { key: "date", label: "Date" },
+    { key: "week", label: "Week" },
+    { key: "day", label: "Day" },
+    ...(showClient ? [{ key: "client", label: "Client" }] : []),
+    { key: "topic", label: "Video Topic", className: "topic" },
+    { key: "reference", label: "Reference Video" },
+    { key: "recorded", label: "Recorded" },
+    { key: "script_ready", label: "Script" },
+    { key: "edited", label: "Edited" },
+    { key: "instagram", label: "Insta-Posted" },
+    { key: "youtube", label: "Youtube-Post" },
+    { key: "script_url", label: "Script" },
+    { key: "pdf", label: "PDF's LINKS" },
+    { key: "delivered", label: "Delivered link" },
+    ...(showTicket ? [{ key: "ticket", label: "Ticket" }] : []),
+    { key: "open", label: "" },
+  ];
+
+  // Drag a header's right edge to change that column's width; double-click it to reset all.
+  const headRow = useRef<HTMLTableRowElement | null>(null);
+  // The sheet only mounts in the browser (after the rows load), so localStorage is there.
+  const [widths, setWidths] = useState<Record<string, number>>(() =>
+    typeof window === "undefined" ? {} : savedWidths(),
+  );
+  const resized = heads.some((head) => widths[head.key]);
+  const tableWidth = heads.reduce((sum, head) => sum + (widths[head.key] ?? 0), 0);
+
+  function startResize(event: ReactPointerEvent<HTMLSpanElement>, key: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    // The first drag fixes every column at the width it has now, so only the dragged one moves.
+    const measured: Record<string, number> = { ...widths };
+    headRow.current?.querySelectorAll<HTMLTableCellElement>("th[data-col]").forEach((cell) => {
+      const col = cell.dataset.col ?? "";
+      if (!measured[col]) measured[col] = Math.round(cell.getBoundingClientRect().width);
+    });
+    const startX = event.clientX;
+    const startWidth = measured[key] ?? 120;
+    let latest = measured;
+    const move = (moveEvent: PointerEvent) => {
+      latest = { ...latest, [key]: Math.max(MIN_WIDTH, Math.round(startWidth + moveEvent.clientX - startX)) };
+      setWidths(latest);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      document.body.classList.remove("sheet-resizing");
+      try {
+        window.localStorage.setItem(WIDTHS_KEY, JSON.stringify({ ...savedWidths(), ...latest }));
+      } catch {
+        // Private mode: the widths just do not survive a reload.
+      }
+    };
+    setWidths(measured);
+    document.body.classList.add("sheet-resizing");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  }
+
+  function resetWidths() {
+    setWidths({});
+    try {
+      window.localStorage.removeItem(WIDTHS_KEY);
+    } catch {
+      // ignore
+    }
+  }
 
   async function add() {
     const values = { ...draft, entry_date: draft.entry_date || nextDate, title: draft.title.trim() };
@@ -298,30 +388,43 @@ export function CalendarSheet({
 
   return (
     <div className="sheet-wrap">
-      <table className="sheet">
+      <table
+        className={`sheet${resized ? " resized" : ""}`}
+        style={resized ? { width: tableWidth, minWidth: 0, tableLayout: "fixed" } : undefined}
+      >
+        {resized && (
+          <colgroup>
+            {heads.map((head) => (
+              <col key={head.key} style={{ width: widths[head.key] ?? 120 }} />
+            ))}
+          </colgroup>
+        )}
         <thead>
           <tr>
             <th className="sheet-title" colSpan={columns}>
               <span className="sheet-title-text">{title}</span>
             </th>
           </tr>
-          <tr className="sheet-head">
-            <th>Date</th>
-            <th>Week</th>
-            <th>Day</th>
-            {showClient && <th>Client</th>}
-            <th className="topic">Video Topic</th>
-            <th>Reference Video</th>
-            <th>Recorded</th>
-            <th>Script</th>
-            <th>Edited</th>
-            <th>Insta-Posted</th>
-            <th>Youtube-Post</th>
-            <th>Script</th>
-            <th>PDF&apos;s LINKS</th>
-            <th>Delivered link</th>
-            {showTicket && <th>Ticket</th>}
-            <th aria-label="Open" />
+          <tr className="sheet-head" ref={headRow}>
+            {heads.map((head) => (
+              <th
+                key={head.key}
+                data-col={head.key}
+                className={head.className}
+                aria-label={head.key === "open" ? "Open" : undefined}
+              >
+                {head.label}
+                <span
+                  className="sheet-col-resize"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={`Resize ${head.label || "this"} column`}
+                  title="Drag to change the width · double-click to reset all columns"
+                  onPointerDown={(event) => startResize(event, head.key)}
+                  onDoubleClick={resetWidths}
+                />
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>

@@ -15,6 +15,8 @@ import {
   ClipboardPlus,
   ExternalLink,
   FileText,
+  Maximize2,
+  Minimize2,
   Table2,
   Paperclip,
   Plus,
@@ -197,6 +199,21 @@ export function ContentCalendarPage({ role }: { role: Role }) {
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [view, setView] = useState<"sheet" | "month">("sheet");
+  // Full screen (owner request 2026-12-08): the calendar covers the whole app; Escape leaves.
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector(".cal-dialog, .confirm-dialog")) setFull(false);
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [full]);
   const [selectedDay, setSelectedDay] = useState(today);
   const [clientFilter, setClientFilter] = useState("");
   const sheetServices = useCalendarServices(base, role, clientFilter);
@@ -455,7 +472,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
         compact
       />
       <div className="dash-content">
-        <section className="cal-page" aria-live="polite">
+        <section className={`cal-page${full ? " fullscreen" : ""}`} aria-live="polite">
           <div className="cal-toolbar">
             {view === "sheet" ? (
               <div className="cal-month-nav">
@@ -516,6 +533,15 @@ export function ContentCalendarPage({ role }: { role: Role }) {
                 title="Refresh"
               >
                 <RefreshCw className={refreshing ? "spin" : undefined} /> Refresh
+              </button>
+              <button
+                type="button"
+                className="cal-btn"
+                aria-pressed={full}
+                onClick={() => setFull((value) => !value)}
+                title={full ? "Exit full screen (Esc)" : "Full screen"}
+              >
+                {full ? <Minimize2 /> : <Maximize2 />} {full ? "Exit full screen" : "Full screen"}
               </button>
               <div className="cal-view-toggle" role="group" aria-label="View">
                 <button

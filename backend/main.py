@@ -20,6 +20,7 @@ from app.api.applications import (
 )
 from app.api.applications import public_router as public_applications_router
 from app.api.applications import router as applications_router
+from app.api.applications import staff_router as staff_applications_router
 from app.api.audit_logs import router as audit_logs_router
 from app.api.authentication import router as authentication_router
 from app.api.calendar import client_router as client_calendar_router
@@ -375,6 +376,7 @@ app.include_router(public_onboarding_router, prefix=settings.api_prefix)
 app.include_router(crm_router, prefix=settings.api_prefix)
 app.include_router(audit_logs_router, prefix=settings.api_prefix)
 app.include_router(applications_router, prefix=settings.api_prefix)
+app.include_router(staff_applications_router, prefix=settings.api_prefix)
 app.include_router(public_applications_router, prefix=settings.api_prefix)
 # Meta's WhatsApp webhook (2026-12-08): called by Meta, no login, signature-checked.
 app.include_router(whatsapp_router, prefix=settings.api_prefix)
