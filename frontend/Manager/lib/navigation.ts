@@ -26,7 +26,7 @@ export const navigationItems = [
   { href: "/calendar", label: "Work Calendar", icon: CalendarDays, access: "page.work_calendar" },
   // Content calendars of the clients the admin gave access to (owner request 2026-11-26).
   { href: "/content-calendar", label: "Content Calendar", icon: CalendarRange, access: "feature.content_calendar" },
-  { href: "/leave", label: "Leave & Team Availability", icon: CalendarCheck, access: "page.leave", accessOff: true },
+  { href: "/leave", label: "My Leave", icon: CalendarCheck, access: "page.leave", accessOff: true },
   {
     href: "/brand-library",
     label: "Client Brand Library",

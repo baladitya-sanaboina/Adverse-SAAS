@@ -1,0 +1,230 @@
+.dash-content.brand-library-content {
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 100px;
+}
+
+.brand-library-page {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.brand-library-page .brand-library-heading {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.brand-library-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.brand-library-picker {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.brand-library-picker h2 {
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.brand-library-picker .brand-library-search {
+  width: 100%;
+}
+
+.brand-library-search input {
+  min-width: 0;
+}
+
+.brand-library-search svg {
+  flex: none;
+}
+
+.brand-library-clients,
+.brand-library-assets {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brand-library-clients {
+  max-height: min(65vh, 38rem);
+  overflow-y: auto;
+  padding: 2px;
+  overscroll-behavior: contain;
+}
+
+.brand-library-client {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--foreground);
+  background: transparent;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.brand-library-client:hover {
+  background: var(--surface-muted);
+}
+
+.brand-library-client[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  background: var(--surface-muted);
+}
+
+.brand-library-client:focus-visible,
+.brand-library-asset-preview:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.brand-library-client > span:nth-child(2),
+.brand-library-collection-title,
+.brand-library-asset-body {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.brand-library-client-check {
+  color: var(--primary);
+}
+
+.brand-library-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  inline-size: 32px;
+  block-size: 32px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--primary);
+  background: var(--surface-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.brand-library-collection {
+  min-width: 0;
+}
+
+.brand-library-collection > header {
+  flex-wrap: wrap;
+}
+
+.brand-library-collection > header .brand-library-avatar {
+  inline-size: 46px;
+  block-size: 46px;
+  font-size: 1rem;
+}
+
+.brand-library-collection-title {
+  flex: 1 1 8rem;
+}
+
+.brand-library-filters {
+  width: min(100%, 12rem);
+}
+
+.brand-library-assets {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+}
+
+.brand-library-asset {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.brand-library-asset-preview {
+  display: grid;
+  place-items: center;
+  height: 76px;
+  border-bottom: 1px solid var(--border);
+  color: var(--primary);
+  background: var(--surface-muted);
+}
+
+.brand-library-asset-preview > svg {
+  width: 26px;
+  height: 26px;
+}
+
+.brand-library-asset-preview .brand-library-avatar {
+  inline-size: 56px;
+  block-size: 56px;
+}
+
+.brand-library-asset-body,
+.brand-library-asset-actions {
+  margin: 0 12px;
+}
+
+.brand-library-asset-body h3 {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.brand-library-asset-body p {
+  margin-block-start: 3px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 500;
+}
+
+.brand-library-asset-body .brand-library-asset-notes {
+  white-space: pre-wrap;
+  color: var(--foreground);
+}
+
+.brand-library-asset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 11px;
+}
+
+@media (max-width: 760px) {
+  .brand-library-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .brand-library-clients {
+    max-height: 12rem;
+    overscroll-behavior: auto;
+  }
+
+  .brand-library-collection > header {
+    padding: 14px;
+  }
+
+  .brand-library-asset-actions .crud-actions {
+    width: auto;
+    margin-inline-start: auto;
+  }
+}

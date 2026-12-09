@@ -1,25 +1,44 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Archive, ArrowLeft, Download, ExternalLink, LoaderCircle, Plus, Upload } from "lucide-react";
+import {
+  Archive,
+  ArrowLeft,
+  BookOpen,
+  Check,
+  Download,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  LoaderCircle,
+  Music,
+  Plus,
+  Search,
+  Type,
+  Upload,
+  Video,
+} from "lucide-react";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { Toast } from "../feedback/toast";
+import { PersonPhoto } from "../people/person-photo";
 import { api, errorText, fileSize, formatDate } from "../production/client";
 import { Field, Panel, TableSkeleton } from "../production/production-ui";
 import type { NamedRef } from "../production/types";
 import "../styles/organization.css";
 import "../styles/production.css";
+import "./brand-library.css";
 
 const KINDS = [
-  { value: "LOGO", label: "Logo" },
-  { value: "FONT", label: "Font" },
-  { value: "GUIDELINES", label: "Brand guidelines" },
-  { value: "REFERENCE_VIDEO", label: "Reference video" },
-  { value: "LICENSED_AUDIO", label: "Licensed audio" },
-  { value: "OTHER", label: "Other" },
+  { value: "LOGO", label: "Logo", icon: ImageIcon },
+  { value: "FONT", label: "Font", icon: Type },
+  { value: "GUIDELINES", label: "Brand guidelines", icon: BookOpen },
+  { value: "REFERENCE_VIDEO", label: "Reference video", icon: Video },
+  { value: "LICENSED_AUDIO", label: "Licensed audio", icon: Music },
+  { value: "OTHER", label: "Other", icon: FileText },
 ];
+const PROFILE_PHOTO = "PROFILE_PHOTO";
 
 type Asset = {
   id: string;
@@ -32,12 +51,14 @@ type Asset = {
   license_expires_on: string | null;
 };
 
-type Library = { client: NamedRef; items: Asset[] };
+type LibraryClient = NamedRef & { has_profile_photo: boolean };
+type Library = { client: LibraryClient; items: Asset[] };
 type LibraryResult = { id: string; library: Library | null; error?: string };
 
 export function BrandLibraryPage({ canManage = false, clientId }: { canManage?: boolean; clientId?: string }) {
   const base = canManage ? "/api/company/brand-library" : "/api/workspace/brand-library";
-  const [clientResult, setClientResult] = useState<{ items: NamedRef[]; error?: string } | null>(null);
+  const [clientResult, setClientResult] = useState<{ items: LibraryClient[]; error?: string } | null>(null);
+  const [search, setSearch] = useState("");
   const [choice, setChoice] = useState<{ from?: string; id: string }>();
   const [result, setResult] = useState<LibraryResult | null>(null);
   const [kind, setKind] = useState("");
@@ -47,12 +68,13 @@ export function BrandLibraryPage({ canManage = false, clientId }: { canManage?: 
   const [notice, setNotice] = useState<{ message: string; tone: "success" | "error" }>();
 
   const selected = (choice?.from === clientId ? choice?.id : undefined) ?? clientId ?? clientResult?.items[0]?.id;
-  const chosen = clientResult?.items.some((client) => client.id === selected) ? selected : undefined;
+  const chosenClient = clientResult?.items.find((client) => client.id === selected);
+  const chosen = chosenClient?.id;
   const endpoint = chosen ? `${base}/${chosen}` : null;
 
   useEffect(() => {
     const controller = new AbortController();
-    api<{ items: NamedRef[] }>(base, { signal: controller.signal })
+    api<{ items: LibraryClient[] }>(base, { signal: controller.signal })
       .then((data) => !controller.signal.aborted && setClientResult(data))
       .catch((problem) => {
         if (!controller.signal.aborted) {
@@ -81,6 +103,20 @@ export function BrandLibraryPage({ canManage = false, clientId }: { canManage?: 
   const library = isCurrent ? result.library : null;
   const error = clientResult?.error || (isCurrent ? result.error : undefined);
   const visible = library?.items.filter((asset) => !kind || asset.kind === kind) ?? [];
+  const currentClient = library?.client ?? chosenClient;
+  const clients = clientResult?.items.filter((client) =>
+    `${client.name} ${client.code}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const hasPhoto = Boolean(library?.client.has_profile_photo);
+  const showPhoto = hasPhoto && (!kind || kind === PROFILE_PHOTO);
+  const assetCount = (library?.items.length ?? 0) + Number(hasPhoto);
+
+  function chooseClient(id: string) {
+    if (id === chosen) return;
+    setChoice({ from: clientId, id });
+    setResult(null);
+    setKind("");
+  }
 
   function applyAsset(asset: Asset) {
     setResult((current) => {
@@ -115,8 +151,11 @@ export function BrandLibraryPage({ canManage = false, clientId }: { canManage?: 
   }
 
   return (
-    <div className="dash-content">
-      <section className="organization-workspace production-workspace" aria-label="Brand Library">
+    <div className="dash-content brand-library-content">
+      <section className="organization-workspace production-workspace brand-library-page" aria-label="Brand Library">
+        <header className="production-dash-header brand-library-heading">
+          <h1>Client Brand Library</h1>
+        </header>
         <Toast message={notice?.message} tone={notice?.tone} onClose={() => setNotice(undefined)} />
         {editor && library && endpoint ? (
           <AssetEditor
@@ -128,95 +167,116 @@ export function BrandLibraryPage({ canManage = false, clientId }: { canManage?: 
             onSaved={applyAsset}
           />
         ) : (
-          <Panel icon={<Archive />} eyebrow="CLIENT ASSETS" title="Brand Library">
-            <div className="production-panel-body">
-              {clientResult && clientResult.items.length > 0 && (
-                <div className="production-inline-actions">
-                  <LooplessSelect
-                    ariaLabel="Client brand library"
-                    value={chosen ?? ""}
-                    options={[
-                      ...(!chosen ? [{ value: "", label: "Choose a client" }] : []),
-                      ...clientResult.items.map((client) => ({ value: client.id, label: client.name })),
-                    ]}
-                    disabled={deleting}
-                    onValueChange={(id) => {
-                      if (id === (chosen ?? "")) return;
-                      setChoice({ from: clientId, id });
-                      setResult(null);
-                      setKind("");
-                    }}
+          <div className="brand-library-layout">
+            <aside className="management-editor brand-library-picker" aria-label="Clients">
+              <h2>Clients</h2>
+              {Boolean(clientResult?.items.length) && (
+                <label className="management-input brand-library-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="Search clients"
+                    placeholder="Search clients"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
                   />
-                  {library && (
-                    <LooplessSelect
-                      ariaLabel="Asset type"
-                      value={kind}
-                      options={[{ value: "", label: "All asset types" }, ...KINDS]}
-                      onValueChange={setKind}
-                    />
-                  )}
-                  {canManage && library && (
-                    <button type="button" className="management-primary-action" onClick={() => setEditor({})}>
-                      <Plus /> Add asset
-                    </button>
-                  )}
-                </div>
+                </label>
               )}
-              {error ? (
-                <p className="management-form-message" role="alert">
-                  {error}
-                </p>
-              ) : !clientResult || (chosen && !isCurrent) ? (
+              {!clientResult ? (
                 <TableSkeleton />
-              ) : !chosen ? (
-                <p className="production-muted">
-                  {selected
-                    ? "This client’s brand library is unavailable to you."
-                    : "No client libraries are available."}
-                </p>
-              ) : !visible.length ? (
-                <p className="production-muted">
-                  {kind ? "There are no assets of this type." : "This client’s library has no assets yet."}
-                </p>
-              ) : (
-                <ul className="production-list" aria-label={`${library?.client.name ?? "Client"} brand assets`}>
-                  {visible.map((asset) => (
-                    <li key={asset.id}>
-                      <div>
-                        <strong>{asset.name}</strong>
-                        <p className="production-muted">
-                          {KINDS.find((item) => item.value === asset.kind)?.label}
-                          {asset.file_name && ` · ${asset.file_name}`}
-                          {asset.size_bytes && ` · ${fileSize(asset.size_bytes)}`}
-                        </p>
-                        {asset.notes && <p className="production-description">{asset.notes}</p>}
-                        {asset.license_expires_on && (
-                          <p className="production-muted">Licence expiry {formatDate(asset.license_expires_on)}</p>
-                        )}
-                      </div>
-                      <div className="production-inline-actions">
-                        {asset.url ? (
-                          <a className="production-upload" href={asset.url} target="_blank" rel="noreferrer">
-                            <ExternalLink /> Open link
-                          </a>
-                        ) : (
-                          <a className="production-upload" href={`${endpoint}/assets/${asset.id}/file`}>
-                            <Download /> Download
-                          </a>
-                        )}
-                        {canManage && (
-                          <CrudActionButtons
-                            edit={{ label: `Edit ${asset.name}`, onClick: () => setEditor({ asset }) }}
-                            remove={{ label: `Delete ${asset.name}`, onClick: () => setRemoving(asset) }}
-                          />
-                        )}
-                      </div>
+              ) : clients?.length ? (
+                <ul className="brand-library-clients">
+                  {clients.map((client) => (
+                    <li key={client.id}>
+                      <button
+                        className="brand-library-client"
+                        type="button"
+                        aria-pressed={client.id === chosen}
+                        disabled={deleting}
+                        onClick={() => chooseClient(client.id)}
+                      >
+                        <ClientPhoto client={client} base={base} />
+                        <span>{client.name}</span>
+                        {client.id === chosen && <Check className="brand-library-client-check" aria-hidden="true" />}
+                      </button>
                     </li>
                   ))}
                 </ul>
+              ) : (
+                <p className="production-muted">
+                  {search.trim() ? "No clients match your search." : "No clients to show."}
+                </p>
               )}
-            </div>
-          </Panel>
+            </aside>
+
+            <section className="management-editor brand-library-collection" aria-label="Brand assets">
+              <header>
+                {currentClient && <ClientPhoto client={currentClient} base={base} />}
+                <div className="brand-library-collection-title">
+                  <h2>{currentClient?.name ?? "Brand assets"}</h2>
+                  {library && <p>{`${assetCount} ${assetCount === 1 ? "asset" : "assets"}`}</p>}
+                </div>
+                {canManage && library && (
+                  <button type="button" className="management-primary-action" onClick={() => setEditor({})}>
+                    <Plus aria-hidden="true" /> Add asset
+                  </button>
+                )}
+              </header>
+              <div className="production-panel-body">
+                {error ? (
+                  <p className="management-form-message" role="alert">
+                    {error}
+                  </p>
+                ) : !clientResult || (chosen && !isCurrent) ? (
+                  <TableSkeleton />
+                ) : !endpoint ? (
+                  <p className="production-muted">
+                    {selected
+                      ? "This client’s brand library is unavailable to you."
+                      : "No client libraries are available."}
+                  </p>
+                ) : (
+                  <>
+                    {assetCount > 0 && (
+                      <div className="brand-library-filters">
+                        <LooplessSelect
+                          ariaLabel="Asset type"
+                          value={kind}
+                          options={[
+                            { value: "", label: "All asset types" },
+                            ...(hasPhoto ? [{ value: PROFILE_PHOTO, label: "Profile photo" }] : []),
+                            ...KINDS,
+                          ]}
+                          onValueChange={setKind}
+                        />
+                      </div>
+                    )}
+                    {visible.length || showPhoto ? (
+                      <ul
+                        className="brand-library-assets"
+                        aria-label={`${currentClient?.name ?? "Client"} brand assets`}
+                      >
+                        {showPhoto && currentClient && <ProfilePhotoAsset client={currentClient} base={base} />}
+                        {visible.map((asset) => (
+                          <AssetCard
+                            key={asset.id}
+                            asset={asset}
+                            endpoint={endpoint}
+                            onEdit={canManage ? () => setEditor({ asset }) : undefined}
+                            onRemove={canManage ? () => setRemoving(asset) : undefined}
+                          />
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="production-muted">
+                        {kind ? "There are no assets of this type." : "This client’s library has no assets yet."}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+          </div>
         )}
         <ConfirmationDialog
           open={Boolean(removing)}
@@ -230,6 +290,104 @@ export function BrandLibraryPage({ canManage = false, clientId }: { canManage?: 
         />
       </section>
     </div>
+  );
+}
+
+function profilePhotoUrl(base: string, client: LibraryClient) {
+  return client.has_profile_photo ? `${base}/${client.id}/profile-photo` : null;
+}
+
+function ClientPhoto({ base, client }: { base: string; client: LibraryClient }) {
+  return (
+    <span className="brand-library-avatar" aria-hidden="true">
+      <PersonPhoto name={client.name} image={profilePhotoUrl(base, client)} />
+    </span>
+  );
+}
+
+function ProfilePhotoAsset({ base, client }: { base: string; client: LibraryClient }) {
+  const photo = profilePhotoUrl(base, client);
+  if (!photo) return null;
+  return (
+    <li className="brand-library-asset">
+      <a
+        className="brand-library-asset-preview"
+        href={photo}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`Open ${client.name} profile photo`}
+      >
+        <ClientPhoto client={client} base={base} />
+      </a>
+      <div className="brand-library-asset-body">
+        <h3>Profile photo</h3>
+        <p>From the client profile</p>
+      </div>
+      <div className="brand-library-asset-actions">
+        <a className="production-upload" href={`${photo}?download=true`}>
+          <Download aria-hidden="true" /> Download
+        </a>
+      </div>
+    </li>
+  );
+}
+
+function AssetCard({
+  asset,
+  endpoint,
+  onEdit,
+  onRemove,
+}: {
+  asset: Asset;
+  endpoint: string;
+  onEdit?: () => void;
+  onRemove?: () => void;
+}) {
+  const type = KINDS.find((kind) => kind.value === asset.kind);
+  const Icon = type?.icon ?? FileText;
+  return (
+    <li className="brand-library-asset">
+      <div className="brand-library-asset-preview" aria-hidden="true">
+        <Icon />
+      </div>
+      <div className="brand-library-asset-body">
+        <h3>{asset.name}</h3>
+        <p>
+          {[type?.label, asset.file_name, asset.size_bytes ? fileSize(asset.size_bytes) : null]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        {asset.notes && <p className="brand-library-asset-notes">{asset.notes}</p>}
+        {asset.license_expires_on && <p>Licence expiry {formatDate(asset.license_expires_on)}</p>}
+      </div>
+      <div className="brand-library-asset-actions">
+        {asset.url ? (
+          <a
+            className="production-upload"
+            href={asset.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Open ${asset.name}`}
+          >
+            <ExternalLink aria-hidden="true" /> Open link
+          </a>
+        ) : (
+          <a
+            className="production-upload"
+            href={`${endpoint}/assets/${asset.id}/file`}
+            aria-label={`Download ${asset.name}`}
+          >
+            <Download aria-hidden="true" /> Download
+          </a>
+        )}
+        {(onEdit || onRemove) && (
+          <CrudActionButtons
+            edit={onEdit && { label: `Edit ${asset.name}`, onClick: onEdit }}
+            remove={onRemove && { label: `Delete ${asset.name}`, onClick: onRemove }}
+          />
+        )}
+      </div>
+    </li>
   );
 }
 

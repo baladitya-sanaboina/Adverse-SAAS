@@ -26,10 +26,14 @@ class BrandAsset(BrandAssetWrite):
     updated_at: datetime
 
 
+class BrandLibraryClient(NamedRef):
+    has_profile_photo: bool = False
+
+
 class BrandLibraryClients(BaseModel):
-    items: list[NamedRef]
+    items: list[BrandLibraryClient]
 
 
 class BrandLibrary(BaseModel):
-    client: NamedRef
+    client: BrandLibraryClient
     items: list[BrandAsset]

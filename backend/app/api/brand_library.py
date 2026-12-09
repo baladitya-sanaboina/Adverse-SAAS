@@ -57,6 +57,19 @@ def _download(
     )
 
 
+def _profile_photo(
+    context: AuthContext, client_id: UUID, *, staff: bool, download: bool
+) -> FileResponse:
+    path, mime, filename = brand_library_service.profile_photo(context, client_id, staff=staff)
+    return FileResponse(
+        path,
+        filename=filename,
+        media_type=mime,
+        content_disposition_type="attachment" if download else "inline",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @admin_router.get("", response_model=BrandLibraryClients, responses=ERRORS)
 def admin_clients(context: AuthenticatedContext) -> BrandLibraryClients:
     return brand_library_service.list_clients(context, staff=False)
@@ -75,6 +88,20 @@ def admin_library(client_id: UUID, context: AuthenticatedContext) -> BrandLibrar
 @staff_router.get("/{client_id}", response_model=BrandLibrary, responses=ERRORS)
 def staff_library(client_id: UUID, context: AuthenticatedContext) -> BrandLibrary:
     return brand_library_service.get(context, client_id, staff=True)
+
+
+@admin_router.get("/{client_id}/profile-photo", responses=ERRORS)
+def admin_profile_photo(
+    client_id: UUID, context: AuthenticatedContext, download: bool = False
+) -> FileResponse:
+    return _profile_photo(context, client_id, staff=False, download=download)
+
+
+@staff_router.get("/{client_id}/profile-photo", responses=ERRORS)
+def staff_profile_photo(
+    client_id: UUID, context: AuthenticatedContext, download: bool = False
+) -> FileResponse:
+    return _profile_photo(context, client_id, staff=True, download=download)
 
 
 @admin_router.post(

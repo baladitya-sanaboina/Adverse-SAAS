@@ -15,18 +15,218 @@
 }
 
 .work-activity-button {
-  width: 2rem;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.24rem;
+  min-width: 2.55rem;
   height: 2rem;
+  padding: 0 0.48rem;
+  color: var(--foreground);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.work-activity-button:hover,
-.work-activity-button[data-active="true"],
+.work-activity-button:hover {
+  border-color: color-mix(in srgb, #f6ac36 48%, var(--border));
+}
+
 .work-activity-month button:hover:not(:disabled) {
   color: var(--primary);
 }
 
-.work-activity-button[data-active="true"] svg {
-  fill: color-mix(in srgb, var(--primary) 28%, transparent);
+.work-streak-flame {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 1.12rem;
+  height: 1.12rem;
+  color: #e97e17;
+}
+
+.work-streak-flame-outer {
+  width: 100%;
+  height: 100%;
+  fill: #ffc845;
+  stroke-width: 1.75;
+}
+
+.work-streak-flame-inner {
+  position: absolute;
+  inset: auto 23% 8%;
+  width: 54%;
+  height: 54%;
+  color: #ffe77a;
+  fill: currentColor;
+  stroke-width: 1;
+}
+
+.work-streak-flame[data-active="false"] .work-streak-flame-outer {
+  fill: color-mix(in srgb, #ffc845 21%, transparent);
+}
+
+.work-streak-flame[data-active="false"] .work-streak-flame-inner {
+  visibility: hidden;
+}
+
+.work-activity .production-dash-panel {
+  min-height: 0;
+}
+
+.work-activity .work-activity-heading {
+  align-items: center;
+}
+
+.work-activity-heading h2 {
+  margin: 0;
+}
+
+.work-activity-overview {
+  display: grid;
+  grid-template-columns: minmax(10.5rem, 0.85fr) minmax(0, 2fr);
+  gap: 1rem;
+}
+
+.work-activity-streak-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.875rem;
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, #ffba39 24%, var(--border));
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, #ffba39 8%, var(--surface));
+}
+
+.work-activity-streak-symbol {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.7rem;
+  background: color-mix(in srgb, #ffca4d 17%, var(--surface));
+}
+
+.work-activity-streak-symbol .work-streak-flame {
+  width: 1.65rem;
+  height: 1.65rem;
+}
+
+.work-activity-streak-summary strong {
+  display: block;
+  color: var(--foreground);
+  font-size: 1.7rem;
+  line-height: 1;
+}
+
+.work-activity-streak-summary p {
+  margin-top: 0.38rem;
+  color: var(--muted);
+  font-size: 0.69rem;
+}
+
+.work-activity-weekly {
+  min-width: 0;
+  padding: 0.72rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-muted);
+}
+
+.work-activity-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.work-activity-section-heading h3 {
+  color: var(--foreground);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.work-activity-section-heading > span,
+.work-activity-weekly-totals {
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.work-activity-weekly-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin-top: 0.3rem;
+}
+
+.work-activity-weekly-totals b {
+  color: var(--foreground);
+  font-size: 0.81rem;
+}
+
+.work-activity-weekly-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0;
+  margin: 0.55rem 0 0;
+  list-style: none;
+}
+
+.work-activity-weekly-bars li {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+}
+
+.work-activity-weekly-bars small {
+  color: var(--muted);
+  font-size: 0.57rem;
+}
+
+.work-activity-weekly-bars [data-today="true"] small {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.work-activity-bar-track {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  width: 100%;
+  height: 2rem;
+}
+
+.work-activity-bar-track i {
+  display: block;
+  width: min(76%, 2rem);
+  min-height: 0.24rem;
+  border-radius: 4px;
+  background: var(--primary);
+}
+
+.work-activity-bar-track i[data-empty="true"] {
+  background: var(--border);
+}
+
+.work-activity-weekly-bars [data-kind="FUTURE"] i {
+  opacity: 0.55;
+}
+
+.work-activity-screen-reader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.work-activity-history-heading {
+  margin: 0.9rem 0 0.65rem;
 }
 
 .work-activity-month {
@@ -35,6 +235,7 @@
   align-items: center;
   gap: 0.45rem;
   color: var(--muted);
+  font-size: 0.68rem;
   white-space: nowrap;
 }
 
@@ -144,4 +345,20 @@
 .work-activity-details a,
 .work-activity-retry {
   color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .work-activity-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+
+  .work-activity-streak-summary {
+    padding: 0.7rem 0.85rem;
+  }
+
+  .work-activity-section-heading > span,
+  .work-activity-month {
+    font-size: 0.61rem;
+  }
 }
