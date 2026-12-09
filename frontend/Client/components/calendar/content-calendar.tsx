@@ -8,7 +8,7 @@
  * the task for an entry. Used by the Admin and Client apps (the Client app has a copy).
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -30,7 +30,7 @@ import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { useLiveRefresh } from "@/lib/realtime";
-import { CalendarSheet } from "./calendar-sheet";
+import { CalendarSheet, RECORDING_OPTIONS } from "./calendar-sheet";
 import { MeetingCard, localDay, meetingTime, useMeetings } from "./meetings";
 import { useMyAccess } from "@/lib/use-my-access";
 import "@/styles/content-calendar.css";
@@ -237,6 +237,8 @@ export function ContentCalendarPage({ role }: { role: Role }) {
   const [entries, setEntries] = useState<CalendarEntry[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const recordingWrites = useRef(Promise.resolve());
+  const recordingNeedsRefresh = useRef(false);
   const [editor, setEditor] = useState<{ entry: CalendarEntry | null; date: string } | null>(null);
 
   const grid = useMemo(() => monthGrid(month), [month]);
@@ -369,7 +371,39 @@ export function ContentCalendarPage({ role }: { role: Role }) {
     posted: inMonth.filter((entry) => entry.posted_instagram || entry.posted_youtube).length,
   };
 
+  function setRecording(selection: CalendarEntry[], recorded: boolean, singleEntry = false) {
+    if (staff || !mayEdit) return;
+    const ids = new Set(selection.map((entry) => entry.id));
+    setEntries((current) => current?.map((entry) => (ids.has(entry.id) ? { ...entry, recorded } : entry)) ?? null);
+    // Keep the first click and any following fill in the order the user made them.
+    const done: Promise<void> = recordingWrites.current.then(async () => {
+      try {
+        if (singleEntry) {
+          const saved = await send<CalendarEntry>(`${base}/${selection[0].id}`, json("PATCH", { recorded }));
+          setEntries(
+            (current) =>
+              current?.map((item) => (item.id === saved.id ? { ...saved, recorded: item.recorded } : item)) ?? null,
+          );
+        } else {
+          await send<void>(`${base}/recording`, json("PATCH", { entry_ids: [...ids], recorded }));
+        }
+      } catch (reason) {
+        recordingNeedsRefresh.current = true;
+        setNotice(reason instanceof Error ? reason.message : "Could not save the recording status.");
+      }
+      if (recordingWrites.current === done && recordingNeedsRefresh.current) {
+        recordingNeedsRefresh.current = false;
+        void load();
+      }
+    });
+    recordingWrites.current = done;
+  }
+
   async function toggle(entry: CalendarEntry, key: Tick) {
+    if (key === "recorded") {
+      setRecording([entry], !entry.recorded, true);
+      return;
+    }
     const field = key === "edited" ? "edited_manual" : key;
     const value = key === "edited" ? !entry.edited_manual : !entry[key];
     // Optimistic: flip it now, put the saved version back when the server answers.
@@ -388,7 +422,10 @@ export function ContentCalendarPage({ role }: { role: Role }) {
     );
     try {
       const saved = await send<CalendarEntry>(`${base}/${entry.id}`, json("PATCH", { [field]: value }));
-      setEntries((current) => (current ?? []).map((item) => (item.id === saved.id ? saved : item)));
+      setEntries(
+        (current) =>
+          current?.map((item) => (item.id === saved.id ? { ...saved, recorded: item.recorded } : item)) ?? null,
+      );
     } catch (reason) {
       setNotice(reason instanceof Error ? reason.message : "Could not save that tick.");
       void load();
@@ -426,7 +463,10 @@ export function ContentCalendarPage({ role }: { role: Role }) {
   ) {
     try {
       const saved = await send<CalendarEntry>(`${base}/${entry.id}`, json("PATCH", { [field]: value }));
-      setEntries((current) => (current ?? []).map((item) => (item.id === saved.id ? saved : item)));
+      setEntries(
+        (current) =>
+          current?.map((item) => (item.id === saved.id ? { ...saved, recorded: item.recorded } : item)) ?? null,
+      );
     } catch (reason) {
       setNotice(reason instanceof Error ? reason.message : "Could not save that cell.");
     }
@@ -437,6 +477,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
     title: string;
     no_post: boolean;
     service_id: string;
+    recorded?: boolean;
   }): Promise<boolean> {
     try {
       const { service_id, ...rest } = values;
@@ -682,6 +723,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
               onToggle={(entry, key) =>
                 mayEdit ? void toggle(entry, key) : setNotice("Your Content Calendar access is view only.")
               }
+              onRecordingFill={!staff && mayEdit ? setRecording : undefined}
               onEdit={(entry, field, value) =>
                 mayEdit ? void editField(entry, field, value) : setNotice("Your Content Calendar access is view only.")
               }
@@ -911,6 +953,7 @@ function createTaskHref(entry: CalendarEntry): string {
     description: notes,
     due: entry.entry_date,
     calendar: entry.id,
+    recorded: String(entry.recorded),
   });
   return `/tasks?${params}`;
 }
@@ -1021,6 +1064,7 @@ function EntryDialog({
     pdf_url: entry?.pdf_url ?? "",
     notes: entry?.notes ?? "",
     no_post: entry?.no_post ?? false,
+    recordingStatus: "",
     priority: "",
     service_id: entry?.service?.id ?? "",
   });
@@ -1040,6 +1084,7 @@ function EntryDialog({
     !serviceLocked &&
     form.service_id !== (entry.service?.id ?? "");
   const needsService = !form.no_post && !form.service_id && (!entry || entry.no_post);
+  const chooseRecording = !form.no_post && (!entry || entry.no_post);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1064,6 +1109,7 @@ function EntryDialog({
     if (role !== "CLIENT" && !entry && !form.client_id) return setMessage("Choose the client.");
     if (!form.no_post && !form.title.trim()) return setMessage("Give the video a title.");
     if (needsService) return setMessage("Choose the service: Reel, Carousel…");
+    if (chooseRecording && !form.recordingStatus) return setMessage("Choose the recording status.");
     setBusy(true);
     try {
       const payload = {
@@ -1074,6 +1120,7 @@ function EntryDialog({
         pdf_url: form.pdf_url.trim(),
         notes: form.notes,
         no_post: form.no_post,
+        ...(chooseRecording ? { recorded: form.recordingStatus === "recorded" } : {}),
       };
       if (entry) {
         const serviceChanged = !form.no_post && form.service_id && form.service_id !== entry.service?.id;
@@ -1233,6 +1280,19 @@ function EntryDialog({
                       ? " · fixed: this video is approved"
                       : " · fixed while your agency works on it"}
                   </p>
+                </div>
+              )}
+              {chooseRecording && (
+                <div className="cal-field wide">
+                  <span>
+                    Recording status <em aria-hidden="true">*</em>
+                  </span>
+                  <LooplessSelect
+                    value={form.recordingStatus}
+                    ariaLabel="Recording status (required)"
+                    onValueChange={(value) => setForm((current) => ({ ...current, recordingStatus: value }))}
+                    options={RECORDING_OPTIONS}
+                  />
                 </div>
               )}
               {!entry && (

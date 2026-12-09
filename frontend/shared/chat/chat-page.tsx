@@ -62,6 +62,7 @@ import {
   photoSrc,
   jsonBody,
   listTime,
+  type ChatAttachment,
   type ChatMessage,
   type ChatPerson,
   type ChatRole,
@@ -1239,7 +1240,18 @@ function Thread({
     .filter(([id]) => id !== me.id)
     .map(([, value]) => value.name.split(" ")[0]);
   const names = Object.fromEntries(chat.members.map((member) => [member.id, member.name]));
-  const shared = (messages ?? []).filter((message) => !message.deleted).flatMap((message) => message.attachments);
+  const attachments = (messages ?? []).filter((message) => !message.deleted).flatMap((message) => message.attachments);
+  const [mediaTime, setMediaTime] = useState(Date.now);
+  const nextExpiry = attachments.reduce((next, file) => {
+    const expiry = file.expires_at ? Date.parse(file.expires_at) : Infinity;
+    return expiry > mediaTime ? Math.min(next, expiry) : next;
+  }, Infinity);
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = scheduleMediaExpiry(nextExpiry, setMediaTime);
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
+  const shared = attachments.filter((file) => !attachmentExpired(file, mediaTime));
   const onlineCount = chat.members.filter((member) => member.online).length;
 
   const lastMine = [...(messages ?? [])].reverse().find((message) => message.sender.id === me.id && !message.deleted);
@@ -1468,7 +1480,15 @@ function Thread({
                               </p>
                             )}
                             {message.attachments.map((file) =>
-                              file.mime_type.startsWith("image/") ? (
+                              attachmentExpired(file, mediaTime) ? (
+                                <div key={file.id} className="chat-file">
+                                  <FileText aria-hidden="true" />
+                                  <span>
+                                    <strong>{file.file_name}</strong>
+                                    <small>Expired after 7 days</small>
+                                  </span>
+                                </div>
+                              ) : file.mime_type.toLowerCase().startsWith("image/") ? (
                                 <a
                                   key={file.id}
                                   className="chat-image"
@@ -1479,6 +1499,17 @@ function Thread({
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
                                   <img src={`/api/chat/attachments/${file.id}`} alt={file.file_name} loading="lazy" />
                                 </a>
+                              ) : file.mime_type.toLowerCase().startsWith("audio/") ? (
+                                <audio
+                                  key={file.id}
+                                  className="chat-audio"
+                                  controls
+                                  preload="none"
+                                  aria-label={file.file_name}
+                                  src={`/api/chat/attachments/${file.id}`}
+                                >
+                                  <a href={`/api/chat/attachments/${file.id}`}>{file.file_name}</a>
+                                </audio>
                               ) : (
                                 <a
                                   key={file.id}
@@ -1770,7 +1801,7 @@ function Thread({
               <>
                 <div className="chat-info-images">
                   {shared
-                    .filter((file) => file.mime_type.startsWith("image/"))
+                    .filter((file) => file.mime_type.toLowerCase().startsWith("image/"))
                     .slice(-9)
                     .map((file) => (
                       <a key={file.id} href={`/api/chat/attachments/${file.id}`} target="_blank" rel="noreferrer">
@@ -1781,7 +1812,7 @@ function Thread({
                 </div>
                 <ul className="chat-info-files">
                   {shared
-                    .filter((file) => !file.mime_type.startsWith("image/"))
+                    .filter((file) => !file.mime_type.toLowerCase().startsWith("image/"))
                     .map((file) => (
                       <li key={file.id}>
                         <a href={`/api/chat/attachments/${file.id}`} target="_blank" rel="noreferrer">
@@ -1984,6 +2015,14 @@ function CallLine({
   );
 }
 
+function attachmentExpired(file: ChatAttachment, now: number) {
+  return Boolean(file.expires_at && Date.parse(file.expires_at) <= now);
+}
+
+function scheduleMediaExpiry(expiry: number, tick: (time: number) => void) {
+  return window.setTimeout(() => tick(Date.now()), Math.max(0, expiry - Date.now()));
+}
+
 function PendingFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   const image = file.type.startsWith("image/");
   const [url] = useState(() => (image ? URL.createObjectURL(file) : ""));
@@ -2011,7 +2050,8 @@ function escapeRegExp(value: string): string {
 function MentionText({ body, people, meId }: { body: string; people: ChatPerson[]; meId: string }) {
   const named = people.filter((person) => person.name.trim()).sort((a, b) => b.name.length - a.name.length);
   if (!body.includes("@") || named.length === 0) return <>{body}</>;
-  const pattern = new RegExp(`@(${named.map((person) => escapeRegExp(person.name.trim())).join("|")})`, "gi");
+  const names = named.map((person) => escapeRegExp(person.name.trim())).join("|");
+  const pattern = new RegExp(`(?<!\\S)@(${names})(?![\\p{L}\\p{N}_])`, "giu");
   const parts: React.ReactNode[] = [];
   let last = 0;
   for (const match of body.matchAll(pattern)) {
@@ -2040,6 +2080,16 @@ function useNarrowScreen(): boolean {
     return () => query.removeEventListener("change", update);
   }, []);
   return narrow;
+}
+
+type PickedMention = { id: string; start: number; end: number };
+
+function moveMentions(mentions: PickedMention[], start: number, end: number, delta: number) {
+  return mentions.flatMap((item) => {
+    if (item.end <= start) return [item];
+    if (item.start >= end) return [{ ...item, start: item.start + delta, end: item.end + delta }];
+    return [];
+  });
 }
 
 function Composer({
@@ -2073,6 +2123,7 @@ function Composer({
   // "@" opens a list of the chat's people; picking one writes "@Full Name ".
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [pickedMentions, setPickedMentions] = useState<PickedMention[]>([]);
   const mentionMatches = mention
     ? people
         .filter((person) => person.name.toLowerCase().includes(mention.query.toLowerCase()))
@@ -2099,6 +2150,10 @@ function Composer({
     const caret = mention.start + 1 + mention.query.length;
     const inserted = `@${person.name.trim()} `;
     const next = `${text.slice(0, mention.start)}${inserted}${text.slice(caret)}`;
+    setPickedMentions((current) => [
+      ...moveMentions(current, mention.start, caret, next.length - text.length),
+      { id: person.id, start: mention.start, end: mention.start + inserted.length - 1 },
+    ]);
     setText(next);
     setMention(null);
     const position = mention.start + inserted.length;
@@ -2112,6 +2167,7 @@ function Composer({
   const [editingId, setEditingId] = useState<string | null>(null);
   if ((editing?.id ?? null) !== editingId) {
     setEditingId(editing?.id ?? null);
+    setPickedMentions([]);
     if (editing) setText(editing.body);
   }
 
@@ -2119,7 +2175,19 @@ function Composer({
     if (editing || reply) box.current?.focus();
   }, [editing, reply]);
 
-  function typed(value: string) {
+  function typed(value: string, caret: number) {
+    if (pickedMentions.length && value !== text) {
+      let start = 0;
+      const limit = Math.min(caret, value.length, text.length);
+      while (start < limit && text[start] === value[start]) start++;
+      let oldEnd = text.length;
+      let newEnd = value.length;
+      while (oldEnd > start && newEnd > start && text[oldEnd - 1] === value[newEnd - 1]) {
+        oldEnd--;
+        newEnd--;
+      }
+      setPickedMentions((current) => moveMentions(current, start, oldEnd, value.length - text.length));
+    }
     setText(value);
     const now = Date.now();
     if (!editing && value && now - lastTyping.current > 3000) {
@@ -2139,11 +2207,13 @@ function Composer({
         const form = new FormData();
         form.append("body", body);
         if (reply) form.append("reply_to_id", reply.id);
+        for (const id of new Set(pickedMentions.map((item) => item.id))) form.append("mention_ids", id);
         files.forEach((file) => form.append("files", file));
         onSent(await chatApi<ChatMessage>(`/conversations/${chatId}/messages`, { method: "POST", body: form }));
       }
       setText("");
       setMention(null);
+      setPickedMentions([]);
     } catch (reason) {
       onError(reason instanceof Error ? reason.message : "Could not send the message.");
     } finally {
@@ -2167,6 +2237,7 @@ function Composer({
             aria-label="Cancel"
             onClick={() => {
               setText("");
+              setPickedMentions([]);
               onCancel();
             }}
           >
@@ -2196,8 +2267,8 @@ function Composer({
                   onClick={() => pickMention(person)}
                 >
                   <Avatar person={person} size={26} />
-                  <span>{person.name}</span>
-                  <small>{person.role.charAt(0) + person.role.slice(1).toLowerCase()}</small>
+                  <span className="chat-mention-name">{person.name}</span>
+                  <small>{ROLE_LABELS[person.role]}</small>
                 </button>
               </li>
             ))}
@@ -2212,8 +2283,9 @@ function Composer({
           placeholder={narrow ? "Message…" : "Write a message… (Enter to send, Shift+Enter for a new line)"}
           aria-label="Message"
           onChange={(event) => {
-            typed(event.target.value);
-            findMention(event.target.value, event.target.selectionStart ?? event.target.value.length);
+            const caret = event.target.selectionStart ?? event.target.value.length;
+            typed(event.target.value, caret);
+            findMention(event.target.value, caret);
           }}
           onBlur={() => window.setTimeout(() => setMention(null), 150)}
           onPaste={(event) => {
@@ -2248,6 +2320,7 @@ function Composer({
             if (event.key === "Escape" && (reply || editing)) {
               event.preventDefault();
               setText("");
+              setPickedMentions([]);
               onCancel();
             }
           }}

@@ -24,6 +24,7 @@ import { ServicesPricingSettings } from "@/components/settings/services-pricing-
 import { PhoneInput } from "@loopless-shared/forms/phone-input";
 import { MoneyPasswordSettings } from "@/components/settings/money-password-settings";
 import { ClientEmailSettings } from "@/components/settings/client-email-settings";
+import { api, errorText } from "@/lib/production/client";
 import { Toast } from "@loopless-shared/feedback/toast";
 
 type Settings = {
@@ -79,6 +80,62 @@ const timezones = [
   "America/New_York",
   "America/Los_Angeles",
 ];
+function WhatsAppNotifications() {
+  type Profile = { settings: { whatsapp_notifications: boolean } };
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<Profile>("/api/profile", { signal: controller.signal })
+      .then((profile) => setEnabled(profile.settings.whatsapp_notifications))
+      .catch((reason) => {
+        if (!controller.signal.aborted) setNotice(errorText(reason, "Could not load WhatsApp preferences."));
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function update(value: boolean) {
+    setSaving(true);
+    setNotice("");
+    try {
+      const profile = await api<Profile>("/api/profile", {
+        method: "PATCH",
+        json: { whatsapp_notifications: value },
+      });
+      setEnabled(profile.settings.whatsapp_notifications);
+      setNotice(value ? "WhatsApp notifications enabled." : "WhatsApp notifications disabled.");
+    } catch (reason) {
+      setNotice(errorText(reason, "Could not save WhatsApp preferences."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <Toast message={notice} onClose={() => setNotice("")} />
+      <SectionTitle title="Personal notifications" text="Delivery preferences for your account." />
+      <div className="settings-switch-list">
+        <label>
+          <span>
+            <b>WhatsApp notifications</b>
+            <small>Receive chat mentions and work updates on your profile phone number.</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={enabled ?? false}
+            disabled={enabled === null || saving}
+            onChange={(event) => void update(event.target.checked)}
+          />
+          <i />
+        </label>
+      </div>
+    </>
+  );
+}
+
 export function CompanySettingsPage() {
   const [data, setData] = useState<Settings | null>(null);
   const [savedData, setSavedData] = useState<Settings | null>(null);
@@ -483,6 +540,7 @@ export function CompanySettingsPage() {
                         </label>
                       ))}
                     </div>
+                    <WhatsAppNotifications />
                     <ClientEmailSettings />
                   </>
                 )}

@@ -73,6 +73,7 @@ export function ProfilePage({ initialTab = "profile" }: { initialTab?: Tab }) {
         last_name: data.last_name ?? "",
         phone_number: data.phone_number ?? "",
         ...data.settings,
+        whatsapp_notifications: data.settings?.whatsapp_notifications ?? true,
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load profile.");
@@ -352,10 +353,13 @@ export function ProfilePage({ initialTab = "profile" }: { initialTab?: Tab }) {
                               ]}
                             />
                           </label>
+                        </div>
+                        <h4 className="profile-notifications-title">Notifications</h4>
+                        <div className="profile-settings-list">
                           <label className="profile-setting-row profile-notification-row">
                             <span>
                               <b>Email notifications</b>
-                              <small>Receive important account and activity updates.</small>
+                              <small>Receive chat mentions and important account updates by email.</small>
                             </span>
                             <input
                               type="checkbox"
@@ -366,9 +370,7 @@ export function ProfilePage({ initialTab = "profile" }: { initialTab?: Tab }) {
                           <label className="profile-setting-row profile-notification-row">
                             <span>
                               <b>WhatsApp notifications</b>
-                              <small>
-                                Get work, invoice and payment updates on WhatsApp. Mail still comes when this is off.
-                              </small>
+                              <small>Receive chat mentions and work updates on your profile phone number.</small>
                             </span>
                             <input
                               type="checkbox"

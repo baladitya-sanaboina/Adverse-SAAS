@@ -6,6 +6,7 @@ when WhatsApp is not set up, switched off for a person, or a message fails, the 
 
 | Event | WhatsApp goes to |
 |---|---|
+| Chat @mention | The mentioned chat participant, with a link to the conversation |
 | Task assigned | The assignee and the task's manager |
 | Work submitted | The client (Approve / Request changes buttons), straight away |
 | No answer from the client | One reminder after 30 minutes (after 8am if it falls in quiet hours) |
@@ -20,7 +21,7 @@ when WhatsApp is not set up, switched off for a person, or a message fails, the 
 
 Rules: money is sent only to the person's own number. Nothing is sent between 22:00 and 08:00
 (company time zone); it waits until 08:00. Everyone can switch WhatsApp off in
-**Profile → Settings → WhatsApp notifications**. A message goes to the phone number on the
+**Profile → Settings → Notifications**. Admins can also use **Settings → Notifications**. A message goes to the phone number on the
 person's profile (or the client's contact phone); a number without a country code is taken as
 India (+91).
 
@@ -128,6 +129,23 @@ dev site installed before this change needs these two lines added to
   the number in the last 24 hours.
 
 ## Templates to create in WhatsApp Manager
+
+### `chat_mention`
+
+- Category: Utility · Language: English
+- Header: None
+- Buttons: None
+- Samples: {{1}} = Ravi · {{2}} = https://employee.adverseindia.com/chat?c=2c624614-7cbe-4685-afc2-067116b62233
+
+Body:
+
+```
+You were mentioned by {{1}} in an Adverse chat.
+
+Open the conversation to read the message: {{2}}
+
+– Adverse India
+```
 
 ### `task_assigned`
 

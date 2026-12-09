@@ -15,6 +15,7 @@ from pydantic import SecretStr
 from app.core.settings import settings
 from app.services.whatsapp_service import (
     Claimed,
+    Recipient,
     WhatsAppService,
     clean_param,
     normalize_phone,
@@ -94,6 +95,21 @@ class SignatureTest(unittest.TestCase):
 
 
 class MessageBodyTest(unittest.TestCase):
+    def test_user_can_turn_off_a_message_while_queued(self) -> None:
+        graph = FakeGraph()
+        service = WhatsAppService(graph)  # type: ignore[arg-type]
+        message = Claimed(uuid4(), "919876543210", "chat_mention", {}, 1, uuid4())
+        with (
+            patch.object(service, "_allowed", return_value=True),
+            patch.object(service, "_recipient", return_value=Recipient(message.to_phone, False)),
+            patch.object(service, "_finish") as finish,
+        ):
+            service._send_one(message)
+        self.assertEqual(graph.sent, [])
+        finish.assert_called_once_with(
+            message.id, "SKIPPED", "WhatsApp is turned off for this person", None
+        )
+
     def test_template_with_quick_reply_buttons(self) -> None:
         graph = FakeGraph()
         service = WhatsAppService(graph)  # type: ignore[arg-type]

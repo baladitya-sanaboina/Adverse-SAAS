@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from app.schemas.production import NamedRef, TaskPriority
 from app.services.production_rules import TaskStatus
@@ -91,6 +91,7 @@ class CalendarEntryCreate(BaseModel):
     pdf_url: str = Field(default="", max_length=1000)
     notes: str = Field(default="", max_length=2000)
     no_post: bool = False
+    recorded: StrictBool | None = None
     # The priority of the task this entry opens (owner request 2026-11-19); empty = from the date.
     priority: TaskPriority | None = None
     # The service of the video (owner request 2026-11-20): required unless it is a no-post day.
@@ -105,6 +106,8 @@ class CalendarEntryCreate(BaseModel):
             raise ValueError("Title cannot be blank.")
         if not self.no_post and self.service_id is None:
             raise ValueError("Choose the service: Reel, Carousel, Thumbnail...")
+        if not self.no_post and self.recorded is None:
+            raise ValueError("Choose whether the video has been recorded.")
         return self
 
 
@@ -148,6 +151,13 @@ class CalendarTaskLink(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task_id: UUID | None
+
+
+class CalendarRecordingUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entry_ids: set[UUID] = Field(min_length=1)
+    recorded: StrictBool
 
 
 class StaffCalendarTask(BaseModel):

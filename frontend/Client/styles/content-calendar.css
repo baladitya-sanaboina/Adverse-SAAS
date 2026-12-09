@@ -887,6 +887,14 @@ a.sheet-chip.insta svg {
   cursor: help;
 }
 
+.sheet-wrap.recording-fill {
+  user-select: none;
+}
+
+.sheet td.sheet-check.filling {
+  background: var(--surface-muted);
+}
+
 .sheet-check button svg {
   width: 12px;
   height: 12px;
@@ -1582,6 +1590,10 @@ a.cal-card-title {
 .sheet-new-topic .loopless-select {
   min-width: 150px;
   flex: 0 0 auto;
+}
+
+.sheet-new-topic .loopless-select:nth-child(2) {
+  min-width: 128px;
 }
 
 .sheet-new-topic .loopless-select > button {

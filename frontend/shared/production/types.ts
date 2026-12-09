@@ -75,6 +75,7 @@ export type TaskChange = {
   body: string;
   video_timestamp: string | null;
   has_voice: boolean;
+  voice_expires_at?: string | null;
   voice_seconds: number | null;
   voice_transcript: string | null;
   has_image: boolean;

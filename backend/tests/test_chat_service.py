@@ -1,12 +1,18 @@
 """Chat access rules (Phase 14, owner decisions 2026-11-14), without a database or Redis."""
 
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
-from app.repositories.chat_repository import ConversationRow, MemberRow, MessageRow, PersonRef
+from app.repositories.chat_repository import (
+    AttachmentRow,
+    ConversationRow,
+    MemberRow,
+    MessageRow,
+    PersonRef,
+)
 from app.schemas.authentication import AuthContext
 from app.schemas.chat import DirectRequest, GroupRequest, ReactionRequest, RoomRequest
 from app.services.authentication_service import AuthenticationError
@@ -56,6 +62,9 @@ class FakeRepository:
 
     def statuses(self, user_ids: list[UUID]) -> dict[UUID, str]:
         return {u: self.status[u] for u in user_ids if u in self.status}
+
+    def mention_email(self, company_id: UUID, user_id: UUID) -> str | None:
+        return "admin@gmail.com" if user_id == ADMIN.id else None
 
     def set_status(self, user_id: UUID, status: str) -> None:
         self.status[user_id] = status
@@ -148,7 +157,9 @@ class FakeRepository:
     def message(self, company_id: UUID, message_id: UUID) -> MessageRow | None:
         return self.messages_.get(message_id)
 
-    def add_message(self, company_id, conversation_id, sender_id, body, reply_to_id, files, call=None):  # type: ignore[no-untyped-def]
+    def add_message(
+        self, company_id, conversation_id, sender_id, body, reply_to_id, files, call=None
+    ):  # type: ignore[no-untyped-def]
         message_id = uuid4()
         sender = PEOPLE[sender_id]
         self.messages_[message_id] = MessageRow(
@@ -347,11 +358,63 @@ class ChatRulesTest(unittest.TestCase):
             context(ADMIN),
             RoomRequest(client_id=CLIENT_ID, title="Reels", member_ids=[EMPLOYEE.id]),
         )
-        self.service.send(context(EMPLOYEE), room.id, f"@{ADMIN.name} draft ready", None, [])
+        with (
+            patch("app.services.chat_service.outbound_mail.deliver") as email,
+            patch("app.services.chat_service.whatsapp_service.send_template") as whatsapp,
+        ):
+            message = self.service.send(
+                context(EMPLOYEE), room.id, f"@{ADMIN.name} draft ready", None, []
+            )
+        email.assert_called_once()
+        self.assertEqual(email.call_args.kwargs["to_email"], "admin@gmail.com")
+        self.assertTrue(email.call_args.kwargs["action_url"].endswith(f"/chat?c={room.id}"))
+        whatsapp.assert_called_once_with(
+            COMPANY,
+            "chat_mention",
+            [EMPLOYEE.name, email.call_args.kwargs["action_url"]],
+            user_id=ADMIN.id,
+            once_key=f"chat-mention:{message.id}:{ADMIN.id}",
+        )
         mention, rest = notifications.notify_chat.call_args_list[-2:]
         self.assertEqual(mention.args[1], [ADMIN.id])
         self.assertEqual(mention.args[3], f"{EMPLOYEE.name} mentioned you · Reels")
         self.assertEqual(set(rest.args[1]), {CLIENT.id})
+
+    def test_mention_parser_prefers_full_names_and_selected_duplicates(
+        self, realtime: Any, notifications: Any
+    ) -> None:
+        room = uuid4()
+        ravi = MemberRow(room, uuid4(), "Ravi", "COMPANY_EMPLOYEE", None, None)
+        full_ravi = MemberRow(room, uuid4(), "Ravi Kumar", "COMPANY_EMPLOYEE", None, None)
+        same_name = MemberRow(room, uuid4(), "Ravi Kumar", "COMPANY_EMPLOYEE", None, None)
+        with patch.object(self.repo, "members", return_value=[ravi, full_ravi, same_name]):
+            self.assertEqual(
+                self.service._mentioned(room, "Mail to admin@Ravi.com or @Ravinder", []), []
+            )
+            self.assertEqual(self.service._mentioned(room, "@Ravi Kumar draft ready", []), [])
+            self.assertEqual(
+                self.service._mentioned(room, "@Ravi Kumar draft ready", [same_name.user_id]),
+                [same_name],
+            )
+            self.assertEqual(self.service._mentioned(room, "@Ravi! draft ready", []), [ravi])
+
+    def test_old_chat_media_cannot_be_downloaded(self, realtime: Any, notifications: Any) -> None:
+        realtime.online.return_value = set()
+        chat = self.service.direct(context(MANAGER), DirectRequest(user_id=EMPLOYEE.id))
+        file = AttachmentRow(
+            uuid4(),
+            uuid4(),
+            "image.png",
+            "private-path",
+            "image/png",
+            100,
+            datetime.now(timezone.utc) - timedelta(days=7, seconds=1),
+        )
+        mock_attachment = Mock(return_value=(file, chat.id))
+        with patch.object(self.repo, "attachment", mock_attachment, create=True):
+            with self.assertRaises(AuthenticationError) as error:
+                self.service.attachment(context(MANAGER), file.id)
+        self.assertEqual(error.exception.status_code, 410)
 
     def test_reading_a_chat_clears_its_notifications(
         self, realtime: Any, notifications: Any

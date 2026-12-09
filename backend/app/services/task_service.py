@@ -66,6 +66,7 @@ from app.schemas.production import (
     WorkerTaskResponse,
 )
 from app.services.authentication_service import AuthenticationError
+from app.services.media_retention import expires_at
 from app.services.permission_service import validate_user_action_access
 from app.services.production_rules import (
     BILLABLE_STATUSES,
@@ -89,6 +90,7 @@ logger = logging.getLogger(__name__)
 
 
 def change_response(row: ChangeRow) -> TaskChangeResponse:
+    voice_expiry = expires_at(row.created_at) if row.voice_path is not None else None
     return TaskChangeResponse(
         id=row.id,
         round=row.round,
@@ -96,7 +98,10 @@ def change_response(row: ChangeRow) -> TaskChangeResponse:
         requested_by_role=row.requested_by_role,
         body=row.body,
         video_timestamp=row.video_timestamp,
-        has_voice=bool(row.voice_path),
+        has_voice=bool(
+            row.voice_path and voice_expiry and voice_expiry > datetime.now(timezone.utc)
+        ),
+        voice_expires_at=voice_expiry,
         voice_seconds=row.voice_seconds,
         voice_transcript=row.voice_transcript,
         has_image=bool(row.image_path),
@@ -709,6 +714,8 @@ class TaskService:
                 "service_id": service.id,
                 "title": request.title,
                 "description": request.description,
+                "recorded": request.recorded,
+                "calendar_entry_id": request.calendar_entry_id,
                 "priority": request.priority,
                 "status": status,
                 "assignee_user_id": person.id if person else None,
@@ -728,16 +735,6 @@ class TaskService:
         )
         self.events.assigned(company_id, task_id, context.user_id, None, None)
         self.events.changed(company_id)
-        self.events.add_to_calendar(
-            company_id,
-            context.user_id,
-            task_id,
-            client.id,
-            service.id,
-            request.title,
-            request.due_date or self._today(company_id),
-            request.calendar_entry_id,
-        )
         return self._write_response(company_id, task_id)
 
     def update_task(

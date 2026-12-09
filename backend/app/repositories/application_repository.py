@@ -16,8 +16,10 @@ from app.schemas.applications import (
     ApplicationFilters,
     ApplicationList,
     ApplicationReceipt,
+    CareerApplication,
     VideoEditorApplication,
 )
+from app.schemas.careers import ApplicationForm
 
 logger = logging.getLogger(__name__)
 
@@ -27,15 +29,22 @@ class ApplicationNotice:
     application_id: UUID
     reference: str
     name: str
+    opening_title: str = "Video Editor"
+
+    @property
+    def title(self) -> str:
+        return f"New {' '.join(self.opening_title.split())} application"
 
     @property
     def subject(self) -> str:
-        return f"New Video Editor application · {self.reference}"
+        return f"{self.title} · {self.reference}"
 
     @property
     def summary(self) -> str:
         name = " ".join(self.name.split())
-        return f"{name} submitted a Video Editor application."
+        title = " ".join(self.opening_title.split())
+        article = "an" if title[:1].lower() in {"a", "e", "i", "o", "u"} else "a"
+        return f"{name} submitted {article} {title} application."
 
     @property
     def link(self) -> str:
@@ -46,6 +55,10 @@ class SubmissionConflict(Exception):
     """The same submission key was already used for different answers."""
 
 
+class OpeningUnavailable(Exception):
+    """The opening cannot accept a new application."""
+
+
 class ApplicationRepository:
     def create(
         self,
@@ -54,7 +67,9 @@ class ApplicationRepository:
         answers: dict[str, Any],
         salary_amount: int | None,
         inbox_recipient_id: UUID,
-    ) -> tuple[ApplicationReceipt, UUID | None]:
+        opening_id: UUID | None = None,
+        application_form: ApplicationForm = "video_editor",
+    ) -> tuple[ApplicationReceipt, UUID | None, ApplicationNotice | None]:
         application_id = uuid4()
         reference = f"ADV-{application_id.hex[:16].upper()}"
         parameters = {
@@ -64,18 +79,50 @@ class ApplicationRepository:
             "reference": reference,
             "answers": Jsonb(answers),
             "salary_amount": salary_amount,
+            "opening_id": opening_id,
         }
         with (
             database_pool.connection(timeout=3) as connection,
             connection.cursor(row_factory=dict_row) as cursor,
         ):
+            if opening_id is None:
+                # A new install can create its owner after the migration has already run.
+                cursor.execute(
+                    """
+                    INSERT INTO career_openings
+                        (id, company_id, title, location, employment_type, description,
+                         positions, application_form)
+                    VALUES (md5(%(company_id)s::text || ':video-editor')::uuid, %(company_id)s,
+                            'Video Editor', 'Amalapuram', 'Full-time',
+                            'Join Adverse as a Video Editor at our Amalapuram office.', 1,
+                            'video_editor')
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    parameters,
+                )
+            cursor.execute(
+                """
+                SELECT id, title, application_form, is_open AND deleted_at IS NULL AS accepting
+                FROM career_openings
+                WHERE company_id = %(company_id)s AND id = COALESCE(
+                    %(opening_id)s::uuid, md5(%(company_id)s::text || ':video-editor')::uuid)
+                FOR SHARE
+                """,
+                parameters,
+            )
+            opening = cursor.fetchone()
+            if opening is None or opening["application_form"] != application_form:
+                raise OpeningUnavailable
+            parameters["opening_id"] = opening["id"]
+            parameters["accepting"] = opening["accepting"]
             cursor.execute(
                 """
                 INSERT INTO video_editor_applications
-                  (id, company_id, submission_id, reference, answers, salary_amount,
+                  (id, company_id, opening_id, submission_id, reference, answers, salary_amount,
                    careers_email_due_at)
-                VALUES (%(id)s, %(company_id)s, %(submission_id)s,
-                        %(reference)s, %(answers)s, %(salary_amount)s, NOW())
+                SELECT %(id)s, %(company_id)s, %(opening_id)s, %(submission_id)s,
+                       %(reference)s, %(answers)s, %(salary_amount)s, NOW()
+                WHERE %(accepting)s
                 ON CONFLICT (company_id, submission_id) DO NOTHING
                 RETURNING reference, submitted_at
                 """,
@@ -83,7 +130,9 @@ class ApplicationRepository:
             )
             row = cursor.fetchone()
             if row is not None:
-                notice = ApplicationNotice(application_id, reference, answers["name"])
+                notice = ApplicationNotice(
+                    application_id, reference, answers["name"], opening["title"]
+                )
                 message_id = MailRepository().create(
                     company_id,
                     None,
@@ -95,20 +144,23 @@ class ApplicationRepository:
                     category="PRIMARY",
                     connection=connection,
                 )
-                return ApplicationReceipt.model_validate(row), message_id
+                return ApplicationReceipt.model_validate(row), message_id, notice
 
             cursor.execute(
                 """
                 SELECT reference, submitted_at FROM video_editor_applications
                 WHERE company_id = %(company_id)s AND submission_id = %(submission_id)s
+                  AND opening_id = %(opening_id)s
                   AND (deleted_at IS NOT NULL OR answers = %(answers)s)
                 """,
                 parameters,
             )
             row = cursor.fetchone()
             if row is None:
+                if not opening["accepting"]:
+                    raise OpeningUnavailable
                 raise SubmissionConflict
-            return ApplicationReceipt.model_validate(row), None
+            return ApplicationReceipt.model_validate(row), None, None
 
     def delete(self, company_id: UUID, application_id: UUID) -> None:
         # Keep the receipt identity so a concurrent or late retry cannot recreate the answers.
@@ -131,18 +183,20 @@ class ApplicationRepository:
         ):
             cursor.execute(
                 """
-                SELECT id, reference, answers ->> 'name' AS name, careers_email_attempts
-                FROM video_editor_applications
-                WHERE careers_email_due_at <= NOW()
-                ORDER BY careers_email_due_at, id
-                LIMIT 1 FOR UPDATE SKIP LOCKED
+                SELECT a.id, a.reference, a.answers ->> 'name' AS name,
+                       a.careers_email_attempts, o.title
+                FROM video_editor_applications a
+                JOIN career_openings o ON o.id = a.opening_id AND o.company_id = a.company_id
+                WHERE a.careers_email_due_at <= NOW()
+                ORDER BY a.careers_email_due_at, a.id
+                LIMIT 1 FOR UPDATE OF a SKIP LOCKED
                 """
             )
             row = cursor.fetchone()
             if row is None:
                 return False
 
-            notice = ApplicationNotice(row["id"], row["reference"], row["name"])
+            notice = ApplicationNotice(row["id"], row["reference"], row["name"], row["title"])
             try:
                 delivered = send(notice)
             except Exception:
@@ -179,6 +233,8 @@ class ApplicationRepository:
             "company_id": company_id,
             "offset": (filters.page - 1) * filters.page_size,
         }
+        if filters.opening_id is not None:
+            conditions.append(sql.SQL("opening_id = %(opening_id)s"))
         if filters.search:
             conditions.append(
                 sql.SQL(
@@ -217,6 +273,7 @@ class ApplicationRepository:
                     sql.SQL("answers ->> {} = {}").format(sql.Literal(key), sql.Placeholder(key))
                 )
         if filters.setup is not None:
+            conditions.append(sql.SQL("answers ? 'office'"))
             conditions.append(sql.SQL("COALESCE(answers ->> 'setup', '') = %(setup)s"))
             if filters.setup == "Unanswered":
                 parameters["setup"] = ""
@@ -251,10 +308,12 @@ class ApplicationRepository:
                 ORDER BY submitted_at {direction}, id {direction}
                 LIMIT %(page_size)s OFFSET %(offset)s
             )
-            SELECT a.id, a.reference, a.submitted_at, a.answers, a.salary_amount, counts.total
+            SELECT a.id, a.reference, a.submitted_at, a.answers, a.salary_amount, a.opening_id,
+                   o.title AS opening_title, o.application_form, counts.total
             FROM (SELECT COUNT(*) AS total FROM matching) counts
             LEFT JOIN page p ON TRUE
             LEFT JOIN video_editor_applications a ON a.id = p.id
+            LEFT JOIN career_openings o ON o.id = a.opening_id AND o.company_id = a.company_id
             ORDER BY p.submitted_at {direction}, p.id {direction}
             """
         ).format(where=sql.SQL(" AND ").join(conditions), direction=direction)
@@ -265,20 +324,25 @@ class ApplicationRepository:
             cursor.execute(query, parameters)
             rows = cursor.fetchall()
         return ApplicationList(
-            items=[
-                VideoEditorApplication.model_validate(
-                    {
-                        **row["answers"],
-                        "id": row["id"],
-                        "reference": row["reference"],
-                        "submitted_at": row["submitted_at"],
-                        "salary_amount": row["salary_amount"],
-                    }
-                )
-                for row in rows
-                if row["id"] is not None
-            ],
+            items=[self._application(row) for row in rows if row["id"] is not None],
             total=rows[0]["total"],
             page=filters.page,
             page_size=filters.page_size,
         )
+
+    @staticmethod
+    def _application(row: dict[str, Any]) -> VideoEditorApplication | CareerApplication:
+        data = {
+            **row["answers"],
+            "id": row["id"],
+            "reference": row["reference"],
+            "submitted_at": row["submitted_at"],
+            "opening_id": row["opening_id"],
+            "opening_title": row["opening_title"],
+            "application_form": row["application_form"],
+        }
+        if row["application_form"] == "video_editor":
+            return VideoEditorApplication.model_validate(
+                {**data, "salary_amount": row["salary_amount"]}
+            )
+        return CareerApplication.model_validate(data)

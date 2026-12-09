@@ -56,6 +56,7 @@ export function ChangeRounds({ changes, fileBase }: { changes: TaskChange[]; fil
                         <a href={`${fileBase}/${change.id}/voice`}>Download the voice note</a>
                       </audio>
                     )}
+                    {!change.has_voice && change.voice_expires_at && <small>Voice note expired after 7 days</small>}
                     {change.voice_transcript && <p className="production-muted">“{change.voice_transcript}”</p>}
                     {change.has_image && (
                       <a href={`${fileBase}/${change.id}/image`} target="_blank" rel="noreferrer">

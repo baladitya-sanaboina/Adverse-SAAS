@@ -22,6 +22,7 @@ from app.core.settings import settings
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_SECONDS = 20
+CAREERS_CHANNEL = "realtime:public:careers"
 _client: Redis | None = None
 
 
@@ -44,6 +45,32 @@ def publish(user_ids: Iterable[UUID], event_type: str, data: dict[str, Any]) -> 
             client.publish(channel(user_id), payload)
     except Exception:  # noqa: BLE001 - live delivery is best effort
         logger.warning("Realtime publish failed for %s", event_type, exc_info=True)
+
+
+def publish_careers_update() -> None:
+    try:
+        _redis().publish(CAREERS_CHANNEL, "changed")
+    except Exception:  # noqa: BLE001 - the public list reads the current database state
+        logger.warning("Careers update publish failed", exc_info=True)
+
+
+async def stream_careers(is_disconnected: Callable[[], Awaitable[bool]]) -> AsyncIterator[str]:
+    refresh = "event: openings.changed\ndata: {}\n\n"
+    try:
+        async with (
+            AsyncRedis.from_url(settings.redis_url, socket_connect_timeout=2) as client,
+            client.pubsub() as pubsub,
+        ):
+            await pubsub.subscribe(CAREERS_CHANNEL)
+            yield refresh
+            while not await is_disconnected():
+                message = await pubsub.get_message(timeout=HEARTBEAT_SECONDS)
+                if message is None or message["type"] == "message":
+                    # Refresh on heartbeats too, so reconnects and dropped notifications converge.
+                    yield refresh
+    except Exception:  # noqa: BLE001 - EventSource reconnects after a connection failure
+        logger.debug("Careers event stream disconnected", exc_info=True)
+        yield f"retry: 10000\n{refresh}"
 
 
 PRESENCE_SECONDS = HEARTBEAT_SECONDS * 3

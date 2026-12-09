@@ -56,7 +56,7 @@ def submit_application(body: VideoEditorSubmission, response: Response) -> Appli
     return application_service.submit(body)
 
 
-@router.get("", response_model=ApplicationList, summary="List Video Editor applications")
+@router.get("", response_model=ApplicationList, summary="List hiring applications")
 def list_applications(
     context: AuthenticatedContext,
     filters: Annotated[ApplicationFilters, Query()],
@@ -66,7 +66,7 @@ def list_applications(
     return application_service.list_for_admin(context, filters)
 
 
-@router.delete("/{application_id}", status_code=204, summary="Delete a Video Editor application")
+@router.delete("/{application_id}", status_code=204, summary="Delete a hiring application")
 def delete_application(application_id: UUID, context: AuthenticatedContext) -> Response:
     application_service.delete_for_admin(context, application_id)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})

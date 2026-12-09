@@ -185,6 +185,7 @@ class Claimed:
     template: str
     payload: dict[str, Any]
     attempts: int
+    user_id: UUID | None = None
 
 
 # The handler for the client's Approve / Request changes buttons, set by the review service so
@@ -328,9 +329,9 @@ class WhatsAppService:
             return
         status, error = "QUEUED", None
         to_phone = normalize_phone(phone) if phone else None
-        if user_id is not None and phone is None:
+        if user_id is not None:
             recipient = self._recipient(user_id)
-            to_phone = recipient.phone
+            to_phone = to_phone or recipient.phone
             if not recipient.enabled:
                 status, error = "SKIPPED", "WhatsApp is turned off for this person"
         if to_phone is None:
@@ -395,12 +396,12 @@ class WhatsAppService:
                   SELECT id FROM whatsapp_messages
                   WHERE status='QUEUED' AND send_after <= NOW()
                   ORDER BY send_after LIMIT %s FOR UPDATE SKIP LOCKED)
-                RETURNING id, to_phone, template, payload, attempts
+                RETURNING id, to_phone, template, payload, attempts, user_id
                 """,
                 (limit,),
             )
             return [
-                Claimed(row[0], row[1], row[2], dict(row[3] or {}), int(row[4]))
+                Claimed(row[0], row[1], row[2], dict(row[3] or {}), int(row[4]), row[5])
                 for row in cursor.fetchall()
             ]
 
@@ -420,12 +421,23 @@ class WhatsAppService:
 
     def _send_one(self, message: Claimed) -> None:
         try:
+            reason = None
+            if not self._allowed(message.to_phone):
+                reason = "Delivery is off here (WHATSAPP_DELIVERY_ENABLED=false)"
+            elif message.user_id is not None:
+                recipient = self._recipient(message.user_id)
+                if not recipient.enabled:
+                    reason = "WhatsApp is turned off for this person"
+                elif recipient.phone != message.to_phone:
+                    reason = "The recipient's phone number changed"
+            if reason:
+                self._finish(message.id, "SKIPPED", reason, None)
+                self._delete_document(message)
+                return
             body = self._body(message)
             wa_id = self.client.send(body)
             self._finish(message.id, "SENT", None, wa_id)
-            document = message.payload.get("document") or {}
-            if document.get("path"):
-                Path(document["path"]).unlink(missing_ok=True)
+            self._delete_document(message)
         except WhatsAppApiError as error:
             again = error.retry and message.attempts < MAX_ATTEMPTS
             self._finish(message.id, "QUEUED" if again else "FAILED", str(error), None, again)
@@ -433,6 +445,15 @@ class WhatsAppService:
         except Exception as error:  # noqa: BLE001 - a bad payload must not stop the loop
             self._finish(message.id, "FAILED", str(error)[:500], None)
             logger.warning("WhatsApp %s could not be built", message.template, exc_info=True)
+
+    @staticmethod
+    def _delete_document(message: Claimed) -> None:
+        document = message.payload.get("document") or {}
+        if document.get("path"):
+            try:
+                Path(document["path"]).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Could not remove a queued WhatsApp document", exc_info=True)
 
     @staticmethod
     def _finish(

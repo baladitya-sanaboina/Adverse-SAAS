@@ -405,6 +405,12 @@
 .profile-strength {
   font-size: 0.65rem;
 }
+.profile-notifications-title {
+  margin: 18px 0 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
 .profile-settings-list {
   display: grid;
   border: 1px solid var(--border);

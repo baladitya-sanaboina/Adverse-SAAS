@@ -151,19 +151,19 @@ CLIENT_CALENDAR = AccessItem(
 # employee only when the Admin gives it to them. Off for everyone until then.
 STAFF_APPLICATIONS = AccessItem(
     key="feature.applications",
-    label="Applications",
-    detail="Video Editor job applications from the website form.",
+    label="Careers",
+    detail="Job openings and applications submitted through the website.",
     kind="FEATURE",
     group="People",
     choices=(
-        Choice("NONE", "No access", "No Applications page."),
-        Choice("VIEW", "View", "Reads the applications but cannot delete them."),
-        Choice("MANAGE", "Manage", "Reads and deletes applications."),
+        Choice("NONE", "No access", "No Careers page."),
+        Choice("VIEW", "View", "Views openings and applications."),
+        Choice("MANAGE", "Manage", "Views openings and can delete applications."),
     ),
     default="NONE",
-    paths=("/workspace/applications",),
+    paths=("/workspace/applications", "/workspace/careers"),
     blocks={"VIEW": (Block(WRITES, r"^/workspace/applications"),)},
-    href="/applications",
+    href="/careers",
 )
 
 CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {

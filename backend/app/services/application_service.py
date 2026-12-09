@@ -3,16 +3,25 @@ from collections.abc import Callable
 from decimal import Decimal
 from uuid import UUID
 
-from app.repositories.application_repository import ApplicationRepository, SubmissionConflict
-from app.repositories.authentication_repository import AuthenticationRepository
+from app.repositories.application_repository import (
+    ApplicationRepository,
+    OpeningUnavailable,
+    SubmissionConflict,
+)
+from app.repositories.authentication_repository import (
+    AuthenticationRepository,
+    AuthenticationUserRecord,
+)
 from app.schemas.applications import (
     MAX_SALARY_AMOUNT,
     ApplicationFilters,
     ApplicationList,
     ApplicationReceipt,
+    CareerApplicationSubmission,
     VideoEditorSubmission,
 )
 from app.schemas.authentication import AuthContext
+from app.schemas.careers import ApplicationForm
 from app.services import realtime
 from app.services.authentication_service import AuthenticationError
 
@@ -55,6 +64,14 @@ class ApplicationService:
         self.access = access
 
     def submit(self, submission: VideoEditorSubmission) -> ApplicationReceipt:
+        return self._submit(submission)
+
+    def submit_for_opening(
+        self, opening_id: UUID, submission: CareerApplicationSubmission
+    ) -> ApplicationReceipt:
+        return self._submit(submission, opening_id)
+
+    def hiring_owner(self) -> tuple[AuthenticationUserRecord, UUID]:
         owner = self.users.find_user_by_email(APPLICATION_ADMIN_EMAIL)
         if (
             owner is None
@@ -69,47 +86,68 @@ class ApplicationService:
                 "APPLICATION_INTAKE_UNAVAILABLE",
                 "Applications are temporarily unavailable. Please try again later.",
             )
+        return owner, owner.company_id
+
+    def _submit(
+        self,
+        submission: VideoEditorSubmission | CareerApplicationSubmission,
+        opening_id: UUID | None = None,
+    ) -> ApplicationReceipt:
+        owner, company_id = self.hiring_owner()
+        application_form: ApplicationForm = "standard"
+        salary_amount = None
+        if isinstance(submission, VideoEditorSubmission):
+            application_form = "video_editor"
+            salary_amount = _salary_amount(submission.rate)
         try:
-            receipt, message_id = self.repository.create(
-                owner.company_id,
+            receipt, message_id, notice = self.repository.create(
+                company_id,
                 submission.submission_id,
                 submission.model_dump(exclude={"submission_id"}, mode="json"),
-                _salary_amount(submission.rate),
+                salary_amount,
                 owner.id,
+                opening_id,
+                application_form,
             )
+        except OpeningUnavailable as error:
+            raise AuthenticationError(
+                410,
+                "CAREER_OPENING_UNAVAILABLE",
+                "This opening is no longer accepting applications.",
+            ) from error
         except SubmissionConflict as error:
             raise AuthenticationError(
                 409,
                 "APPLICATION_ANSWERS_CHANGED",
                 "These answers differ from the previous submission. Please try again.",
             ) from error
-        if message_id is not None:
+        if message_id is not None and notice is not None:
             realtime.publish(
                 [owner.id],
                 "mail.new",
                 {
                     "message_id": str(message_id),
-                    "subject": f"New Video Editor application · {receipt.reference}",
+                    "subject": notice.subject,
                     "title": "New mail from Adverse",
                 },
             )
         return receipt
 
     def list_for_admin(self, context: AuthContext, filters: ApplicationFilters) -> ApplicationList:
-        return self.repository.list(self._admin_company(context), filters)
+        return self.repository.list(self.admin_company(context), filters)
 
     def delete_for_admin(self, context: AuthContext, application_id: UUID) -> None:
-        self.repository.delete(self._admin_company(context), application_id)
+        self.repository.delete(self.admin_company(context), application_id)
 
     # A manager or employee the Admin gave Applications to in Access Control (2026-12-08).
 
     def list_for_staff(self, context: AuthContext, filters: ApplicationFilters) -> ApplicationList:
-        return self.repository.list(self._staff_company(context, ("VIEW", "MANAGE")), filters)
+        return self.repository.list(self.staff_company(context, ("VIEW", "MANAGE")), filters)
 
     def delete_for_staff(self, context: AuthContext, application_id: UUID) -> None:
-        self.repository.delete(self._staff_company(context, ("MANAGE",)), application_id)
+        self.repository.delete(self.staff_company(context, ("MANAGE",)), application_id)
 
-    def _staff_company(self, context: AuthContext, levels: tuple[str, ...]) -> UUID:
+    def staff_company(self, context: AuthContext, levels: tuple[str, ...]) -> UUID:
         owner = self.users.find_user_by_email(APPLICATION_ADMIN_EMAIL)
         if (
             context.role in STAFF_ROLES
@@ -122,7 +160,7 @@ class ApplicationService:
         raise AuthenticationError(
             403,
             "APPLICATIONS_ACCESS_REQUIRED",
-            "Applications are not turned on for you. Ask your admin if you need them.",
+            "You do not have permission to access Careers.",
         )
 
     def _level(self, context: AuthContext) -> str:
@@ -132,7 +170,7 @@ class ApplicationService:
 
         return access_control_service.values(context).get(STAFF_ACCESS_KEY, "NONE")
 
-    def _admin_company(self, context: AuthContext) -> UUID:
+    def admin_company(self, context: AuthContext) -> UUID:
         if context.role == "COMPANY_ADMIN" and context.company_id is not None:
             owner = self.users.find_user_by_id(context.user_id)
             if (

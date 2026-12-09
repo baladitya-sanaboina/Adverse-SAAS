@@ -16,6 +16,7 @@ from app.schemas.calendar import (
     CalendarEntryResponse,
     CalendarEntryUpdate,
     CalendarListResponse,
+    CalendarRecordingUpdate,
     CalendarServiceOption,
     CalendarTaskLink,
     StaffCalendarResponse,
@@ -77,6 +78,14 @@ def admin_create(
     request: CalendarEntryCreate, context: AuthenticatedContext
 ) -> CalendarEntryResponse:
     return calendar_service.admin_create(context, request)
+
+
+@router.patch(
+    "/recording", status_code=204, summary="Set recording status for videos", responses=ERRORS
+)
+def admin_recording(request: CalendarRecordingUpdate, context: AuthenticatedContext) -> Response:
+    calendar_service.update_recording(context, request)
+    return Response(status_code=204)
 
 
 @router.patch(
@@ -184,6 +193,14 @@ def client_create(
     request: CalendarEntryCreate, context: AuthenticatedContext
 ) -> CalendarEntryResponse:
     return calendar_service.client_create(context, request)
+
+
+@client_router.patch(
+    "/recording", status_code=204, summary="Set recording status for my videos", responses=ERRORS
+)
+def client_recording(request: CalendarRecordingUpdate, context: AuthenticatedContext) -> Response:
+    calendar_service.update_recording(context, request)
+    return Response(status_code=204)
 
 
 @client_router.patch(

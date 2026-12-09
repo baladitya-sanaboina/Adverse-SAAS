@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
@@ -28,6 +29,7 @@ from app.schemas.production import (
     TaskStatusChangeRequest,
 )
 from app.services.authentication_service import AuthenticationError
+from app.services.media_retention import expires_at
 from app.services.task_events import review_url
 from app.services.task_service import TaskService, _not_found, task_service
 from app.services.whatsapp_service import whatsapp_service
@@ -289,7 +291,11 @@ class TaskReviewService:
             context.role == "COMPANY_CLIENT" and found.requested_by_role != "CLIENT"
         ):
             raise AuthenticationError(404, "FILE_NOT_FOUND", "The file was not found.")
-        if kind == "voice" and found.voice_path:
+        if kind == "voice" and found.voice_path is not None:
+            if not found.voice_path or expires_at(found.created_at) <= datetime.now(timezone.utc):
+                raise AuthenticationError(
+                    410, "FILE_EXPIRED", "This voice note expired after 7 days."
+                )
             return ChangeFile(
                 self.tasks.storage.path_for(found.voice_path),
                 found.voice_mime or "audio/webm",

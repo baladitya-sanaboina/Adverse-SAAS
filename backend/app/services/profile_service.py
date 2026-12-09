@@ -66,6 +66,14 @@ class ProfileService:
             raise AuthenticationError(404, "PROFILE_NOT_FOUND", "Profile does not exist.")
         return self.get_profile(context)
 
+    def set_whatsapp_notifications(self, context: AuthContext, enabled: bool) -> ProfileResponse:
+        self.users.get_current_user(context)
+        if not self.repository.set_whatsapp_notifications(
+            context.user_id, context.company_id, enabled
+        ):
+            raise AuthenticationError(404, "PROFILE_NOT_FOUND", "Profile does not exist.")
+        return self.get_profile(context)
+
     def change_password(
         self, context: AuthContext, request: ChangePasswordRequest
     ) -> ProfileMessageResponse:

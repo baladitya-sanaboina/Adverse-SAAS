@@ -1,15 +1,21 @@
 import type { ReactNode } from "react";
 import { FileSearch } from "lucide-react";
 
-export type Application = {
+type ApplicationContact = {
   id: string;
   reference: string;
   submitted_at: string;
-  office: string;
+  opening_id: string;
+  opening_title: string;
   name: string;
   email: string;
   phone: string;
   city: string;
+};
+
+type VideoEditorApplication = ApplicationContact & {
+  application_form: "video_editor";
+  office: string;
   lang: string;
   types: string[];
   tools: string[];
@@ -25,6 +31,10 @@ export type Application = {
   setup: string;
   more: string;
 };
+
+export type Application =
+  | VideoEditorApplication
+  | (ApplicationContact & { application_form: "standard"; portfolio_url: string; message: string });
 
 const submissionDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const submissionDateTime = new Intl.DateTimeFormat("en-IN", {
@@ -73,39 +83,54 @@ export function ApplicationDetails({ application }: { application: Application }
           </a>,
         ],
         ["Town or village", application.city],
-        ["Languages", application.lang],
-        ["Can work from the Amalapuram office", application.office],
       ],
     },
-    {
-      title: "Skills and tools",
-      fields: [
-        ["Experience level", application.level],
-        ["Video types", application.types.join(", ")],
-        ["Software", application.tools.join(", ")],
-        ["Extra skills", application.extras.join(", ")],
-      ],
-    },
-    {
-      title: "Portfolio and experience",
-      fields: [
-        ["Portfolio / showreel", portfolioLink(application.port)],
-        ["Other work sample", portfolioLink(application.port2)],
-        ["Experience", application.exp],
-      ],
-    },
-    {
-      title: "Availability and pay",
-      fields: [
-        ["Work type", application.type],
-        ["Can start", application.start],
-        ["Expected monthly salary", application.rate],
-        ["Turnaround for a 1-minute reel", application.turn],
-        ["Own editing setup", application.setup],
-      ],
-    },
-    { title: "Additional information", fields: [["Anything else we should know?", application.more]] },
   ];
+  if (application.application_form === "video_editor") {
+    sections[0].fields.push(
+      ["Languages", application.lang],
+      ["Can work from the Amalapuram office", application.office],
+    );
+    sections.push(
+      {
+        title: "Skills and tools",
+        fields: [
+          ["Experience level", application.level],
+          ["Video types", application.types.join(", ")],
+          ["Software", application.tools.join(", ")],
+          ["Extra skills", application.extras.join(", ")],
+        ],
+      },
+      {
+        title: "Portfolio and experience",
+        fields: [
+          ["Portfolio / showreel", portfolioLink(application.port)],
+          ["Other work sample", portfolioLink(application.port2)],
+          ["Experience", application.exp],
+        ],
+      },
+      {
+        title: "Availability and pay",
+        fields: [
+          ["Work type", application.type],
+          ["Can start", application.start],
+          ["Expected monthly salary", application.rate],
+          ["Turnaround for a 1-minute reel", application.turn],
+          ["Own editing setup", application.setup],
+        ],
+      },
+      { title: "Additional information", fields: [["Anything else we should know?", application.more]] },
+    );
+  } else {
+    sections.push({
+      title: "Application",
+      fields: [
+        ["Opening", application.opening_title],
+        ["CV or portfolio", portfolioLink(application.portfolio_url)],
+        ["Message", application.message],
+      ],
+    });
+  }
 
   return (
     <section aria-labelledby={titleId} className="management-editor application-detail">

@@ -709,6 +709,34 @@ class TaskRepository:
             )
             for change in price_changes:
                 self._insert_price_change(cursor, company_id, task_id, actor_id, change)
+            if "recorded" in values:
+                # Tasks-page creates store progress in the linked calendar row in this transaction.
+                # Reuse the draft/source entry when it still belongs to this client and is unlinked.
+                cursor.execute(
+                    """
+                    WITH linked AS (
+                        UPDATE content_calendar_entries
+                        SET task_id = %(task)s, title = %(title)s, service_id = %(service_id)s,
+                            entry_date = %(due_date)s, recorded = %(recorded)s, updated_at = NOW()
+                        WHERE id = %(calendar_entry_id)s AND company_id = %(company)s
+                          AND client_id = %(client_id)s AND task_id IS NULL AND NOT no_post
+                        RETURNING id
+                    )
+                    INSERT INTO content_calendar_entries
+                        (id, company_id, client_id, created_by_id, service_id, entry_date,
+                         title, recorded, task_id, updated_at)
+                    SELECT %(entry)s, %(company)s, %(client_id)s, %(actor)s, %(service_id)s,
+                           %(due_date)s, %(title)s, %(recorded)s, %(task)s, NOW()
+                    WHERE NOT EXISTS (SELECT 1 FROM linked)
+                    """,
+                    {
+                        **values,
+                        "entry": uuid4(),
+                        "task": task_id,
+                        "company": company_id,
+                        "actor": actor_id,
+                    },
+                )
         return task_id
 
     def task_source(self, company_id: UUID, task_id: UUID) -> str | None:

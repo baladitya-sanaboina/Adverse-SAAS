@@ -57,6 +57,20 @@ class ProfileRepository:
                 self._audit(cursor, user_id, company_id, "PROFILE_UPDATED")
                 return True
 
+    def set_whatsapp_notifications(
+        self, user_id: UUID, company_id: UUID | None, enabled: bool
+    ) -> bool:
+        with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE users SET whatsapp_notifications = %s, updated_at = NOW() "
+                "WHERE id = %s AND status = 'ACTIVE'",
+                (enabled, user_id),
+            )
+            if cursor.rowcount != 1:
+                return False
+            self._audit(cursor, user_id, company_id, "PROFILE_UPDATED")
+            return True
+
     def change_password(self, user_id: UUID, company_id: UUID | None, password_hash: str) -> bool:
         with database_pool.connection(timeout=2) as connection:
             with connection.cursor() as cursor:

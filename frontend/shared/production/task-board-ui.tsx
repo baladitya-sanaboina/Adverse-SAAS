@@ -6,6 +6,7 @@
  * progress bar. Colours and type come from the existing theme tokens only.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { photoSrc } from "../chat/chat-types";
 import {
   CalendarDays,
@@ -220,6 +221,9 @@ export function TaskCard({
   onDragStart,
   onDragEnd,
   changesRound,
+  allowedStatuses,
+  onMove,
+  moving,
 }: {
   code: string;
   service: string;
@@ -243,66 +247,89 @@ export function TaskCard({
   onDragEnd: () => void;
   /** Open round of changes asked on this work (2026-12-08); shown as "Changes · R2". */
   changesRound?: number | null;
+  allowedStatuses: TaskStatus[];
+  onMove: (target: TaskStatus) => void;
+  moving: boolean;
 }) {
   const flagged = priority === "URGENT" || priority === "HIGH";
+  const canMove = allowedStatuses.length > 0;
   return (
-    <button
-      type="button"
-      className={`production-board-card production-task-card${dragging ? " dragging" : ""}`}
-      draggable={draggable}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      onClick={onOpen}
-      aria-label={`Open ${code}: ${title}, ${PRIORITY_LABELS[priority]} priority`}
-    >
-      <span className="production-task-card-top">
-        <small>
-          {code}
-          {flagged && (
-            <em className={`production-priority priority-${priority.toLowerCase()}`}>{PRIORITY_LABELS[priority]}</em>
-          )}
-          {changesRound ? (
-            <em className="production-priority priority-urgent" title="Changes requested">
-              Changes · R{changesRound}
-            </em>
-          ) : null}
-        </small>
-        {amount && <span className="production-task-card-amount">{amount}</span>}
-      </span>
-      <strong>{title}</strong>
-      <span className="production-task-card-client">
-        {client} · {service}
-      </span>
-      <footer>
-        <span className="production-board-person" title={personTitle ?? person ?? "Not assigned"}>
-          <PersonBadge name={person} image={personImage} />
-          <span className="name">{person ?? "Unassigned"}</span>
+    <div className={`production-task-card-wrap${canMove ? " can-move" : ""}`}>
+      <button
+        type="button"
+        className={`production-board-card production-task-card${dragging ? " dragging" : ""}`}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onClick={onOpen}
+        aria-label={`Open ${code}: ${title}, ${PRIORITY_LABELS[priority]} priority`}
+      >
+        <span className="production-task-card-top">
+          <small>
+            {code}
+            {flagged && (
+              <em className={`production-priority priority-${priority.toLowerCase()}`}>{PRIORITY_LABELS[priority]}</em>
+            )}
+            {changesRound ? (
+              <em className="production-priority priority-urgent" title="Changes requested">
+                Changes · R{changesRound}
+              </em>
+            ) : null}
+          </small>
+          {amount && <span className="production-task-card-amount">{amount}</span>}
         </span>
-        <span className="production-task-card-meta">
-          {files > 0 && (
-            <span title={`${files} ${files === 1 ? "file" : "files"}`}>
-              <Paperclip aria-hidden="true" />
-              {files}
-            </span>
-          )}
-          {comments > 0 && (
-            <span title={`${comments} ${comments === 1 ? "comment" : "comments"}`}>
-              <MessageSquare aria-hidden="true" />
-              {comments}
-            </span>
-          )}
-          {dueDate && (
-            <span
-              className={`production-due${overdue ? " overdue" : ""}${closed ? " closed" : ""}`}
-              title={overdue ? "Overdue" : "Due date"}
-            >
-              <CalendarDays aria-hidden="true" />
-              {shortDate(dueDate)}
-            </span>
-          )}
+        <strong>{title}</strong>
+        <span className="production-task-card-client">
+          {client} · {service}
         </span>
-      </footer>
-    </button>
+        <footer>
+          <span className="production-board-person" title={personTitle ?? person ?? "Not assigned"}>
+            <PersonBadge name={person} image={personImage} />
+            <span className="name">{person ?? "Unassigned"}</span>
+          </span>
+          <span className="production-task-card-meta">
+            {files > 0 && (
+              <span title={`${files} ${files === 1 ? "file" : "files"}`}>
+                <Paperclip aria-hidden="true" />
+                {files}
+              </span>
+            )}
+            {comments > 0 && (
+              <span title={`${comments} ${comments === 1 ? "comment" : "comments"}`}>
+                <MessageSquare aria-hidden="true" />
+                {comments}
+              </span>
+            )}
+            {dueDate && (
+              <span
+                className={`production-due${overdue ? " overdue" : ""}${closed ? " closed" : ""}`}
+                title={overdue ? "Overdue" : "Due date"}
+              >
+                <CalendarDays aria-hidden="true" />
+                {shortDate(dueDate)}
+              </span>
+            )}
+          </span>
+        </footer>
+      </button>
+      {canMove && (
+        <div className="production-task-card-move">
+          <LooplessSelect
+            ariaLabel={`Move ${code} to another status`}
+            value=""
+            disabled={moving}
+            options={[
+              { value: "", label: "Move" },
+              ...allowedStatuses.map((value) => ({ value, label: STATUS_LABELS[value] })),
+            ]}
+            onValueChange={(value) => {
+              const target = allowedStatuses.find((status) => status === value);
+              if (target) onMove(target);
+            }}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -664,11 +691,13 @@ export function TaskAssetsFacts({
       {!assets && (
         <p className="production-muted">Made on the Tasks page, so nothing came with it from the content calendar.</p>
       )}
-      {assets?.from_client && (
+      {assets && (
         <p className={`task-asset-recorded${assets.recorded ? " done" : ""}`}>
           {assets.recorded
-            ? "The client has recorded this video."
-            : "Waiting for the client to record this video. It can be assigned once they tick Recorded."}
+            ? "Recorded"
+            : assets.from_client
+              ? "Waiting for the client to record this video. It can be assigned once they tick Recorded."
+              : "Unrecorded"}
         </p>
       )}
       <dl className="production-facts">

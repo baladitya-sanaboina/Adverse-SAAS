@@ -1649,6 +1649,46 @@
 
 .production-dash-grid3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.production-dash-grid3 .production-dash-panel > header {
+  gap: 12px;
+  padding-block: 16px;
+}
+
+.production-dash-grid3 .production-dash-panel-body {
+  display: grid;
+  gap: 12px;
+}
+
+.production-dash-grid3 .production-dash-meters {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.production-dash-grid3 .production-dash-meters li {
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+.production-dash-grid3 .production-dash-meters li > div > span {
+  flex-shrink: 0;
+}
+
+.production-dash-grid3 .production-dash-meters .meter {
+  height: 6px;
+}
+
+.production-dash-insight-list {
+  max-height: 10.75rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.production-dash-insight-list:focus-visible {
+  outline: 2px solid #0876ed;
+  outline-offset: 3px;
 }
 
 .production-dash-link-button {

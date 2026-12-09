@@ -32,6 +32,7 @@ ERRORS: dict[int | str, dict[str, Any]] = {
     403: {"model": ErrorResponse, "description": "You cannot do this on this task."},
     404: {"model": ErrorResponse, "description": "The task or file was not found."},
     409: {"model": ErrorResponse, "description": "The work is not waiting for review."},
+    410: {"model": ErrorResponse, "description": "The voice note has expired."},
     413: {"model": ErrorResponse, "description": "The file is too large."},
     422: {"model": ErrorResponse, "description": "Nothing was written or attached."},
 }
@@ -53,7 +54,12 @@ def _change(
 
 def _file(context: AuthContext, task_id: UUID, change_id: UUID, kind: str) -> FileResponse:
     found = task_review_service.change_file(context, task_id, change_id, kind)
-    return FileResponse(found.path, media_type=found.mime, filename=found.name)
+    return FileResponse(
+        found.path,
+        media_type=found.mime,
+        filename=found.name,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @admin_router.post(

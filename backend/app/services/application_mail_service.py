@@ -23,7 +23,7 @@ def send_notice(notice: ApplicationNotice) -> bool:
     )
     message.add_alternative(
         render_mail(
-            title="New Video Editor application",
+            title=notice.title,
             eyebrow="Hiring",
             lines=[notice.summary],
             rows=[("Reference", notice.reference)],

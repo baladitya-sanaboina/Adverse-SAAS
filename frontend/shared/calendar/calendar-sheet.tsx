@@ -37,6 +37,23 @@ type Role = "ADMIN" | "CLIENT" | "STAFF";
 type Tick = "recorded" | "script_ready" | "edited" | "posted_instagram" | "posted_youtube";
 type TextField = "title" | "reference_url" | "script_url" | "pdf_url" | "notes" | "entry_date";
 
+type NewCalendarRow = {
+  entry_date: string;
+  title: string;
+  no_post: boolean;
+  service_id: string;
+  recorded?: boolean;
+};
+
+type RecordingFill = { pointerId: number; firstId: string; lastId: string; recorded: boolean };
+
+export const RECORDING_OPTIONS = [
+  { value: "", label: "Recording status *" },
+  { value: "recorded", label: "Recorded" },
+  { value: "unrecorded", label: "Unrecorded" },
+];
+const RECORDING_DRAG_HINT = "Tick the first box, then right-drag from it to fill the Recorded column.";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MERGED = 9; // Video Topic … PDF's LINKS, one cell on a "No Reel" row
 
@@ -230,15 +247,19 @@ function TickCell({
   title,
   disabled,
   onToggle,
+  recordingId,
+  filling,
 }: {
   on: boolean;
   label: string;
   title?: string;
   disabled?: boolean;
   onToggle: () => void;
+  recordingId?: string;
+  filling?: boolean;
 }) {
   return (
-    <td className="sheet-check">
+    <td className={`sheet-check${filling ? " filling" : ""}`} data-recording-id={recordingId}>
       <button
         type="button"
         role="checkbox"
@@ -264,6 +285,7 @@ export function CalendarSheet({
   showClient,
   canAdd,
   onToggle,
+  onRecordingFill,
   onEdit,
   onAdd,
   onOpen,
@@ -275,8 +297,9 @@ export function CalendarSheet({
   showClient: boolean;
   canAdd: boolean;
   onToggle: (entry: CalendarEntry, key: Tick) => void;
+  onRecordingFill?: (entries: CalendarEntry[], recorded: boolean) => void;
   onEdit: (entry: CalendarEntry, field: TextField, value: string) => void;
-  onAdd: (values: { entry_date: string; title: string; no_post: boolean; service_id: string }) => Promise<boolean>;
+  onAdd: (values: NewCalendarRow) => Promise<boolean>;
   onOpen: (entry: CalendarEntry) => void;
   /** Services to pick for a new row (owner request 2026-11-20: required). */
   services?: { id: string; name: string }[];
@@ -298,10 +321,20 @@ export function CalendarSheet({
     const next = lastDate ? new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1) : start;
     return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
   })();
-  const [draft, setDraft] = useState({ entry_date: "", title: "", no_post: false, service_id: "" });
+  const [draft, setDraft] = useState({
+    entry_date: "",
+    title: "",
+    no_post: false,
+    service_id: "",
+    recordingStatus: "",
+  });
   const [hint, setHint] = useState("");
   const [adding, setAdding] = useState(false);
   const readOnly = role === "STAFF";
+  const filling = useRef<RecordingFill | null>(null);
+  const [fill, setFill] = useState<RecordingFill | null>(null);
+  const suppressRecordingMenu = useRef(false);
+  const fillRange = fill ? recordingRange(fill) : null;
   const showTicket = role !== "CLIENT";
   const columns = 13 + (showClient ? 1 : 0) + (showTicket ? 1 : 0) + 1;
   const heads: { key: string; label: string; className?: string }[] = [
@@ -375,19 +408,95 @@ export function CalendarSheet({
     }
   }
 
+  function startRecordingFill(event: ReactPointerEvent<HTMLDivElement>) {
+    suppressRecordingMenu.current = false;
+    if (!onRecordingFill || event.pointerType !== "mouse" || event.button !== 2) return;
+    const cell = (event.target as Element).closest<HTMLElement>("[data-recording-id]");
+    const entry = rows.find((row) => row.id === cell?.dataset.recordingId);
+    if (!entry) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    suppressRecordingMenu.current = true;
+    const next = { pointerId: event.pointerId, firstId: entry.id, lastId: entry.id, recorded: entry.recorded };
+    filling.current = next;
+    setFill(next);
+  }
+
+  function moveRecordingFill(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = filling.current;
+    if (current?.pointerId !== event.pointerId) return;
+    const hovered = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>("[data-recording-id]");
+    if (!hovered || !event.currentTarget.contains(hovered)) return;
+    const lastId = hovered.dataset.recordingId;
+    if (!lastId || lastId === current.lastId) return;
+    const next = { ...current, lastId };
+    filling.current = next;
+    setFill(next);
+  }
+
+  function clearRecordingFill() {
+    filling.current = null;
+    setFill(null);
+  }
+
+  function recordingRange(current: RecordingFill) {
+    const first = rows.findIndex((entry) => entry.id === current.firstId);
+    const last = rows.findIndex((entry) => entry.id === current.lastId);
+    if (first < 0 || last < 0) return null;
+    return { start: Math.min(first, last), end: Math.max(first, last) };
+  }
+
+  function finishRecordingFill(event: ReactPointerEvent<HTMLDivElement>) {
+    moveRecordingFill(event);
+    const current = filling.current;
+    if (current?.pointerId !== event.pointerId) return;
+    clearRecordingFill();
+    const range = recordingRange(current);
+    if (!range || range.start === range.end) return;
+    const changed = rows
+      .slice(range.start, range.end + 1)
+      .filter((entry) => !entry.no_post && entry.recorded !== current.recorded);
+    if (changed.length) onRecordingFill?.(changed, current.recorded);
+  }
+
   async function add() {
-    const values = { ...draft, entry_date: draft.entry_date || nextDate, title: draft.title.trim() };
+    const { recordingStatus, ...fields } = draft;
+    const values = { ...fields, entry_date: draft.entry_date || nextDate, title: draft.title.trim() };
     if (!values.no_post && !values.title) return;
     if (!values.no_post && !values.service_id) return setHint("Choose the service first.");
+    if (!values.no_post && !recordingStatus) return setHint("Choose the recording status.");
     setHint("");
     setAdding(true);
-    if (await onAdd({ ...values, title: values.title || "No post" }))
-      setDraft((current) => ({ entry_date: "", title: "", no_post: false, service_id: current.service_id }));
+    if (
+      await onAdd({
+        ...values,
+        title: values.title || "No post",
+        recorded: values.no_post ? undefined : recordingStatus === "recorded",
+      })
+    )
+      setDraft((current) => ({
+        entry_date: "",
+        title: "",
+        no_post: false,
+        service_id: current.service_id,
+        recordingStatus: "",
+      }));
     setAdding(false);
   }
 
   return (
-    <div className="sheet-wrap">
+    <div
+      className={`sheet-wrap${fill ? " recording-fill" : ""}`}
+      onPointerDown={startRecordingFill}
+      onPointerMove={moveRecordingFill}
+      onPointerUp={finishRecordingFill}
+      onLostPointerCapture={clearRecordingFill}
+      onContextMenu={(event) => {
+        if (suppressRecordingMenu.current) event.preventDefault();
+      }}
+    >
       <table
         className={`sheet${resized ? " resized" : ""}`}
         style={resized ? { width: tableWidth, minWidth: 0, tableLayout: "fixed" } : undefined}
@@ -412,6 +521,7 @@ export function CalendarSheet({
                 data-col={head.key}
                 className={head.className}
                 aria-label={head.key === "open" ? "Open" : undefined}
+                title={head.key === "recorded" && onRecordingFill ? RECORDING_DRAG_HINT : undefined}
               >
                 {head.label}
                 <span
@@ -428,13 +538,15 @@ export function CalendarSheet({
           </tr>
         </thead>
         <tbody>
-          {rows.map((entry) => {
+          {rows.map((entry, index) => {
             const week =
               Math.floor((weekStart(entry.entry_date) - (firstWeek.get(entry.client.id) ?? 0)) / (7 * DAY_MS)) + 1;
             const day = parse(entry.entry_date).toLocaleDateString("en-IN", { weekday: "long" });
             const started = entry.task != null && !["PENDING", "ASSIGNED", "CANCELLED"].includes(entry.task.status);
             const locked = (role === "CLIENT" && started) || readOnly;
             const lockedTitle = readOnly ? "View only" : undefined;
+            const previewRecording =
+              fill !== null && fillRange !== null && index >= fillRange.start && index <= fillRange.end;
             // Videos the agency's team added show in their own colour (owner request 2026-11-26).
             const rowClass = [entry.no_post ? "no-reel" : "", entry.added_by_team ? "team" : ""].join(" ").trim();
             return (
@@ -470,9 +582,12 @@ export function CalendarSheet({
                       onSave={(value) => onEdit(entry, "reference_url", value)}
                     />
                     <TickCell
-                      on={entry.recorded}
+                      on={previewRecording ? fill.recorded : entry.recorded}
                       label={`Recorded: ${entry.title}`}
-                      disabled={readOnly}
+                      disabled={!onRecordingFill}
+                      title={onRecordingFill ? RECORDING_DRAG_HINT : "View only"}
+                      recordingId={onRecordingFill ? entry.id : undefined}
+                      filling={previewRecording}
                       onToggle={() => onToggle(entry, "recorded")}
                     />
                     <TickCell
@@ -590,6 +705,17 @@ export function CalendarSheet({
                         { value: "", label: "Service *" },
                         ...services.map((item) => ({ value: item.id, label: item.name })),
                       ]}
+                    />
+                  )}
+                  {!draft.no_post && (
+                    <LooplessSelect
+                      value={draft.recordingStatus}
+                      ariaLabel="Recording status for the new video (required)"
+                      onValueChange={(value) => {
+                        setDraft((current) => ({ ...current, recordingStatus: value }));
+                        setHint("");
+                      }}
+                      options={RECORDING_OPTIONS}
                     />
                   )}
                   <input
