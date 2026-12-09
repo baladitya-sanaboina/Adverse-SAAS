@@ -20,8 +20,8 @@ import {
   SquareKanban,
   X,
 } from "lucide-react";
-import { PRIORITY_LABELS, STATUS_LABELS } from "./client";
-import type { TaskPriority, TaskStatus } from "./types";
+import { formatDateTime, PRIORITY_LABELS, STATUS_LABELS } from "./client";
+import type { TaskPriority, TaskStatus, TaskSubmissionVersion } from "./types";
 import "../styles/task-board.css";
 
 export type TaskView = "board" | "list";
@@ -640,6 +640,10 @@ export type TaskAssets = {
   script_file_name?: string | null;
   recorded?: boolean;
   from_client?: boolean;
+  caption?: string;
+  thumbnail_url?: string;
+  instagram_post_url?: string;
+  youtube_post_url?: string;
 };
 
 /** The brief at the top of every task box (owner request 2026-12-03): the description and what came
@@ -734,8 +738,69 @@ export function finishedVideoTitle(url: string | null | undefined, status: TaskS
 }
 
 /** Body of the "Finished video" panel: the link given at submission, or why there is none. */
-export function FinishedVideoFacts({ url, status }: { url: string | null | undefined; status: TaskStatus }) {
+export function FinishedVideoFacts({
+  url,
+  status,
+  versions = [],
+  handoff,
+}: {
+  url: string | null | undefined;
+  status: TaskStatus;
+  versions?: TaskSubmissionVersion[];
+  handoff?: TaskAssets | null;
+}) {
   const link = (url ?? "").trim();
+  if (versions.length > 0) {
+    const published = status === "APPROVED" || status === "COMPLETED";
+    const links: [string, string | undefined][] = [
+      ["Thumbnail", handoff?.thumbnail_url],
+      ["Instagram post", handoff?.instagram_post_url],
+      ["YouTube post", handoff?.youtube_post_url],
+    ];
+    return (
+      <div className="production-panel-body">
+        <dl className="production-facts">
+          {versions.map((item) => (
+            <div key={item.version}>
+              <dt>
+                V{item.version}
+                {item.approved_at ? " · Approved" : ""}
+              </dt>
+              <dd>
+                {item.url && /^https?:\/\//i.test(item.url) ? (
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    Watch video
+                  </a>
+                ) : (
+                  "No video link"
+                )}
+                <small> · {formatDateTime(item.submitted_at)}</small>
+              </dd>
+            </div>
+          ))}
+          {published &&
+            links
+              .filter(([, href]) => href)
+              .map(([name, href]) => (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd>
+                    <a href={href} target="_blank" rel="noreferrer">
+                      Open link
+                    </a>
+                  </dd>
+                </div>
+              ))}
+        </dl>
+        {published && handoff?.caption && (
+          <div className="task-asset-notes">
+            <strong>Caption</strong>
+            <p className="production-description">{handoff.caption}</p>
+          </div>
+        )}
+      </div>
+    );
+  }
   if (/^https?:\/\//i.test(link)) {
     return (
       <div className="production-panel-body">

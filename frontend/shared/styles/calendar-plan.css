@@ -1,0 +1,40 @@
+.cal-dialog.cal-plan-dialog {
+  width: min(800px, 100%);
+}
+
+.cal-plan-rows {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-plan-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.5fr) minmax(8rem, 0.55fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.cal-plan-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 620px) {
+  .cal-plan-rows > li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cal-plan-rows > li > :first-child {
+    grid-column: 1 / -1;
+  }
+}

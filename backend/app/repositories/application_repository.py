@@ -16,7 +16,9 @@ from app.schemas.applications import (
     ApplicationFilters,
     ApplicationList,
     ApplicationReceipt,
+    ApplicationStageUpdate,
     CareerApplication,
+    HiringApplication,
     VideoEditorApplication,
 )
 from app.schemas.careers import ApplicationForm
@@ -60,6 +62,11 @@ class OpeningUnavailable(Exception):
 
 
 class ApplicationRepository:
+    _record_columns = """
+        a.id, a.reference, a.submitted_at, a.answers, a.salary_amount, a.opening_id,
+        a.stage, a.stage_changed_at, o.title AS opening_title, o.application_form
+    """
+
     def create(
         self,
         company_id: UUID,
@@ -223,6 +230,47 @@ class ApplicationRepository:
                 )
             return True
 
+    def get(self, company_id: UUID, application_id: UUID) -> HiringApplication | None:
+        with (
+            database_pool.connection(timeout=3) as connection,
+            connection.cursor(row_factory=dict_row) as cursor,
+        ):
+            cursor.execute(
+                f"""
+                SELECT {self._record_columns}
+                FROM video_editor_applications a
+                JOIN career_openings o ON o.id=a.opening_id AND o.company_id=a.company_id
+                WHERE a.id=%s AND a.company_id=%s AND a.deleted_at IS NULL
+                """,
+                (application_id, company_id),
+            )
+            row = cursor.fetchone()
+        return self._application(row) if row else None
+
+    def update_stage(
+        self, company_id: UUID, application_id: UUID, update: ApplicationStageUpdate
+    ) -> HiringApplication | None:
+        with (
+            database_pool.connection(timeout=3) as connection,
+            connection.cursor(row_factory=dict_row) as cursor,
+        ):
+            cursor.execute(
+                f"""
+                UPDATE video_editor_applications a
+                SET stage=%(stage)s,
+                    stage_changed_at=CASE WHEN a.stage <> %(stage)s THEN CURRENT_TIMESTAMP
+                                          ELSE a.stage_changed_at END
+                FROM career_openings o
+                WHERE a.id=%(id)s AND a.company_id=%(company)s AND a.deleted_at IS NULL
+                    AND a.stage IN (%(expected_stage)s, %(stage)s)
+                    AND o.id=a.opening_id AND o.company_id=a.company_id
+                RETURNING {self._record_columns}
+                """,
+                {"id": application_id, "company": company_id, **update.model_dump()},
+            )
+            row = cursor.fetchone()
+        return self._application(row) if row else None
+
     def list(self, company_id: UUID, filters: ApplicationFilters) -> ApplicationList:
         conditions: list[sql.Composable] = [
             sql.SQL("company_id = %(company_id)s"),
@@ -235,6 +283,8 @@ class ApplicationRepository:
         }
         if filters.opening_id is not None:
             conditions.append(sql.SQL("opening_id = %(opening_id)s"))
+        if filters.stage is not None:
+            conditions.append(sql.SQL("stage = %(stage)s"))
         if filters.search:
             conditions.append(
                 sql.SQL(
@@ -308,15 +358,18 @@ class ApplicationRepository:
                 ORDER BY submitted_at {direction}, id {direction}
                 LIMIT %(page_size)s OFFSET %(offset)s
             )
-            SELECT a.id, a.reference, a.submitted_at, a.answers, a.salary_amount, a.opening_id,
-                   o.title AS opening_title, o.application_form, counts.total
+            SELECT {columns}, counts.total
             FROM (SELECT COUNT(*) AS total FROM matching) counts
             LEFT JOIN page p ON TRUE
             LEFT JOIN video_editor_applications a ON a.id = p.id
             LEFT JOIN career_openings o ON o.id = a.opening_id AND o.company_id = a.company_id
             ORDER BY p.submitted_at {direction}, p.id {direction}
             """
-        ).format(where=sql.SQL(" AND ").join(conditions), direction=direction)
+        ).format(
+            columns=sql.SQL(self._record_columns),
+            where=sql.SQL(" AND ").join(conditions),
+            direction=direction,
+        )
         with (
             database_pool.connection(timeout=3) as connection,
             connection.cursor(row_factory=dict_row) as cursor,
@@ -331,7 +384,7 @@ class ApplicationRepository:
         )
 
     @staticmethod
-    def _application(row: dict[str, Any]) -> VideoEditorApplication | CareerApplication:
+    def _application(row: dict[str, Any]) -> HiringApplication:
         data = {
             **row["answers"],
             "id": row["id"],
@@ -340,6 +393,8 @@ class ApplicationRepository:
             "opening_id": row["opening_id"],
             "opening_title": row["opening_title"],
             "application_form": row["application_form"],
+            "stage": row.get("stage", "NEW"),
+            "stage_changed_at": row.get("stage_changed_at"),
         }
         if row["application_form"] == "video_editor":
             return VideoEditorApplication.model_validate(

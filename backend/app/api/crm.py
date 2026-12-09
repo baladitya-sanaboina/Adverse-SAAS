@@ -88,6 +88,7 @@ def list_leads(
     lead_status: LeadStatus | None = Query(None, alias="status"),
     source: LeadSource | None = None,
     owner_id: UUID | None = None,
+    follow_up_due: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> LeadListResponse:
@@ -98,6 +99,7 @@ def list_leads(
             status=lead_status,
             source=source,
             owner_id=owner_id,
+            follow_up_due=follow_up_due,
             page=page,
             page_size=page_size,
         ),
@@ -160,6 +162,7 @@ def list_opportunities(
     owner_id: UUID | None = None,
     client_id: UUID | None = None,
     lead_id: UUID | None = None,
+    follow_up_due: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> OpportunityListResponse:
@@ -172,6 +175,7 @@ def list_opportunities(
             owner_id=owner_id,
             client_id=client_id,
             lead_id=lead_id,
+            follow_up_due=follow_up_due,
             page=page,
             page_size=page_size,
         ),

@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 export type TaskChange = {
   id: string;
   round: number;
+  submission_version?: number | null;
   requested_by_name: string;
   requested_by_role: "CLIENT" | "ADMIN" | "MANAGER";
   body: string;
@@ -89,6 +90,7 @@ export function ChangeRounds({ changes, fileBase }: { changes: TaskChange[]; fil
                   <div>
                     <strong>
                       {change.requested_by_name} · {ROLE_TEXT[change.requested_by_role]}
+                      {change.submission_version ? ` · V${change.submission_version}` : ""}
                     </strong>
                     {change.video_timestamp && (
                       <small className="production-change-stamp">
@@ -218,11 +220,13 @@ function VoiceRecorder({ value, onChange }: { value: Voice | null; onChange: (va
 /** The form to ask for changes: posts multipart to `postUrl` and hands back the reply. */
 export function ChangeRequestForm<T>({
   postUrl,
+  submissionVersion,
   submitLabel = "Request changes",
   onSaved,
   onCancel,
 }: {
   postUrl: string;
+  submissionVersion?: number;
   submitLabel?: string;
   onSaved: (result: T) => void;
   onCancel?: () => void;
@@ -244,6 +248,7 @@ export function ChangeRequestForm<T>({
       const form = new FormData();
       form.append("body", body.trim());
       form.append("video_timestamp", stamp.trim());
+      if (submissionVersion !== undefined) form.append("submission_version", String(submissionVersion));
       if (voice) {
         form.append("voice", voice.file);
         form.append("voice_seconds", String(voice.seconds));

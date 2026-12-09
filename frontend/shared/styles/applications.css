@@ -84,6 +84,38 @@
   font-size: 0.6rem;
 }
 
+.application-workflow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.application-stage-editor {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.application-stage-editor .management-field {
+  min-width: 150px;
+}
+
+.application-workflow > .management-form-message {
+  flex-basis: 100%;
+}
+
+.employee-directory-identity .application-stage-label {
+  color: var(--primary);
+  font-weight: 700;
+}
+
 .application-result-actions {
   display: flex;
   align-items: center;

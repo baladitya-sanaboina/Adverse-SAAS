@@ -21,7 +21,8 @@ from test_task_service import (
 )
 
 from app.repositories.task_change_repository import ChangeRow, NewChange
-from app.repositories.task_repository import ClientRef
+from app.repositories.task_repository import ClientRef, SubmissionVersionRow
+from app.schemas.production import TaskStatusChangeRequest
 from app.services.authentication_service import AuthenticationError
 from app.services.production_rules import allowed_transitions
 from app.services.task_events import NoTaskEvents
@@ -33,14 +34,42 @@ PHONE = "919392513422"
 
 
 class ReviewTaskRepository(FakeTaskRepository):
+    changes: "FakeChanges"
+    versions: list[SubmissionVersionRow]
+
     def get_client_for_user(self, company_id: UUID, user_id: UUID) -> ClientRef | None:
         if user_id == CLIENT_USER:
             return ClientRef(CLIENT, "Client B", "CLI-B", "ACTIVE")
         return None
 
     def mutate_task(self, company_id: UUID, task_id: UUID, actor_id: UUID, plan: Any) -> None:
+        old = self.task.status
         super().mutate_task(company_id, task_id, actor_id, plan)
+        if old != self.task.status and self.task.status == "SUBMITTED":
+            self.versions.insert(
+                0,
+                SubmissionVersionRow(
+                    self.task.submission_version,
+                    self.task.submission_url,
+                    self.task.submitted_at or self.task.created_at,
+                    None,
+                ),
+            )
+        if self.applied and self.applied.change_request is not None:
+            change_id, change = self.applied.change_request
+            self.changes.add(company_id, task_id, change_id, change)
+        if old != self.task.status and self.task.status in ("APPROVED", "COMPLETED", "SUBMITTED"):
+            self.changes.resolve_open(company_id, task_id)
+        if (
+            old != self.task.status
+            and self.task.status in ("APPROVED", "COMPLETED")
+            and self.versions
+        ):
+            self.versions[0] = replace(self.versions[0], approved_at=self.task.approved_at)
         self.task = replace(self.task, **self.round_fields())
+
+    def submission_versions(self, company_id: UUID, task_id: UUID) -> list[SubmissionVersionRow]:
+        return self.versions
 
     def round_fields(self) -> dict[str, Any]:
         return {}
@@ -50,6 +79,8 @@ class FakeChanges:
     def __init__(self, repo: ReviewTaskRepository) -> None:
         self.rows: list[ChangeRow] = []
         self.repo = repo
+        repo.changes = self
+        repo.versions = []
         repo.round_fields = self.round_fields  # type: ignore[method-assign]
 
     def round_fields(self) -> dict[str, Any]:
@@ -62,9 +93,9 @@ class FakeChanges:
     def _sync(self) -> None:
         self.repo.task = replace(self.repo.task, **self.round_fields())
 
-    def add(self, company_id: UUID, task_id: UUID, change: NewChange) -> UUID:
+    def add(self, company_id: UUID, task_id: UUID, change_id: UUID, change: NewChange) -> UUID:
         row = ChangeRow(
-            uuid4(),
+            change_id,
             task_id,
             change.round,
             change.requested_by_id,
@@ -81,6 +112,7 @@ class FakeChanges:
             change.image_name,
             self.repo.task.created_at,
             None,
+            change.submission_version,
         )
         self.rows.append(row)
         self._sync()
@@ -234,6 +266,37 @@ class TaskReviewTest(unittest.TestCase):
         with self.assertRaises(AuthenticationError) as error:
             self.service.approve_client(context("COMPANY_CLIENT", CLIENT_USER), self.id)
         self.assertEqual(error.exception.code, "NOT_WAITING_FOR_REVIEW")
+
+    def test_feedback_and_approval_are_bound_to_the_displayed_version(self) -> None:
+        self.repo.task = replace(
+            self.repo.task, submission_version=1, submission_url="https://example.test/v1"
+        )
+        self.repo.versions = [
+            SubmissionVersionRow(1, "https://example.test/v1", self.repo.task.created_at, None),
+        ]
+        client = context("COMPANY_CLIENT", CLIENT_USER)
+        self.service.request_changes_client(
+            client, self.id, ChangeInput("First version caption", submission_version=1)
+        )
+        self.assertEqual(self.changes.rows[0].submission_version, 1)
+        self.tasks.change_status_admin(
+            context("COMPANY_ADMIN", ADMIN),
+            self.id,
+            TaskStatusChangeRequest(status="SUBMITTED", submission_url="https://example.test/v2"),
+        )
+        for action in (
+            lambda: self.service.approve_client(client, self.id, 1),
+            lambda: self.service.request_changes_client(
+                client, self.id, ChangeInput("Old feedback", submission_version=1)
+            ),
+        ):
+            with self.assertRaises(AuthenticationError) as stale:
+                action()
+            self.assertEqual(stale.exception.code, "SUBMISSION_CHANGED")
+        self.service.approve_client(client, self.id, 2)
+        self.assertEqual(self.repo.task.status, "APPROVED")
+        self.assertIsNotNone(self.repo.versions[0].approved_at)
+        self.assertIsNone(self.repo.versions[1].approved_at)
 
     def test_client_sees_only_their_own_notes(self) -> None:
         self.service.request_changes_admin(

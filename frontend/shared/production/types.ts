@@ -27,6 +27,7 @@ export type Paged<T> = { items: T[]; page: number; page_size: number; total: num
 export type AdminTask = {
   /** Link to the finished video, or "N/A", given at submission (2026-12-02). */
   submission_url?: string | null;
+  submission_version?: number;
   id: string;
   code: string;
   title: string;
@@ -70,6 +71,7 @@ export type AdminTask = {
 export type TaskChange = {
   id: string;
   round: number;
+  submission_version?: number | null;
   requested_by_name: string;
   requested_by_role: "CLIENT" | "ADMIN" | "MANAGER";
   body: string;
@@ -82,6 +84,13 @@ export type TaskChange = {
   image_name: string | null;
   created_at: string;
   resolved_at: string | null;
+};
+
+export type TaskSubmissionVersion = {
+  version: number;
+  url: string | null;
+  submitted_at: string;
+  approved_at: string | null;
 };
 
 export type StatusHistory = {
@@ -118,6 +127,7 @@ export type AdminTaskDetail = AdminTask & {
   comments: TaskComment[];
   files: TaskFile[];
   changes?: TaskChange[];
+  submission_versions?: TaskSubmissionVersion[];
   can_request_changes?: boolean;
 };
 

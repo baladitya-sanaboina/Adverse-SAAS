@@ -8,6 +8,7 @@
  * filled with the job details. Templates: change any document's text. Email campaigns: coming soon.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   BadgeCheck,
   Clock3,
@@ -122,7 +123,7 @@ function timeLeft(value: string): string {
   return hours > 0 ? `${hours} h ${minutes} m left` : `${minutes} m left`;
 }
 
-export function DocumentsPage() {
+export function DocumentsPage({ clientId }: { clientId?: string }) {
   const [data, setData] = useState<Overview | null>(null);
   const [tab, setTab] = useState<Tab>("CLIENTS");
   const [error, setError] = useState("");
@@ -210,6 +211,7 @@ export function DocumentsPage() {
           ) : tab === "CLIENTS" ? (
             <ClientsTab
               data={data}
+              clientId={clientId}
               busy={busy}
               onSend={(row) =>
                 void act(
@@ -267,34 +269,53 @@ function StatusChip({ status }: { status: Status | "NOT_SENT" }) {
 
 function ClientsTab({
   data,
+  clientId,
   busy,
   onSend,
   onView,
 }: {
   data: Overview;
+  clientId?: string;
   busy: string;
   onSend: (row: ClientRow) => void;
   onView: (packet: Packet) => void;
 }) {
+  const clients = clientId ? data.clients.filter((row) => row.client_id === clientId) : data.clients;
   const done = data.clients.filter((row) => row.packet?.status === "COMPLETED").length;
   return (
     <>
       <header className="management-toolbar">
         <div>
-          <span>Sent automatically when a client with an email is added</span>
-          <strong>
-            {done} of {data.clients.length} clients onboarded
-          </strong>
+          {clientId ? (
+            <>
+              <span>Client onboarding</span>
+              <strong>{clients[0]?.name ?? "Client not available"}</strong>
+            </>
+          ) : (
+            <>
+              <span>Sent automatically when a client with an email is added</span>
+              <strong>
+                {done} of {data.clients.length} clients onboarded
+              </strong>
+            </>
+          )}
         </div>
+        {clientId && (
+          <Link className="management-secondary-action" href="/documents">
+            All clients
+          </Link>
+        )}
         <span className="documents-rule">
           <Clock3 aria-hidden="true" /> Can be sent only within {data.window_hours} hours of adding the client
         </span>
       </header>
-      {data.clients.length === 0 ? (
+      {clients.length === 0 ? (
         <div className="organization-state">
           <Contact />
-          <h3>No clients yet</h3>
-          <p>Add a client with an email and their welcome, onboarding form and agreement go out at once.</p>
+          <h3>{clientId ? "Client not available" : "No clients yet"}</h3>
+          {!clientId && (
+            <p>Add a client with an email and their welcome, onboarding form and agreement go out at once.</p>
+          )}
         </div>
       ) : (
         <div className="organization-table documents-table" role="table" aria-label="Client onboarding">
@@ -305,7 +326,7 @@ function ClientsTab({
             <span>Status</span>
             <span>Actions</span>
           </div>
-          {data.clients.map((row) => {
+          {clients.map((row) => {
             const packet = row.packet;
             return (
               <article key={row.client_id} role="row">

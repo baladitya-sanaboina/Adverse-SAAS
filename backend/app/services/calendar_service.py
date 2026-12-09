@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from datetime import date
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from fastapi import UploadFile
@@ -28,6 +29,8 @@ from app.schemas.calendar import (
     CalendarEntryResponse,
     CalendarEntryUpdate,
     CalendarListResponse,
+    CalendarPlanCreate,
+    CalendarPlanResponse,
     CalendarRecordingUpdate,
     CalendarScriptRef,
     CalendarServiceOption,
@@ -36,6 +39,7 @@ from app.schemas.calendar import (
     StaffCalendarTask,
 )
 from app.schemas.production import NamedRef, TaskPriority
+from app.services import realtime
 from app.services.authentication_service import AuthenticationError
 from app.services.notification_service import notification_service
 from app.services.permission_service import validate_user_action_access
@@ -59,7 +63,21 @@ CLIENT_FIELDS = frozenset(
         "script_ready",
         "posted_instagram",
         "posted_youtube",
+        "caption",
+        "thumbnail_url",
+        "instagram_post_url",
+        "youtube_post_url",
         "service_id",
+    }
+)
+PUBLICATION_FIELDS = frozenset(
+    {
+        "caption",
+        "thumbnail_url",
+        "instagram_post_url",
+        "youtube_post_url",
+        "posted_instagram",
+        "posted_youtube",
     }
 )
 
@@ -80,6 +98,10 @@ def entry_response(row: CalendarEntryRow) -> CalendarEntryResponse:
         script_ready=row.script_ready,
         posted_instagram=row.posted_instagram,
         posted_youtube=row.posted_youtube,
+        caption=row.caption,
+        thumbnail_url=row.thumbnail_url,
+        instagram_post_url=row.instagram_post_url,
+        youtube_post_url=row.youtube_post_url,
         edited=approved or row.edited_manual,
         edited_manual=row.edited_manual,
         script=(
@@ -511,6 +533,83 @@ class CalendarService:
         )
         return entry_response(self._entry(company_id, entry_id, None))
 
+    def create_plan(
+        self,
+        context: AuthContext,
+        request: CalendarPlanCreate,
+        scope: Literal["ADMIN", "CLIENT", "STAFF"],
+    ) -> CalendarPlanResponse:
+        # A bulk operation has the same create and tenant requirements as adding one entry.
+        assignee_id: UUID | None = None
+        admin = scope == "ADMIN"
+        if scope == "CLIENT":
+            company_id, client = self._client(context)
+            if request.client_id is not None and request.client_id != client.id:
+                raise AuthenticationError(403, "CLIENT_MISMATCH", "Add to your own calendar.")
+            client_id = client.id
+        else:
+            if request.client_id is None:
+                raise AuthenticationError(422, "CLIENT_REQUIRED", "Choose a client for this plan.")
+            client_id = request.client_id
+            if admin:
+                company_id = self._admin(context, "CREATE")
+                assignee_id = request.assignee_user_id
+                if assignee_id is not None:
+                    self._admin(context, "ASSIGN")
+                    if not any(item.recorded for item in request.items):
+                        raise AuthenticationError(
+                            422, "RECORDING_REQUIRED", "Record a video before assigning it."
+                        )
+            else:
+                company_id, levels = self._staff_levels(context)
+                self._require_level(levels, client_id, "CREATE")
+                assignee_id = context.user_id
+        if not admin and request.assignee_user_id is not None:
+            raise AuthenticationError(
+                403, "ASSIGN_NOT_ALLOWED", "Only the admin chooses an editor."
+            )
+        self._check_service(company_id, request.service_id)
+        response, created = self.tickets.create_calendar_plan(
+            company_id,
+            client_id,
+            context.user_id,
+            request,
+            assignee_id,
+            admin_assignment=admin and assignee_id is not None,
+        )
+        if created:
+            client_user = notification_service.client_user(company_id, client_id)
+            audience = [
+                context.user_id,
+                client_user,
+                assignee_id,
+                *notification_service.admins(company_id),
+            ]
+            realtime.publish((user for user in audience if user is not None), "calendar.plan", {})
+            if assignee_id is not None:
+                realtime.publish([assignee_id], "task.changed", {})
+            notification_service.notify(
+                company_id,
+                [client_user],
+                "calendar.entry",
+                "New calendar plan",
+                f"{response.count} videos were added to your calendar.",
+                "/calendar",
+                exclude=context.user_id,
+            )
+            if admin and assignee_id is not None:
+                assigned_count = sum(item.recorded for item in request.items)
+                notification_service.notify(
+                    company_id,
+                    [assignee_id],
+                    "task.assigned",
+                    "New videos assigned",
+                    f"{assigned_count} recorded videos are ready to edit.",
+                    "/tasks",
+                    exclude=context.user_id,
+                )
+        return response
+
     def admin_update(
         self, context: AuthContext, entry_id: UUID, request: CalendarEntryUpdate
     ) -> CalendarEntryResponse:
@@ -520,7 +619,31 @@ class CalendarService:
         self._check_service_change(company_id, before, values)
         self.repository.update(company_id, entry_id, values)
         self._follow(company_id, before, context.user_id)
-        return entry_response(self._entry(company_id, entry_id, None))
+        after = self._entry(company_id, entry_id, None)
+        if PUBLICATION_FIELDS.intersection(values):
+            self._publish_handoff(company_id, after)
+        return entry_response(after)
+
+    def _publish_handoff(self, company_id: UUID, entry: CalendarEntryRow) -> None:
+        try:
+            audience = notification_service.admins(company_id)
+            recipient = notification_service.client_user(company_id, entry.client_id)
+            if recipient is not None:
+                audience.append(recipient)
+            realtime.publish(audience, "calendar.publication", {"entry_id": entry.id})
+            task = self.tasks.get_task(company_id, entry.task_id) if entry.task_id else None
+            if task is not None:
+                realtime.publish(
+                    (
+                        user
+                        for user in (task.assignee_user_id, task.monitor_user_id)
+                        if user is not None
+                    ),
+                    "task.publication",
+                    {"task_id": task.id},
+                )
+        except Exception:  # noqa: BLE001 - already saved, live views can reload after an outage
+            logger.warning("Could not publish calendar handoff update", exc_info=True)
 
     def _cancel_entry_ticket(
         self, company_id: UUID, row: CalendarEntryRow, actor_id: UUID, note: str
@@ -648,7 +771,10 @@ class CalendarService:
         self._check_service_change(company_id, before, changes, client=True)
         self.repository.update(company_id, entry_id, changes)
         self._follow(company_id, before, context.user_id)
-        return entry_response(self._entry(company_id, entry_id, client.id))
+        after = self._entry(company_id, entry_id, client.id)
+        if PUBLICATION_FIELDS.intersection(changes):
+            self._publish_handoff(company_id, after)
+        return entry_response(after)
 
     def client_delete(self, context: AuthContext, entry_id: UUID) -> None:
         """A client can remove an entry until the video is delivered (owner rule 2026-11-28: also

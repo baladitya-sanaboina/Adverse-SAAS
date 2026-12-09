@@ -102,7 +102,7 @@ STAFF_TASKS = AccessItem(
     ),
     default="EDIT",
     paths=("/workspace/tasks",),
-    blocks={"VIEW": (Block(WRITES, r"^/workspace/tasks/[^/]+/(status|comments|files)"),)},
+    blocks={"VIEW": (Block(WRITES, r"^/workspace/tasks/[^/]+/(status|comments|files|blocker)"),)},
     href="/tasks",
 )
 
@@ -140,7 +140,7 @@ CLIENT_CALENDAR = AccessItem(
     blocks={
         "VIEW": (Block(WRITES, r"^/client-portal/calendar"),),
         "EDIT": (
-            Block(("POST",), r"^/client-portal/calendar/?$"),
+            Block(("POST",), r"^/client-portal/calendar(?:/plan)?/?$"),
             Block(("DELETE",), r"^/client-portal/calendar/[^/]+$"),
         ),
     },
@@ -158,7 +158,9 @@ STAFF_APPLICATIONS = AccessItem(
     choices=(
         Choice("NONE", "No access", "No Careers page."),
         Choice("VIEW", "View", "Views openings and applications."),
-        Choice("MANAGE", "Manage", "Views openings and can delete applications."),
+        Choice(
+            "MANAGE", "Manage", "Views openings, updates hiring stages and can delete applications."
+        ),
     ),
     default="NONE",
     paths=("/workspace/applications", "/workspace/careers"),

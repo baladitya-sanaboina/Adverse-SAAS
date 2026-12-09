@@ -951,10 +951,8 @@ class OnboardingService:
                 ),
             )
 
-    def _welcome(self, packet: PacketRow, password: str | None) -> None:
-        """After onboarding: login link, username and password to their Gmail (owner request
-        2026-11-27), with the signed documents; the copy in their Adverse mailbox leaves the
-        password out."""
+    def _welcome(self, packet: PacketRow) -> None:
+        """Send the sign-in details and signed documents after onboarding."""
         from app.services.mail_service import mail_card, mail_service
         from app.services.mail_templates import render_welcome_mail
         from app.services.outbound_mail import send_html
@@ -980,9 +978,9 @@ class OnboardingService:
                 "",
                 f"Login link: {login_url}",
                 f"Username: {target.login_email}",
-                *([f"Password: {password}"] if password else []),
                 "",
-                "For your security, please do not share these login details with anyone.",
+                "Use the password you chose during onboarding. "
+                "Choose Forgot password on the sign-in page if you need to reset it.",
             ]
         )
         send_html(
@@ -995,7 +993,6 @@ class OnboardingService:
                 company=who,
                 login_url=login_url,
                 username=target.login_email,
-                password=password,
                 signer_name=signer.name,
                 signer_title=signer.title,
                 phone=values.get("company_phone") or None,
@@ -1253,15 +1250,15 @@ class OnboardingService:
             if packet.invitation_id
             else None
         )
-        password: str | None = None
+        activated = False
         if target is not None and target.status == "PENDING":
-            password = self._check_password(request)
-            self._activate(target, form, packet, password)
+            self._activate(target, form, packet, self._check_password(request))
+            activated = True
         if not self.repository.complete(packet.id, form, request.signed_name.strip(), ip, agent):
             raise AuthenticationError(409, "ALREADY_DONE", "These documents are already accepted.")
         done = self.repository.by_token(_hash(token))
         assert done is not None
-        self._after_accept(done, password=password, activated=password is not None)
+        self._after_accept(done, activated=activated)
         return self.public_view(token)
 
     def _activate(
@@ -1289,9 +1286,7 @@ class OnboardingService:
         packet = self._by_token(token)
         return self._pdf(packet), "documents.pdf"
 
-    def _after_accept(
-        self, packet: PacketRow, *, password: str | None = None, activated: bool = False
-    ) -> None:
+    def _after_accept(self, packet: PacketRow, *, activated: bool = False) -> None:
         """Copy useful answers, tell the admins, and mail the person: the welcome mail with
         their login and signed copy when the onboarding activated their account, otherwise just
         the signed copy."""
@@ -1335,7 +1330,7 @@ class OnboardingService:
                 notify=True,
             )
             if activated:
-                self._welcome(packet, password)
+                self._welcome(packet)
                 return
             company = self._company_values(packet.company_id)["company_name"]
             deliver(

@@ -17,7 +17,9 @@ from app.schemas.applications import (
     ApplicationFilters,
     ApplicationList,
     ApplicationReceipt,
+    ApplicationStageUpdate,
     CareerApplicationSubmission,
+    HiringApplication,
     VideoEditorSubmission,
 )
 from app.schemas.authentication import AuthContext
@@ -136,6 +138,14 @@ class ApplicationService:
     def list_for_admin(self, context: AuthContext, filters: ApplicationFilters) -> ApplicationList:
         return self.repository.list(self.admin_company(context), filters)
 
+    def get_for_admin(self, context: AuthContext, application_id: UUID) -> HiringApplication:
+        return self._get(self.admin_company(context), application_id)
+
+    def update_stage_for_admin(
+        self, context: AuthContext, application_id: UUID, update: ApplicationStageUpdate
+    ) -> HiringApplication:
+        return self._update_stage(self.admin_company(context), application_id, update)
+
     def delete_for_admin(self, context: AuthContext, application_id: UUID) -> None:
         self.repository.delete(self.admin_company(context), application_id)
 
@@ -144,8 +154,32 @@ class ApplicationService:
     def list_for_staff(self, context: AuthContext, filters: ApplicationFilters) -> ApplicationList:
         return self.repository.list(self.staff_company(context, ("VIEW", "MANAGE")), filters)
 
+    def update_stage_for_staff(
+        self, context: AuthContext, application_id: UUID, update: ApplicationStageUpdate
+    ) -> HiringApplication:
+        return self._update_stage(self.staff_company(context, ("MANAGE",)), application_id, update)
+
     def delete_for_staff(self, context: AuthContext, application_id: UUID) -> None:
         self.repository.delete(self.staff_company(context, ("MANAGE",)), application_id)
+
+    def _get(self, company_id: UUID, application_id: UUID) -> HiringApplication:
+        application = self.repository.get(company_id, application_id)
+        if application is None:
+            raise AuthenticationError(404, "APPLICATION_NOT_FOUND", "Application not found.")
+        return application
+
+    def _update_stage(
+        self, company_id: UUID, application_id: UUID, update: ApplicationStageUpdate
+    ) -> HiringApplication:
+        updated = self.repository.update_stage(company_id, application_id, update)
+        if updated is not None:
+            return updated
+        self._get(company_id, application_id)
+        raise AuthenticationError(
+            409,
+            "APPLICATION_STAGE_CHANGED",
+            "The stage changed while you were viewing it. Try again.",
+        )
 
     def staff_company(self, context: AuthContext, levels: tuple[str, ...]) -> UUID:
         owner = self.users.find_user_by_email(APPLICATION_ADMIN_EMAIL)

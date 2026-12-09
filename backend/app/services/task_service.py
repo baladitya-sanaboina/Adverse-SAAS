@@ -11,8 +11,9 @@ Rules (docs/ProductionManagementPlan.md, sections 3.2 and 4):
 import logging
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -23,6 +24,8 @@ from app.repositories.finance_repository import FinanceRepository
 from app.repositories.package_repository import PackageRepository
 from app.repositories.task_change_repository import ChangeRow, TaskChangeRepository
 from app.repositories.task_repository import (
+    CalendarPlanConflict,
+    DuplicateSubmissionLink,
     PersonRow,
     ServiceRef,
     TaskMutation,
@@ -31,12 +34,15 @@ from app.repositories.task_repository import (
     TaskRow,
 )
 from app.schemas.authentication import AuthContext
+from app.schemas.calendar import CalendarPlanCreate, CalendarPlanResponse
 from app.schemas.production import (
     AdminTaskDetailResponse,
     AdminTaskListResponse,
     AdminTaskResponse,
     AssigneeOptionResponse,
+    AssigneeWorkloadResponse,
     BudgetCheckResponse,
+    FocusAction,
     FocusTask,
     NamedRef,
     PersonRef,
@@ -45,6 +51,8 @@ from app.schemas.production import (
     StatusHistoryResponse,
     TaskAssets,
     TaskAssignRequest,
+    TaskBlockerState,
+    TaskBlockerUpdate,
     TaskChangeResponse,
     TaskCommentRequest,
     TaskCommentResponse,
@@ -58,6 +66,7 @@ from app.schemas.production import (
     TaskPriceChangeRequest,
     TaskPriority,
     TaskStatusChangeRequest,
+    TaskSubmissionVersion,
     TaskUpdateRequest,
     TaskWriteResponse,
     WorkerTaskDetailResponse,
@@ -108,6 +117,7 @@ def change_response(row: ChangeRow) -> TaskChangeResponse:
         image_name=row.image_name,
         created_at=row.created_at,
         resolved_at=row.resolved_at,
+        submission_version=row.submission_version,
     )
 
 
@@ -300,6 +310,22 @@ class TaskService:
 
     # -- response builders -----------------------------------------------------------------
 
+    @staticmethod
+    def _blocker(row: TaskRow) -> TaskBlockerState | None:
+        if not row.blocked_reason or not row.blocked_by or row.blocked_at is None:
+            return None
+        return TaskBlockerState.model_validate(
+            {
+                "reason": row.blocked_reason,
+                "waiting_on": row.blocked_by,
+                "since": (
+                    row.blocked_at
+                    if row.blocked_at.tzinfo
+                    else row.blocked_at.replace(tzinfo=timezone.utc)
+                ),
+            }
+        )
+
     def _admin_task(self, row: TaskRow, today: date) -> AdminTaskResponse:
         has_assignee = row.assignee_user_id is not None
         return AdminTaskResponse(
@@ -307,6 +333,7 @@ class TaskService:
             code=row.code,
             title=row.title,
             submission_url=row.submission_url,
+            submission_version=row.submission_version,
             description=row.description,
             priority=row.priority,
             status=row.status,
@@ -328,6 +355,8 @@ class TaskService:
                 else None
             ),
             due_date=row.due_date,
+            estimate_minutes=row.estimate_minutes,
+            blocker=self._blocker(row),
             is_overdue=is_overdue(row.status, row.due_date, today),
             billable=is_billable(row.status),
             currency=row.currency,
@@ -413,6 +442,7 @@ class TaskService:
             and self.repository.task_source(company_id, task_id) == "TASKS_PAGE",
             assets=self._assets(company_id, task_id),
             changes=self._change_responses(task_id),
+            submission_versions=self._submission_versions(company_id, row),
             can_request_changes=row.status in ("SUBMITTED", "REVIEW"),
         )
 
@@ -429,6 +459,10 @@ class TaskService:
             script_file_name=found.script_file_name,
             recorded=found.recorded,
             from_client=found.from_client,
+            caption=found.caption,
+            thumbnail_url=found.thumbnail_url,
+            instagram_post_url=found.instagram_post_url,
+            youtube_post_url=found.youtube_post_url,
         )
 
     def _require_recorded(self, company_id: UUID, task_id: UUID) -> None:
@@ -456,6 +490,7 @@ class TaskService:
             code=row.code,
             title=row.title,
             submission_url=row.submission_url,
+            submission_version=row.submission_version,
             description=row.description,
             priority=row.priority,
             status=row.status,
@@ -465,6 +500,7 @@ class TaskService:
             assignee_name=row.assignee_name if role != "ASSIGNEE" else None,
             assignee_image_url=row.assignee_image_url,
             due_date=row.due_date,
+            blocker=self._blocker(row),
             is_overdue=is_overdue(row.status, row.due_date, today),
             my_commission=row.commission_final if own_manager_task else None,
             currency=row.currency,
@@ -495,6 +531,7 @@ class TaskService:
             files=files,
             assets=self._assets(company_id, task_id),
             changes=self._change_responses(task_id),
+            submission_versions=self._submission_versions(company_id, row),
             # The task's manager (or someone with write access) checks work too (2026-12-08).
             can_request_changes=role in ("MONITOR", "CLIENT_WRITE")
             and row.status in ("SUBMITTED", "REVIEW"),
@@ -574,6 +611,86 @@ class TaskService:
             )
             for person in self.repository.list_assignees(company_id)
         ]
+
+    def assignee_workload(
+        self,
+        context: AuthContext,
+        user_id: UUID,
+        due_date: date,
+        exclude_task_id: UUID | None,
+    ) -> AssigneeWorkloadResponse:
+        company_id = self._admin(context, "VIEW")
+        self._require_assignee(company_id, user_id)
+        start = due_date - timedelta(days=due_date.weekday())
+        end = start + timedelta(days=6)
+        workload = self.repository.assignee_workload(company_id, user_id, end, exclude_task_id)
+        if workload is None:
+            raise AuthenticationError(404, "ASSIGNEE_NOT_FOUND", "This person was not found.")
+        capacity, assigned, count = workload
+        return AssigneeWorkloadResponse(
+            start=start,
+            end=end,
+            assigned_minutes=assigned,
+            capacity_minutes=capacity,
+            task_count=count,
+        )
+
+    def set_assignee_capacity(self, context: AuthContext, user_id: UUID, capacity: int) -> None:
+        company_id = self._admin(context, "ASSIGN")
+        self._require_assignee(company_id, user_id)
+        if not self.repository.set_assignee_capacity(company_id, user_id, capacity):
+            raise AuthenticationError(404, "ASSIGNEE_NOT_FOUND", "This person was not found.")
+        self.events.changed(company_id)
+
+    def set_blocker(
+        self,
+        context: AuthContext,
+        task_id: UUID,
+        request: TaskBlockerUpdate,
+        *,
+        admin: bool,
+    ) -> None:
+        from app.services import realtime
+
+        if admin:
+            company_id = self._admin(context, "EDIT")
+            levels: dict[UUID, str] = {}
+        else:
+            company_id, _ = self._worker(context)
+            if not validate_user_action_access(str(context.user_id), context.role, "TASKS", "EDIT"):
+                raise AuthenticationError(
+                    403, "TASKS_EDIT_REQUIRED", "Tasks edit permission is required."
+                )
+            levels = self._levels(company_id, context.user_id)
+        audience = {context.user_id}
+
+        def plan(row: TaskRow) -> TaskMutation:
+            if not admin:
+                role = self._worker_role(row, context.user_id, levels)
+                if role is None:
+                    raise _not_found()
+                if role == "CLIENT_READ":
+                    raise AuthenticationError(403, "TASK_READ_ONLY", "This task is view only.")
+            if row.status in CLOSED_STATUSES:
+                raise AuthenticationError(409, "TASK_CLOSED", "This task is closed.")
+            for person in (row.assignee_user_id, row.monitor_user_id):
+                if person is not None:
+                    audience.add(person)
+            reason = request.reason or None
+            if row.blocked_reason == reason and row.blocked_by == request.waiting_on:
+                return TaskMutation()
+            return TaskMutation(
+                updates={
+                    "blocked_reason": reason,
+                    "blocked_by": request.waiting_on,
+                    "blocked_at": (
+                        (row.blocked_at or datetime.now(timezone.utc)) if reason else None
+                    ),
+                }
+            )
+
+        self._mutate(company_id, task_id, context.user_id, plan)
+        realtime.publish(audience, "task.changed", {"task_id": str(task_id)})
 
     def pricing_preview(
         self,
@@ -722,6 +839,7 @@ class TaskService:
                 "assignee_type": person.role if person else None,
                 "monitor_user_id": request.monitor_user_id,
                 "due_date": request.due_date,
+                "estimate_minutes": request.estimate_minutes,
                 "client_pricing_model": service.client_pricing_model,
                 "client_price_default": default_price,
                 "client_price_final": final_price,
@@ -913,7 +1031,6 @@ class TaskService:
             return mutation
 
         self._mutate(company_id, task_id, context.user_id, plan)
-        self._close_changes(company_id, task_id, previous.get("status"), request.status)
         self.events.status_changed(
             company_id, task_id, context.user_id, previous.get("status"), by_admin=True
         )
@@ -953,6 +1070,15 @@ class TaskService:
         self, row: TaskRow, role: TaskActorRole, request: TaskStatusChangeRequest
     ) -> TaskMutation:
         target = request.status
+        if (
+            request.expected_submission_version is not None
+            and request.expected_submission_version != row.submission_version
+        ):
+            raise AuthenticationError(
+                409,
+                "SUBMISSION_CHANGED",
+                "A newer version is available. Refresh and review it first.",
+            )
         if target == row.status:
             raise AuthenticationError(409, "STATUS_UNCHANGED", "The task already has this status.")
         if target != "CANCELLED":
@@ -999,6 +1125,7 @@ class TaskService:
                     "The link should start with https:// (or choose N/A).",
                 )
             updates["submission_url"] = link
+            updates["submission_version"] = row.submission_version + 1
             # Each submission gets its own one reminder to the client (owner request 2026-12-08).
             updates["client_reminded_at"] = None
         return TaskMutation(updates=updates, status_change=(row.status, target, request.note))
@@ -1018,21 +1145,24 @@ class TaskService:
             if not client_view or row.requested_by_role == "CLIENT"
         ]
 
-    def _close_changes(
-        self, company_id: UUID, task_id: UUID, previous: str | None, target: str
-    ) -> None:
-        """Resubmitted or approved: the open round of changes is done (2026-12-08)."""
-        if previous == "REVIEW" and target == "SUBMITTED" or target in BILLABLE_STATUSES:
-            try:
-                self.changes.resolve_open(company_id, task_id)
-            except Exception:  # noqa: BLE001 - the status change itself is saved
-                logger.warning("Could not close the round of changes", exc_info=True)
+    def _submission_versions(self, company_id: UUID, row: TaskRow) -> list[TaskSubmissionVersion]:
+        if not row.submission_version:
+            return []
+        return [
+            TaskSubmissionVersion(**version.__dict__)
+            for version in self.repository.submission_versions(company_id, row.id)
+            if version.version <= row.submission_version
+        ]
 
     def _mutate(self, company_id: UUID, task_id: UUID, actor_id: UUID, plan: object) -> None:
         try:
             self.repository.mutate_task(company_id, task_id, actor_id, plan)  # type: ignore[arg-type]
         except TaskNotFound as error:
             raise _not_found() from error
+        except DuplicateSubmissionLink as error:
+            raise AuthenticationError(
+                422, "SUBMISSION_LINK_ALREADY_USED", "Share a new file link for the updated cut."
+            ) from error
         self.events.changed(company_id)
 
     # -- content calendar tickets (Phase 13, owner request 2026-11-14) ----------------------
@@ -1055,6 +1185,26 @@ class TaskService:
         report 2026-11-19: it must always reach the admin's To assign list), priced 0 with the
         reason "No client rate yet" so the admin sets the price while assigning.
         Returns None only when the client is inactive or the company has no active service."""
+        values = self._calendar_ticket_values(
+            company_id, client_id, title, description, due_date, priority, service_id, assignee_id
+        )
+        if values is None:
+            return None
+        return self.repository.create_task(company_id, actor_id, values, [])
+
+    def _calendar_ticket_values(
+        self,
+        company_id: UUID,
+        client_id: UUID,
+        title: str,
+        description: str,
+        due_date: date,
+        priority: TaskPriority | None,
+        service_id: UUID | None,
+        assignee_id: UUID | None,
+        *,
+        strict_assignment: bool = False,
+    ) -> dict[str, Any] | None:
         client = self.repository.get_client(company_id, client_id)
         if client is None or client.status != "ACTIVE":
             return None
@@ -1068,7 +1218,7 @@ class TaskService:
         picked: tuple[ServiceRef, Decimal | None] | None = None
         for service_id in choices:
             service = self.repository.get_service(company_id, service_id)
-            if service is None:
+            if service is None or service.status != "ACTIVE":
                 continue
             rate = self.repository.current_rate(company_id, "CLIENT", client_id, service_id)
             if rate is not None:
@@ -1082,39 +1232,104 @@ class TaskService:
         # A manager or employee who adds the video works on it (owner request 2026-11-26). Prices
         # are never theirs to set: the client rate and the manager's fixed rate fill in, and a
         # missing manager rate is left for the admin.
-        person = self.repository.get_person(company_id, assignee_id) if assignee_id else None
+        person = None
+        if assignee_id is not None:
+            if strict_assignment:
+                person = self._require_assignee(company_id, assignee_id)
+                if rate is None:
+                    raise AuthenticationError(
+                        422,
+                        "CLIENT_PRICE_REQUIRED",
+                        "Set a client rate before assigning these videos.",
+                    )
+            else:
+                person = self.repository.get_person(company_id, assignee_id)
         commission: tuple[Decimal | None, Decimal | None] = (None, None)
         if person is not None and person.role == "MANAGER":
             try:
                 commission = self._commission_for(company_id, person, service.id, None)
             except AuthenticationError:
-                commission = (None, None)
-        return self.repository.create_task(
+                if strict_assignment:
+                    raise
+        return {
+            "source": "CALENDAR",
+            "client_id": client_id,
+            "service_id": service.id,
+            "title": title[:200],
+            "description": description[:5000],
+            "priority": priority or calendar_priority(due_date, self._today(company_id)),
+            "status": "ASSIGNED" if person else "PENDING",
+            "assignee_user_id": person.id if person else None,
+            "assignee_type": person.role if person else None,
+            "monitor_user_id": None,
+            "due_date": due_date,
+            "client_pricing_model": service.client_pricing_model,
+            "client_price_default": rate,
+            "client_price_final": money(rate) if rate is not None else money(Decimal("0")),
+            "client_price_reason": "" if rate is not None else NO_RATE_REASON,
+            "commission_default": commission[0],
+            "commission_final": commission[1],
+            "commission_reason": "",
+            "assigned_at": datetime.now(timezone.utc) if person else None,
+        }
+
+    def create_calendar_plan(
+        self,
+        company_id: UUID,
+        client_id: UUID,
+        actor_id: UUID,
+        request: CalendarPlanCreate,
+        assignee_id: UUID | None,
+        *,
+        admin_assignment: bool = False,
+    ) -> tuple[CalendarPlanResponse, bool]:
+        first = request.items[0]
+        base = self._calendar_ticket_values(
             company_id,
-            actor_id,
-            {
-                "source": "CALENDAR",
-                "client_id": client_id,
-                "service_id": service.id,
-                "title": title[:200],
-                "description": description[:5000],
-                "priority": priority or calendar_priority(due_date, self._today(company_id)),
-                "status": "ASSIGNED" if person else "PENDING",
-                "assignee_user_id": person.id if person else None,
-                "assignee_type": person.role if person else None,
-                "monitor_user_id": None,
-                "due_date": due_date,
-                "client_pricing_model": service.client_pricing_model,
-                "client_price_default": rate,
-                "client_price_final": money(rate) if rate is not None else money(Decimal("0")),
-                "client_price_reason": "" if rate is not None else NO_RATE_REASON,
-                "commission_default": commission[0],
-                "commission_final": commission[1],
-                "commission_reason": "",
-                "assigned_at": datetime.now(timezone.utc) if person else None,
-            },
-            [],
+            client_id,
+            first.title,
+            "From the client's content calendar.",
+            first.entry_date,
+            None,
+            request.service_id,
+            assignee_id,
+            strict_assignment=admin_assignment,
         )
+        if base is None:
+            raise AuthenticationError(
+                422, "PLAN_NOT_AVAILABLE", "Choose an active client and service."
+            )
+        today = self._today(company_id)
+        rows = []
+        for item in request.items:
+            row = {
+                **base,
+                "title": item.title,
+                "due_date": item.entry_date,
+                "priority": calendar_priority(item.entry_date, today),
+                "recorded": item.recorded,
+                "calendar_entry_id": None,
+            }
+            if admin_assignment and not item.recorded:
+                row.update(
+                    status="PENDING",
+                    assignee_user_id=None,
+                    assignee_type=None,
+                    assigned_at=None,
+                    commission_default=None,
+                    commission_final=None,
+                )
+            rows.append(row)
+        fingerprint = sha256(request.model_dump_json().encode()).hexdigest()
+        try:
+            count, task_ids = self.repository.create_calendar_plan(
+                company_id, actor_id, client_id, request.request_id, fingerprint, rows
+            )
+        except CalendarPlanConflict as error:
+            raise AuthenticationError(409, "CALENDAR_PLAN_CONFLICT", str(error)) from error
+        if task_ids:
+            self.events.changed(company_id)
+        return CalendarPlanResponse(count=count), bool(task_ids)
 
     def sync_calendar_ticket(
         self, company_id: UUID, task_id: UUID, actor_id: UUID, title: str, due_date: date
@@ -1239,6 +1454,73 @@ class TaskService:
 
     # -- the dashboard's Today panel (owner request 2026-11-19) --------------------------------
 
+    @staticmethod
+    def _focus_action(row: TaskRow, item: FocusTask, today: date) -> FocusAction | None:
+        if row.status in ("APPROVED", "COMPLETED"):
+            if (
+                row.calendar_posted is not False
+                or row.calendar_date is None
+                or row.calendar_date > today
+            ):
+                return None
+            reason, owner, when = (
+                "Ready to publish",
+                "Publishing team",
+                row.approved_at or row.updated_at,
+            )
+        elif row.status == "CANCELLED":
+            return None
+        elif row.blocked_reason and row.blocked_at:
+            owners = {
+                "CLIENT": row.client_name,
+                "ADMIN": "Admin",
+                "ASSIGNEE": row.assignee_name or "Editor",
+                "MONITOR": row.monitor_name or "Monitor",
+            }
+            reason, owner, when = (
+                row.blocked_reason,
+                owners.get(row.blocked_by or "", "Admin"),
+                row.blocked_at,
+            )
+        elif row.status == "SUBMITTED":
+            reason, owner, when = (
+                "Waiting for client approval",
+                row.client_name,
+                row.submitted_at or row.updated_at,
+            )
+        elif row.status == "REVIEW" and row.changes_open:
+            reason, owner, when = "Changes requested", row.assignee_name or "Editor", row.updated_at
+        elif row.status == "REVIEW":
+            reason, owner, when = (
+                "Waiting for internal review",
+                row.monitor_name or "Admin",
+                row.updated_at,
+            )
+        elif (
+            row.calendar_recorded is False
+            and row.calendar_date
+            and row.calendar_date <= today + timedelta(days=7)
+        ):
+            reason, owner, when = "Waiting for recording", row.client_name, row.created_at
+        elif row.status == "PENDING" and row.assignee_user_id is None:
+            if row.due_date and row.due_date > today + timedelta(days=7):
+                return None
+            reason, owner, when = "Ready to assign", "Admin", row.created_at
+        elif row.due_date and row.due_date <= today:
+            reason, owner, when = (
+                "Editing due",
+                row.assignee_name or "Editor",
+                row.started_at or row.assigned_at or row.created_at,
+            )
+        else:
+            return None
+        return FocusAction(
+            **item.model_dump(),
+            reason=reason,
+            next_owner=owner,
+            waiting_since=when if when.tzinfo else when.replace(tzinfo=timezone.utc),
+        )
+
     def _focus(
         self, company_id: UUID, user_id: UUID | None, viewer: UUID, admin: bool
     ) -> TaskFocusResponse:
@@ -1268,6 +1550,11 @@ class TaskService:
                 monitor_name=row.monitor_name,
                 my_role=role,
             )
+            action = self._focus_action(row, item, today)
+            if action is not None:
+                result.needs_action.append(action)
+            if row.status in CLOSED_STATUSES:
+                continue
             if admin and row.status == "PENDING" and row.assignee_user_id is None:
                 result.to_assign.append(item)  # waiting for the admin to pick someone
                 continue
@@ -1317,7 +1604,6 @@ class TaskService:
             return self._status_plan(row, role, request)
 
         self._mutate(company_id, task_id, context.user_id, plan)
-        self._close_changes(company_id, task_id, previous.get("status"), request.status)
         self.events.status_changed(
             company_id, task_id, context.user_id, previous.get("status"), by_admin=False
         )

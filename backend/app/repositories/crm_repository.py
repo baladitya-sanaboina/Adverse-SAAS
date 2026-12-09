@@ -27,6 +27,8 @@ class LeadRecord:
     notes: str
     created_at: datetime
     updated_at: datetime
+    next_action: str | None = None
+    follow_up_on: date | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,8 @@ class OpportunityRecord:
     expected_close_date: date | None
     created_at: datetime
     updated_at: datetime
+    next_action: str | None = None
+    follow_up_on: date | None = None
 
 
 class CrmConflict(Exception):
@@ -60,9 +64,13 @@ class CrmReferenceError(Exception):
 
 
 class CrmRepository:
+    _company_today = (
+        "(CURRENT_TIMESTAMP AT TIME ZONE (SELECT timezone FROM companies WHERE id=%s))::date"
+    )
     _lead_fields = (
         "l.id,l.company_id,l.client_id,l.owner_id,u.name,l.name,l.company_name,l.email,"
-        "l.phone,l.source::text,l.status::text,l.notes,l.created_at,l.updated_at"
+        "l.phone,l.source::text,l.status::text,l.notes,l.created_at,l.updated_at,"
+        "l.next_action,l.follow_up_on"
     )
     _lead_joins = (
         " FROM leads l JOIN employees e ON e.id=l.owner_id JOIN users u ON u.id=e.user_id "
@@ -70,7 +78,7 @@ class CrmRepository:
     _opportunity_fields = (
         "o.id,o.company_id,o.client_id,c.name,o.lead_id,o.owner_id,u.name,o.name,"
         "o.description,o.value,o.currency,o.stage::text,o.status::text,"
-        "o.expected_close_date,o.created_at,o.updated_at"
+        "o.expected_close_date,o.created_at,o.updated_at,o.next_action,o.follow_up_on"
     )
     _opportunity_joins = (
         " FROM opportunities o JOIN clients c ON c.id=o.client_id "
@@ -86,6 +94,8 @@ class CrmRepository:
         "source",
         "status",
         "notes",
+        "next_action",
+        "follow_up_on",
     }
     _opportunity_columns = {
         "client_id",
@@ -98,6 +108,8 @@ class CrmRepository:
         "stage",
         "status",
         "expected_close_date",
+        "next_action",
+        "follow_up_on",
     }
 
     def list_options(
@@ -138,6 +150,13 @@ class CrmRepository:
             if value is not None:
                 clauses.append(f"{column}=%s")
                 values.append(value)
+        order = "l.created_at DESC,l.id"
+        if filters.follow_up_due:
+            clauses.extend(
+                (f"l.follow_up_on <= {self._company_today}", "l.status NOT IN ('LOST','CONVERTED')")
+            )
+            values.append(company_id)
+            order = "l.follow_up_on,l.id"
         where = " AND ".join(clauses)
         with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
             cursor.execute(f"SELECT COUNT(*){self._lead_joins}WHERE {where}", values)
@@ -145,7 +164,7 @@ class CrmRepository:
             total = int(total_row[0]) if total_row else 0
             cursor.execute(
                 f"SELECT {self._lead_fields}{self._lead_joins}WHERE {where} "
-                "ORDER BY l.created_at DESC,l.id LIMIT %s OFFSET %s",
+                f"ORDER BY {order} LIMIT %s OFFSET %s",
                 (*values, filters.page_size, (filters.page - 1) * filters.page_size),
             )
             return tuple(LeadRecord(*row) for row in cursor.fetchall()), total
@@ -244,6 +263,11 @@ class CrmRepository:
             if value is not None:
                 clauses.append(f"{column}=%s")
                 values.append(value)
+        order = "o.created_at DESC,o.id"
+        if filters.follow_up_due:
+            clauses.extend((f"o.follow_up_on <= {self._company_today}", "o.status='OPEN'"))
+            values.append(company_id)
+            order = "o.follow_up_on,o.id"
         where = " AND ".join(clauses)
         with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
             cursor.execute(f"SELECT COUNT(*){self._opportunity_joins}WHERE {where}", values)
@@ -251,7 +275,7 @@ class CrmRepository:
             total = int(total_row[0]) if total_row else 0
             cursor.execute(
                 f"SELECT {self._opportunity_fields}{self._opportunity_joins}WHERE {where} "
-                "ORDER BY o.created_at DESC,o.id LIMIT %s OFFSET %s",
+                f"ORDER BY {order} LIMIT %s OFFSET %s",
                 (*values, filters.page_size, (filters.page - 1) * filters.page_size),
             )
             return tuple(OpportunityRecord(*row) for row in cursor.fetchall()), total

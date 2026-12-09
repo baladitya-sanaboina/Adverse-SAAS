@@ -44,6 +44,7 @@ export function ChangeRounds({ changes, fileBase }: { changes: TaskChange[]; fil
                   <div>
                     <strong>
                       {change.requested_by_name} · {ROLE_TEXT[change.requested_by_role]}
+                      {change.submission_version ? ` · V${change.submission_version}` : ""}
                     </strong>
                     {change.video_timestamp && (
                       <small className="production-change-stamp">
@@ -173,11 +174,13 @@ function VoiceRecorder({ value, onChange }: { value: Voice | null; onChange: (va
 /** The form to ask for changes: posts multipart to `postUrl` and hands back the reply. */
 export function ChangeRequestForm<T>({
   postUrl,
+  submissionVersion,
   submitLabel = "Request changes",
   onSaved,
   onCancel,
 }: {
   postUrl: string;
+  submissionVersion?: number;
   submitLabel?: string;
   onSaved: (result: T) => void;
   onCancel?: () => void;
@@ -188,6 +191,7 @@ export function ChangeRequestForm<T>({
   const [image, setImage] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [version, setVersion] = useState(submissionVersion);
   const empty = !body.trim() && !voice && !image;
 
   async function submit(event: FormEvent) {
@@ -199,6 +203,7 @@ export function ChangeRequestForm<T>({
       const form = new FormData();
       form.append("body", body.trim());
       form.append("video_timestamp", stamp.trim());
+      if (version !== undefined) form.append("submission_version", String(version));
       if (voice) {
         form.append("voice", voice.file);
         form.append("voice_seconds", String(voice.seconds));
@@ -220,6 +225,11 @@ export function ChangeRequestForm<T>({
   return (
     <form className="production-comment-form" onSubmit={submit}>
       {error && <div className="management-form-message">{error}</div>}
+      {version !== submissionVersion && (
+        <button type="button" className="production-upload" onClick={() => setVersion(submissionVersion)}>
+          Apply this note to V{submissionVersion}
+        </button>
+      )}
       <Field label="What should change?">
         <span className="management-input organization-textarea-shell">
           <Undo2 aria-hidden="true" />
@@ -263,7 +273,11 @@ export function ChangeRequestForm<T>({
             Cancel
           </button>
         )}
-        <button type="submit" className="management-primary-action" disabled={saving || empty}>
+        <button
+          type="submit"
+          className="management-primary-action"
+          disabled={saving || empty || version !== submissionVersion}
+        >
           {saving ? <RefreshCw className="spin" /> : <Send />}
           {saving ? "Sending…" : submitLabel}
         </button>
@@ -275,12 +289,14 @@ export function ChangeRequestForm<T>({
 /** The CHANGES panel on a task page: the rounds, and the form when this person may ask. */
 export function ChangesPanel<T>({
   changes,
+  submissionVersion,
   fileBase,
   postUrl,
   onSaved,
   description,
 }: {
   changes: TaskChange[];
+  submissionVersion?: number;
   fileBase: string;
   postUrl?: string | null;
   onSaved: (result: T) => void;
@@ -297,7 +313,7 @@ export function ChangesPanel<T>({
     >
       <div className="production-panel-body">
         <ChangeRounds changes={changes} fileBase={fileBase} />
-        {postUrl && <ChangeRequestForm<T> postUrl={postUrl} onSaved={onSaved} />}
+        {postUrl && <ChangeRequestForm<T> postUrl={postUrl} submissionVersion={submissionVersion} onSaved={onSaved} />}
       </div>
     </Panel>
   );

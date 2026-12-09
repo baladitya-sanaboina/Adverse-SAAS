@@ -25,7 +25,13 @@ const errors: Record<string, string> = {
   "500": "Server error",
 };
 
-export default async function SectionPage({ params }: { params: Promise<{ section: string }> }) {
+export default async function SectionPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ section: string }>;
+  searchParams: Promise<{ client?: string | string[]; view?: string | string[] }>;
+}) {
   const { section } = await params;
   if (section === "404") return <AnimatedErrorPage />;
   if (section === "notifications") return <NotificationsPage />;
@@ -34,7 +40,10 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
   if (errors[section]) return <ErrorState code={section} title={errors[section]} />;
   if (section === "employees") return <EmployeeDirectoryPage />;
   if (section === "clients") return <ClientManagementPage />;
-  if (section === "crm") return <CrmPipelinePage />;
+  if (section === "crm") {
+    const { view } = await searchParams;
+    return <CrmPipelinePage key={view === "follow-ups" ? "follow-ups" : "crm"} showFollowUps={view === "follow-ups"} />;
+  }
   if (section === "tasks") return <TaskManagementPage />;
   if (section === "calendar") return <ContentCalendarPage role="ADMIN" />;
   if (section === "client-access") return <ClientAccessPage />;
@@ -42,7 +51,10 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
   if (section === "sheets") return <PaymentSheetsPage />;
   if (section === "invoices") return <InvoicesPage />;
   if (section === "earnings") return <EarningsPage />;
-  if (section === "documents") return <DocumentsPage />;
+  if (section === "documents") {
+    const { client } = await searchParams;
+    return <DocumentsPage clientId={typeof client === "string" ? client : undefined} />;
+  }
   if (section === "profile") return <ProfilePage />;
   if (section === "settings") return <CompanySettingsPage />;
   const item = navigationItems.find(({ href }) => href === `/${section}`);

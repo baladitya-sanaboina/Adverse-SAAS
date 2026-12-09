@@ -46,6 +46,10 @@ class CalendarEntryRow:
     added_by_team: bool = False
     # The finished video's link (or "N/A") from its task's submission (2026-12-02).
     delivered_url: str | None = None
+    caption: str = ""
+    thumbnail_url: str = ""
+    instagram_post_url: str = ""
+    youtube_post_url: str = ""
 
 
 _SELECT = """
@@ -55,7 +59,8 @@ SELECT e.id, e.client_id, c.name, c.code, e.entry_date, e.title, e.reference_url
   e.task_id, t.number, t.title, t.status::text,
   COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.email, ''),
   e.created_at, e.updated_at, e.script_url, e.pdf_url, e.service_id, sv.name,
-  COALESCE(ur.code IN ('COMPANY_MANAGER', 'COMPANY_EMPLOYEE'), FALSE), t.submission_url
+  COALESCE(ur.code IN ('COMPANY_MANAGER', 'COMPANY_EMPLOYEE'), FALSE), t.submission_url,
+  e.caption, e.thumbnail_url, e.instagram_post_url, e.youtube_post_url
 FROM content_calendar_entries e
 JOIN clients c ON c.id = e.client_id
 LEFT JOIN company_services sv ON sv.id = e.service_id
@@ -78,6 +83,10 @@ EDITABLE = (
     "script_ready",
     "posted_instagram",
     "posted_youtube",
+    "caption",
+    "thumbnail_url",
+    "instagram_post_url",
+    "youtube_post_url",
     "edited_manual",
 )
 
@@ -150,13 +159,30 @@ class CalendarRepository:
         return entry_id
 
     def update(self, company_id: UUID, entry_id: UUID, values: dict[str, Any]) -> None:
+        values = {**values}
+        publication_times = []
+        for platform in ("instagram", "youtube"):
+            posted = f"posted_{platform}"
+            link = f"{platform}_post_url"
+            stamp = f"{platform}_posted_at"
+            if values.get(posted) is False:
+                values[link] = ""
+            elif values.get(link):
+                values[posted] = True
+            if posted in values:
+                publication_times.append(
+                    f"{stamp} = COALESCE({stamp}, CURRENT_TIMESTAMP)"
+                    if values[posted]
+                    else f"{stamp} = NULL"
+                )
         columns = [name for name in EDITABLE if name in values]
         if not columns:
             return
+        assignments = [f"{name} = %s" for name in columns] + publication_times
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
                 "UPDATE content_calendar_entries SET "
-                + ", ".join(f"{name} = %s" for name in columns)
+                + ", ".join(assignments)
                 + ", updated_at = CURRENT_TIMESTAMP WHERE company_id = %s AND id = %s",
                 (*[values[name] for name in columns], company_id, entry_id),
             )

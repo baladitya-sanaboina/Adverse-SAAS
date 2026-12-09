@@ -10,7 +10,7 @@ from app.repositories.authentication_repository import (
     AuthenticationRepository,
     AuthenticationUserRecord,
 )
-from app.schemas.applications import ApplicationFilters, ApplicationList
+from app.schemas.applications import ApplicationFilters, ApplicationList, ApplicationStageUpdate
 from app.schemas.authentication import AuthContext
 from app.services.application_service import APPLICATION_ADMIN_EMAIL, ApplicationService
 from app.services.authentication_service import AuthenticationError
@@ -99,6 +99,19 @@ class ApplicationAccessTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 403)
         self.repository.delete.assert_called_once_with(self.company_id, application_id)
 
+    def test_stage_update_distinguishes_missing_application_from_stale_stage(self):
+        context = self.context(APPLICATION_ADMIN_EMAIL, "COMPANY_ADMIN")
+        application_id = uuid4()
+        update = ApplicationStageUpdate(stage="INTERVIEW", expected_stage="SHORTLISTED")
+        self.repository.update_stage.return_value = None
+        with self.assertRaises(AuthenticationError) as error:
+            self.service.update_stage_for_admin(context, application_id, update)
+        self.assertEqual(error.exception.status_code, 409)
+        self.repository.get.return_value = None
+        with self.assertRaises(AuthenticationError) as error:
+            self.service.update_stage_for_admin(context, application_id, update)
+        self.assertEqual(error.exception.status_code, 404)
+
 
 class StaffApplicationAccessTests(unittest.TestCase):
     """Managers and employees get Applications only through Access Control (2026-12-08)."""
@@ -149,3 +162,24 @@ class StaffApplicationAccessTests(unittest.TestCase):
             self.service.delete_for_staff(self.context("COMPANY_MANAGER", uuid4()), application_id)
         with self.assertRaises(AuthenticationError):
             self.service.list_for_staff(self.context("COMPANY_CLIENT"), ApplicationFilters())
+
+    def test_hiring_stage_write_requires_manage_in_the_same_company(self):
+        application_id = uuid4()
+        update = ApplicationStageUpdate(stage="SHORTLISTED", expected_stage="NEW")
+        self.level = "VIEW"
+        with self.assertRaises(AuthenticationError) as error:
+            self.service.update_stage_for_staff(
+                self.context("COMPANY_EMPLOYEE"), application_id, update
+            )
+        self.assertEqual(error.exception.status_code, 403)
+        self.level = "MANAGE"
+        with self.assertRaises(AuthenticationError) as error:
+            self.service.update_stage_for_staff(
+                self.context("COMPANY_MANAGER", uuid4()), application_id, update
+            )
+        self.assertEqual(error.exception.status_code, 403)
+        self.repository.update_stage.assert_not_called()
+        self.service.update_stage_for_staff(self.context("COMPANY_MANAGER"), application_id, update)
+        self.repository.update_stage.assert_called_once_with(
+            self.company_id, application_id, update
+        )

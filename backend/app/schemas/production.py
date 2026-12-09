@@ -120,6 +120,7 @@ class TaskCreateRequest(_Strict):
     description: str = Field(default="", max_length=5000)
     priority: TaskPriority = "MEDIUM"
     due_date: date | None = None
+    estimate_minutes: int | None = Field(default=None, strict=True, ge=15, le=4800)
     client_price: Decimal | None = _optional_money()
     client_price_reason: str = Field(default="", max_length=500)
     assignee_user_id: UUID | None = None
@@ -148,6 +149,7 @@ class TaskUpdateRequest(_Strict):
     description: str | None = Field(default=None, max_length=5000)
     priority: TaskPriority | None = None
     due_date: date | None = None
+    estimate_minutes: int | None = Field(default=None, strict=True, ge=15, le=4800)
 
     _strip_text = field_validator("title", "description")(_strip)
 
@@ -175,6 +177,40 @@ class TaskAssignRequest(_Strict):
         return self
 
 
+class AssigneeCapacityUpdate(_Strict):
+    capacity_minutes: int = Field(strict=True, ge=0, le=10080)
+
+
+class AssigneeWorkloadResponse(BaseModel):
+    start: date
+    end: date
+    assigned_minutes: int
+    capacity_minutes: int
+    task_count: int
+
+
+WaitingOn = Literal["CLIENT", "ADMIN", "ASSIGNEE", "MONITOR"]
+
+
+class TaskBlockerUpdate(_Strict):
+    reason: str = Field(default="", max_length=500)
+    waiting_on: WaitingOn | None = None
+
+    _strip_reason = field_validator("reason")(_strip_required)
+
+    @model_validator(mode="after")
+    def check_blocker(self) -> Self:
+        if bool(self.reason) != bool(self.waiting_on):
+            raise ValueError("Provide a reason and who needs to act, or clear both.")
+        return self
+
+
+class TaskBlockerState(BaseModel):
+    reason: str
+    waiting_on: WaitingOn
+    since: datetime
+
+
 class TaskMonitorRequest(_Strict):
     monitor_user_id: UUID | None = None
 
@@ -199,6 +235,7 @@ class TaskStatusChangeRequest(_Strict):
     note: str = Field(default="", max_length=1000)
     # Needed when moving to Submitted (owner request 2026-12-02): a web link, or "N/A".
     submission_url: str | None = Field(default=None, max_length=1000)
+    expected_submission_version: int | None = Field(default=None, ge=0)
 
     _strip_text = field_validator("note")(_strip_required)
 
@@ -253,6 +290,14 @@ class TaskChangeResponse(BaseModel):
     image_name: str | None = None
     created_at: datetime
     resolved_at: datetime | None = None
+    submission_version: int | None = None
+
+
+class TaskSubmissionVersion(BaseModel):
+    version: int
+    url: str | None
+    submitted_at: datetime
+    approved_at: datetime | None
 
 
 class AdminTaskResponse(BaseModel):
@@ -261,6 +306,7 @@ class AdminTaskResponse(BaseModel):
     title: str
     # Link to the finished video, or "N/A", given at submission (2026-12-02).
     submission_url: str | None = None
+    submission_version: int = 0
     description: str
     priority: TaskPriority
     status: TaskStatus
@@ -269,6 +315,8 @@ class AdminTaskResponse(BaseModel):
     assignee: PersonRef | None
     monitor: NamedRef | None
     due_date: date | None
+    estimate_minutes: int | None = None
+    blocker: TaskBlockerState | None = None
     is_overdue: bool
     billable: bool
     currency: str
@@ -297,10 +345,17 @@ class AdminTaskResponse(BaseModel):
     changes_open: bool = False
 
 
-class TaskAssets(BaseModel):
+class PublishingHandoff(BaseModel):
+    entry_id: UUID
+    caption: str = ""
+    thumbnail_url: str = ""
+    instagram_post_url: str = ""
+    youtube_post_url: str = ""
+
+
+class TaskAssets(PublishingHandoff):
     """What came with the video from the content calendar (owner request 2026-12-03)."""
 
-    entry_id: UUID
     reference_url: str | None = None
     script_url: str | None = None
     pdf_url: str | None = None
@@ -320,6 +375,7 @@ class AdminTaskDetailResponse(AdminTaskResponse):
     # The links, script and notes the video came with; None when it was made on the Tasks page.
     assets: TaskAssets | None = None
     changes: list[TaskChangeResponse] = []
+    submission_versions: list[TaskSubmissionVersion] = []
     can_request_changes: bool = False
 
 
@@ -377,6 +433,7 @@ class WorkerTaskResponse(BaseModel):
     title: str
     # Link to the finished video, or "N/A", given at submission (2026-12-02).
     submission_url: str | None = None
+    submission_version: int = 0
     description: str
     priority: TaskPriority
     status: TaskStatus
@@ -386,6 +443,7 @@ class WorkerTaskResponse(BaseModel):
     assignee_name: str | None
     assignee_image_url: str | None = None
     due_date: date | None
+    blocker: TaskBlockerState | None = None
     is_overdue: bool
     # Only present for a manager viewing a task assigned to them.
     my_commission: Money | None
@@ -413,15 +471,42 @@ class ClientReviewItem(BaseModel):
     service_name: str
     status: TaskStatus
     submission_url: str | None = None
+    submission_version: int = 0
+    submission_versions: list[TaskSubmissionVersion] = []
     submitted_at: datetime | None = None
     change_round: int = 0
     changes_open: bool = False
     # Only the client's own notes; the team's internal changes are never shown to the client.
     changes: list[TaskChangeResponse] = []
+    handoff: PublishingHandoff | None = None
 
 
 class ClientReviewListResponse(BaseModel):
     items: list[ClientReviewItem]
+
+
+class ClientReviewApproval(_Strict):
+    expected_submission_version: int = Field(ge=0)
+
+
+class ClientWeeklyVideo(BaseModel):
+    id: UUID
+    title: str
+    delivered_on: date | None
+    published_on: date | None
+    video_url: str | None
+    instagram_post_url: str | None
+    youtube_post_url: str | None
+
+
+class ClientWeeklyDelivery(BaseModel):
+    start: date
+    end: date
+    delivered: int
+    published: int
+    pending_approvals: int
+    package_remaining: int | None
+    items: list[ClientWeeklyVideo]
 
 
 class ClientAccessPerson(BaseModel):
@@ -468,6 +553,7 @@ class WorkerTaskDetailResponse(WorkerTaskResponse):
     files: list[TaskFileResponse]
     assets: TaskAssets | None = None
     changes: list[TaskChangeResponse] = []
+    submission_versions: list[TaskSubmissionVersion] = []
     can_request_changes: bool = False
 
 
@@ -1150,6 +1236,12 @@ class FocusTask(BaseModel):
     my_role: Literal["ASSIGNEE", "MONITOR"] | None = None
 
 
+class FocusAction(FocusTask):
+    reason: str
+    next_owner: str
+    waiting_since: datetime
+
+
 class TaskFocusResponse(BaseModel):
     today: date
     overdue: list[FocusTask]
@@ -1157,3 +1249,4 @@ class TaskFocusResponse(BaseModel):
     this_week: list[FocusTask]
     to_review: list[FocusTask]
     to_assign: list[FocusTask] = []  # admin only: Pending and nobody assigned
+    needs_action: list[FocusAction] = Field(default_factory=list)

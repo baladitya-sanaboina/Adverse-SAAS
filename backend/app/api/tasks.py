@@ -1,19 +1,23 @@
 """Admin task management endpoints. Only the Company Admin can call these."""
 
+from datetime import date
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, Query, UploadFile
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from app.middleware.authentication import AuthenticatedContext
 from app.schemas.production import (
     AdminTaskDetailResponse,
     AdminTaskListResponse,
+    AssigneeCapacityUpdate,
     AssigneeOptionResponse,
+    AssigneeWorkloadResponse,
     PricingPreviewResponse,
     TaskAssignRequest,
+    TaskBlockerUpdate,
     TaskCommentRequest,
     TaskCommentResponse,
     TaskCreateRequest,
@@ -95,6 +99,34 @@ def create_task(request: TaskCreateRequest, context: AuthenticatedContext) -> Ta
 )
 def assignee_options(context: AuthenticatedContext) -> list[AssigneeOptionResponse]:
     return task_service.assignee_options(context)
+
+
+@router.get("/assignee-workload", response_model=AssigneeWorkloadResponse, responses=ERRORS)
+def assignee_workload(
+    context: AuthenticatedContext,
+    user_id: UUID,
+    due_date: date,
+    exclude_task_id: UUID | None = None,
+) -> AssigneeWorkloadResponse:
+    return task_service.assignee_workload(context, user_id, due_date, exclude_task_id)
+
+
+@router.patch("/assignee-workload/{user_id}", status_code=204, responses=ERRORS)
+def set_assignee_capacity(
+    user_id: UUID,
+    request: AssigneeCapacityUpdate,
+    context: AuthenticatedContext,
+) -> Response:
+    task_service.set_assignee_capacity(context, user_id, request.capacity_minutes)
+    return Response(status_code=204)
+
+
+@router.patch("/{task_id}/blocker", status_code=204, responses=ERRORS)
+def set_task_blocker(
+    task_id: UUID, request: TaskBlockerUpdate, context: AuthenticatedContext
+) -> Response:
+    task_service.set_blocker(context, task_id, request, admin=True)
+    return Response(status_code=204)
 
 
 @router.get(

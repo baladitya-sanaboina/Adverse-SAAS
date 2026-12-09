@@ -6,7 +6,9 @@ export type OpportunityStatus = "OPEN" | "CLOSED";
 export type CrmOption = { id: string; name: string };
 export type CrmOptions = { owners: CrmOption[]; clients: CrmOption[] };
 
-export type Lead = {
+export type CrmFollowUp = { next_action: string | null; follow_up_on: string | null };
+
+export type Lead = CrmFollowUp & {
   id: string;
   company_id: string;
   client_id: string | null;
@@ -23,7 +25,7 @@ export type Lead = {
   updated_at: string;
 };
 
-export type Opportunity = {
+export type Opportunity = CrmFollowUp & {
   id: string;
   company_id: string;
   client_id: string;

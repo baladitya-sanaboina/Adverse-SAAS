@@ -16,6 +16,8 @@ from app.schemas.calendar import (
     CalendarEntryResponse,
     CalendarEntryUpdate,
     CalendarListResponse,
+    CalendarPlanCreate,
+    CalendarPlanResponse,
     CalendarRecordingUpdate,
     CalendarServiceOption,
     CalendarTaskLink,
@@ -38,6 +40,21 @@ ERRORS: dict[int | str, dict[str, Any]] = {
     413: {"model": ErrorResponse, "description": "File too large."},
     422: {"model": ErrorResponse, "description": "Request validation failed."},
 }
+
+
+@router.post("/plan", response_model=CalendarPlanResponse, status_code=201, responses=ERRORS)
+def admin_plan(request: CalendarPlanCreate, context: AuthenticatedContext) -> CalendarPlanResponse:
+    return calendar_service.create_plan(context, request, "ADMIN")
+
+
+@client_router.post("/plan", response_model=CalendarPlanResponse, status_code=201, responses=ERRORS)
+def client_plan(request: CalendarPlanCreate, context: AuthenticatedContext) -> CalendarPlanResponse:
+    return calendar_service.create_plan(context, request, "CLIENT")
+
+
+@team_router.post("/plan", response_model=CalendarPlanResponse, status_code=201, responses=ERRORS)
+def staff_plan(request: CalendarPlanCreate, context: AuthenticatedContext) -> CalendarPlanResponse:
+    return calendar_service.create_plan(context, request, "STAFF")
 
 
 # -- admin -----------------------------------------------------------------------------------

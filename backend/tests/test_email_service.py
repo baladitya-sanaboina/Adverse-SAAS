@@ -77,9 +77,7 @@ class EmailTemplateTests(unittest.TestCase):
         self.assertIn("Acme Operations", plain)
 
     @patch.object(settings, "smtp_host", "mailpit")
-    def test_welcome_email_carries_the_login_and_password(self) -> None:
-        """Owner request 2026-11-19: the welcome mail to their Gmail has the internal login
-        the admin gave them and the password they chose, so they can sign in straight away."""
+    def test_welcome_email_carries_sign_in_and_recovery_details(self) -> None:
         service = EmailService()
         with patch.object(service, "_send") as send:
             service.send_account_ready(
@@ -87,7 +85,6 @@ class EmailTemplateTests(unittest.TestCase):
                 company_name="Acme Operations",
                 login_email="employee@adverseindia.com",
                 login_url="https://employee.adverseindia.com/login",
-                password="StrongPass@123",
             )
         message = send.call_args.args[0]
         plain = message.get_body(preferencelist=("plain",)).get_content()
@@ -95,22 +92,26 @@ class EmailTemplateTests(unittest.TestCase):
         self.assertEqual(message["To"], "person@gmail.com")
         for body in (plain, html):
             self.assertIn("employee@adverseindia.com", body)
-            self.assertIn("StrongPass@123", body)
             self.assertIn("https://employee.adverseindia.com/login", body)
+            self.assertIn("Forgot password", body)
+            self.assertNotIn("Password:", body)
+            self.assertNotIn(">Password<", body)
         self.assertNotIn("expires in", html)  # a login does not expire like a setup link
 
     @patch.object(settings, "smtp_host", "mailpit")
-    def test_welcome_email_without_password_shows_only_the_login(self) -> None:
+    def test_client_welcome_email_shows_gmail_and_adverse_id(self) -> None:
         service = EmailService()
         with patch.object(service, "_send") as send:
             service.send_account_ready(
                 "person@gmail.com",
                 company_name="Acme Operations",
-                login_email="employee@adverseindia.com",
-                login_url="https://employee.adverseindia.com/login",
+                login_email="client@adverseindia.com",
+                login_url="https://client.adverseindia.com/login",
+                gmail_login="person@gmail.com",
             )
         html = send.call_args.args[0].get_body(preferencelist=("html",)).get_content()
-        self.assertIn("employee@adverseindia.com", html)
+        self.assertIn("client@adverseindia.com", html)
+        self.assertIn("person@gmail.com", html)
         self.assertNotIn(">Password<", html)
 
 

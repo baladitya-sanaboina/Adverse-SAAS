@@ -10,6 +10,8 @@ from app.schemas.applications import (
     ApplicationFilters,
     ApplicationList,
     ApplicationReceipt,
+    ApplicationStageUpdate,
+    HiringApplication,
     VideoEditorSubmission,
 )
 from app.services.application_service import application_service
@@ -72,6 +74,25 @@ def delete_application(application_id: UUID, context: AuthenticatedContext) -> R
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/{application_id}", summary="Get a hiring application")
+def get_application(
+    application_id: UUID, context: AuthenticatedContext, response: Response
+) -> HiringApplication:
+    response.headers["Cache-Control"] = "private, no-store"
+    return application_service.get_for_admin(context, application_id)
+
+
+@router.patch("/{application_id}", summary="Change a hiring application's stage")
+def update_application_stage(
+    application_id: UUID,
+    body: ApplicationStageUpdate,
+    context: AuthenticatedContext,
+    response: Response,
+) -> HiringApplication:
+    response.headers["Cache-Control"] = "private, no-store"
+    return application_service.update_stage_for_admin(context, application_id, body)
+
+
 @staff_router.get(
     "", response_model=ApplicationList, summary="Applications for a manager or employee"
 )
@@ -88,3 +109,14 @@ def list_staff_applications(
 def delete_staff_application(application_id: UUID, context: AuthenticatedContext) -> Response:
     application_service.delete_for_staff(context, application_id)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@staff_router.patch("/{application_id}", summary="Change an application stage (Manage)")
+def update_staff_application_stage(
+    application_id: UUID,
+    body: ApplicationStageUpdate,
+    context: AuthenticatedContext,
+    response: Response,
+) -> HiringApplication:
+    response.headers["Cache-Control"] = "private, no-store"
+    return application_service.update_stage_for_staff(context, application_id, body)
