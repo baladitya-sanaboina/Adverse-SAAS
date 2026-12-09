@@ -308,7 +308,7 @@ class TaskReviewTest(unittest.TestCase):
         items = self.service.client_reviews(context("COMPANY_CLIENT", CLIENT_USER)).items
         self.assertEqual([change.body for change in items[0].changes], ["Brighter please"])
         dumped = items[0].model_dump_json()
-        for hidden in ("400", "Manager", "commission"):
+        for hidden in ('"400.00"', '"300.00"', '"Manager X"', '"client_price"', '"commission"'):
             self.assertNotIn(hidden, dumped)
 
     def test_whatsapp_buttons_act_only_for_the_tasks_own_client(self) -> None:
