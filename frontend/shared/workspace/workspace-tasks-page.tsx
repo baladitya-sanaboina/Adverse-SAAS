@@ -19,6 +19,7 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { Field, Panel, TableSkeleton } from "../production/production-ui";
 import { TaskBlockerEditor } from "../production/task-blocker-editor";
 import { ChangesBadge, ChangesPanel } from "../production/changes-panel";
+import { TaskBoardScroller } from "../production/task-board-scroller";
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -302,7 +303,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
           </div>
         ) : view === "board" ? (
           <>
-            <div className="production-board" aria-label="Your tasks by status">
+            <TaskBoardScroller label="Your tasks by status" columns={columns}>
               {columns.map((column) => {
                 const tasks = visible.filter((task) => task.status === column);
                 const droppable = canDrop(column);
@@ -387,7 +388,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
                   </section>
                 );
               })}
-            </div>
+            </TaskBoardScroller>
           </>
         ) : (
           <div className="organization-table production-tasks" role="table">

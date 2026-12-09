@@ -1,5 +1,7 @@
 "use client";
 
+import { FirstWorkspaceTour } from "@loopless-shared/onboarding/first-workspace-tour";
+
 import { agendaReturnPath } from "@loopless-shared/agenda/interview-link";
 
 import { CallManager } from "@loopless-shared/chat/call-manager";
@@ -457,6 +459,9 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
       </div>
       {!chatMode && !chatOff && <ChatLauncher />}
       <CallManager />
+      {currentUser?.user.first_tour_pending && (
+        <FirstWorkspaceTour key={currentUser.user.id} items={items} isClient={false} />
+      )}
     </div>
   );
 }

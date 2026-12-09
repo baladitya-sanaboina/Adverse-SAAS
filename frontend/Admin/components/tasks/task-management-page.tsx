@@ -39,6 +39,7 @@ import {
   type TaskView,
 } from "@loopless-shared/production/task-board-ui";
 import { ChangesBadge, ChangesPanel } from "@loopless-shared/production/changes-panel";
+import { TaskBoardScroller } from "@loopless-shared/production/task-board-scroller";
 import { AssigneeWorkload, effortLabel } from "./assignee-workload";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { ManagementModal } from "@/components/foundation/management-modal";
@@ -567,7 +568,7 @@ function TaskBoard({
   return (
     <>
       {error && <div className="organization-form-error">{error}</div>}
-      <div className="production-board" aria-label="Tasks by status">
+      <TaskBoardScroller label="Tasks by status" columns={columns}>
         {columns.map((status) => {
           const tasks = items.filter((task) => task.status === status);
           const droppable = Boolean(dragging && canDropFor(dragging, status));
@@ -687,7 +688,7 @@ function TaskBoard({
             </section>
           );
         })}
-      </div>
+      </TaskBoardScroller>
       <ConfirmationDialog
         open={Boolean(pending)}
         title={`Move ${pending?.task.code ?? "task"} to ${pending ? STATUS_LABELS[pending.target] : ""}?`}

@@ -66,6 +66,16 @@ class InvitationTarget:
 
 
 @dataclass(frozen=True)
+class PasswordSetupToken:
+    token_hash: str
+    expires_at: datetime
+
+
+class _PacketConflict(Exception):
+    pass
+
+
+@dataclass(frozen=True)
 class Signer:
     name: str
     title: str | None
@@ -182,24 +192,6 @@ class OnboardingRepository:
             )
         return packet_id
 
-    def link_invitation(
-        self,
-        packet_id: UUID,
-        invitation_id: UUID,
-        user_id: UUID | None,
-        documents: list[str],
-        recipient_email: str,
-    ) -> None:
-        """An older client packet (sent before the portal login existed) joins the login's
-        invitation, so the same page also sets the password."""
-        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE onboarding_packets SET invitation_id=%s, user_id=COALESCE(%s, user_id), "
-                "documents=%s::jsonb, recipient_email=%s, updated_at=NOW() AT TIME ZONE 'UTC' "
-                "WHERE id=%s",
-                (invitation_id, user_id, json.dumps(documents), recipient_email, packet_id),
-            )
-
     def set_upload(self, packet_id: UUID, key: str, info: dict[str, Any]) -> str | None:
         """Record an uploaded file; returns the storage path of the file it replaces."""
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
@@ -251,15 +243,6 @@ class OnboardingRepository:
             row = cursor.fetchone()
             return _packet(row) if row else None
 
-    def invitation_token_hash(self, invitation_id: UUID) -> str | None:
-        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT token_hash FROM company_invitations WHERE id=%s AND status='PENDING'",
-                (invitation_id,),
-            )
-            row = cursor.fetchone()
-            return str(row[0]) if row else None
-
     def set_invitation_expiry(self, invitation_id: UUID, expires_at: datetime) -> None:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
@@ -296,14 +279,58 @@ class OnboardingRepository:
                 (url, user_id),
             )
 
-    def resend(self, packet_id: UUID, token_hash: str, expires_at: datetime) -> None:
-        """A fresh link for the same packet (the old link stops working)."""
-        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE onboarding_packets SET token_hash=%s, expires_at=%s, "
-                "sent_count=sent_count+1, updated_at=NOW() AT TIME ZONE 'UTC' WHERE id=%s",
-                (token_hash, expires_at, packet_id),
-            )
+    def resend(
+        self,
+        packet_id: UUID,
+        token_hash: str,
+        expires_at: datetime,
+        *,
+        invitation: InvitationTarget | None = None,
+        linked_documents: list[str] | None = None,
+    ) -> bool:
+        """Replace an unsigned agreement link and extend any associated invitation together."""
+        try:
+            with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+                if invitation is not None:
+                    # Lock the invitation before the packet, in the same order as complete().
+                    cursor.execute(
+                        "UPDATE company_invitations SET expires_at=%s, updated_at=NOW() "
+                        "WHERE id=%s AND company_id=%s AND status='PENDING'",
+                        (
+                            (
+                                expires_at.replace(tzinfo=UTC)
+                                if expires_at.tzinfo is None
+                                else expires_at
+                            ),
+                            invitation.id,
+                            invitation.company_id,
+                        ),
+                    )
+                    if cursor.rowcount != 1:
+                        return False
+                attachment = invitation if linked_documents is not None else None
+                cursor.execute(
+                    "UPDATE onboarding_packets SET token_hash=%s, expires_at=%s, "
+                    "invitation_id=COALESCE(%s, invitation_id), user_id=COALESCE(%s, user_id), "
+                    "documents=COALESCE(%s::jsonb, documents), "
+                    "recipient_email=COALESCE(%s, recipient_email), "
+                    "sent_count=sent_count+1, updated_at=NOW() AT TIME ZONE 'UTC' "
+                    "WHERE id=%s AND status IN ('SENT','OPENED')",
+                    (
+                        token_hash,
+                        expires_at,
+                        invitation.id if invitation is not None else None,
+                        attachment.user_id if attachment is not None else None,
+                        json.dumps(linked_documents) if attachment is not None else None,
+                        attachment.gmail if attachment is not None else None,
+                        packet_id,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise _PacketConflict
+                return True
+        except _PacketConflict:
+            return False
 
     def packets(self, company_id: UUID, audience: str) -> list[PacketRow]:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
@@ -334,17 +361,47 @@ class OnboardingRepository:
             )
 
     def complete(
-        self, packet_id: UUID, form: dict[str, Any], name: str, ip: str, agent: str
+        self,
+        packet_id: UUID,
+        form: dict[str, Any],
+        name: str,
+        ip: str,
+        agent: str,
+        *,
+        packet_token_hash: str,
+        setup: PasswordSetupToken | None = None,
     ) -> bool:
-        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE onboarding_packets SET status='COMPLETED', form_data=%s::jsonb, "
-                "signed_name=%s, signed_at=NOW() AT TIME ZONE 'UTC', signed_ip=%s, signed_agent=%s, "
-                "updated_at=NOW() AT TIME ZONE 'UTC' "
-                "WHERE id=%s AND status IN ('SENT','OPENED')",
-                (json.dumps(form, default=str), name, ip[:64], agent[:300], packet_id),
-            )
-            return cursor.rowcount == 1
+        try:
+            with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+                if setup:
+                    cursor.execute(
+                        "UPDATE company_invitations i SET token_hash=%s,expires_at=%s,updated_at=NOW() "
+                        "FROM onboarding_packets p WHERE p.id=%s AND p.token_hash=%s "
+                        "AND i.id=p.invitation_id AND i.company_id=p.company_id "
+                        "AND i.status='PENDING' AND i.expires_at>NOW()",
+                        (setup.token_hash, setup.expires_at, packet_id, packet_token_hash),
+                    )
+                    if cursor.rowcount != 1:
+                        return False
+                cursor.execute(
+                    "UPDATE onboarding_packets SET status='COMPLETED', form_data=%s::jsonb, "
+                    "signed_name=%s,signed_at=NOW() AT TIME ZONE 'UTC',signed_ip=%s,signed_agent=%s, "
+                    "updated_at=NOW() AT TIME ZONE 'UTC' WHERE id=%s AND token_hash=%s "
+                    "AND status IN ('SENT','OPENED') AND expires_at>(NOW() AT TIME ZONE 'UTC')",
+                    (
+                        json.dumps(form, default=str),
+                        name,
+                        ip[:64],
+                        agent[:300],
+                        packet_id,
+                        packet_token_hash,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise _PacketConflict
+                return True
+        except _PacketConflict:
+            return False
 
     def cancel(self, company_id: UUID, packet_id: UUID) -> bool:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:

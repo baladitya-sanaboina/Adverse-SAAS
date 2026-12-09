@@ -5,23 +5,19 @@
  * Owner requests 2026-11-15 and 2026-11-27: a new client, employee or manager opens it from the
  * onboarding mail and goes through it one step at a time (the owner's design in
  * "Onboarding UI/manager-onboarding.html"): read the documents, add their details (employees and
- * managers also a photo and, if they like, ID proof and bank details), set their password, and
- * accept. Accepting keeps the typed name, time and IP; the welcome mail then brings their login.
+ * managers also a photo and, if they like, ID proof and bank details), and accept the agreement.
+ * A new account receives a secure password setup link in its welcome email.
  */
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  AtSign,
   Check,
   Clock3,
   Download,
-  Eye,
-  EyeOff,
   FileText,
   IdCard,
-  KeyRound,
   Lock,
   PenLine,
   Upload,
@@ -56,7 +52,7 @@ type Packet = {
   company_phone?: string;
   audience: "CLIENT" | "EMPLOYEE" | "MANAGER";
   username?: string | null;
-  needs_password?: boolean;
+  password_setup_pending?: boolean;
   uploads?: UploadSlot[];
   recipient_name: string;
   status: "SENT" | "OPENED" | "COMPLETED" | "CANCELLED" | "EXPIRED";
@@ -68,20 +64,12 @@ type Packet = {
   signed_name: string | null;
   signed_at: string | null;
 };
-type StepId = "docs" | "details" | "uploads" | "password" | "accept";
+type StepId = "docs" | "details" | "uploads" | "accept";
 type Block = { kind: "heading" | "paragraph" | "list" | "lines"; parts: string[] };
 
 const LIST_ITEM = /^(\d+[.)]|[-•*])\s+(.*)$/;
 const SECTION = /^\d+[.)]\s+\S.{0,58}$/;
 const PARTY = { CLIENT: "Client", EMPLOYEE: "Employee", MANAGER: "Manager" } as const;
-const RULES: [RegExp, string][] = [
-  [/.{12,}/, "12+ characters"],
-  [/[a-z]/, "lowercase"],
-  [/[A-Z]/, "uppercase"],
-  [/\d/, "number"],
-  [/[^A-Za-z0-9]/, "special character"],
-];
-const METER = ["var(--bad)", "var(--bad)", "#f59e0b", "#84cc16", "var(--ok)"];
 const FONTS =
   "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@700&display=swap";
 
@@ -269,9 +257,6 @@ export function OnboardingPage({ token }: { token: string }) {
   const [seen, setSeen] = useState<Set<number>>(() => new Set([0]));
   const [tab, setTab] = useState(0);
   const [current, setCurrent] = useState(0);
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [showPassword, setShowPassword] = useState([false, false]);
   const [accept, setAccept] = useState(false);
   const [signature, setSignature] = useState("");
   const [busy, setBusy] = useState(false);
@@ -303,7 +288,6 @@ export function OnboardingPage({ token }: { token: string }) {
       { id: "details", label: "Your details" },
     ];
     if (packet.uploads?.length) list.push({ id: "uploads", label: "ID proof & photo" });
-    if (packet.needs_password) list.push({ id: "password", label: "Set password" });
     list.push({ id: "accept", label: "Accept & finish" });
     return list;
   }, [packet]);
@@ -345,28 +329,22 @@ export function OnboardingPage({ token }: { token: string }) {
   const documents = packet.documents;
   const uploads = packet.uploads ?? [];
   const pdf = `${base}/pdf`;
-  const met = RULES.map(([rule]) => rule.test(password));
-  const strength = met.filter(Boolean).length;
-  const level = strength === 5 ? 4 : strength >= 4 ? 3 : strength >= 2 ? 2 : strength >= 1 ? 1 : 0;
   const ok: Record<StepId, boolean> = {
     docs: documents.every((_, index) => seen.has(index)),
     details: packet.form.every((field) => !field.required || (form[field.key] ?? "").trim()),
     uploads: uploads.every((item) => !item.required || item.uploaded_name),
-    password: strength === 5 && password === confirm,
     accept: accept && signature.trim().length >= 2,
   };
   const waiting: Record<StepId, string> = {
     docs: `Open and read all ${documents.length} documents to continue.`,
     details: "Fill in all required fields to continue.",
     uploads: "Upload the required files to continue.",
-    password: "Set a strong password and confirm it to continue.",
     accept: "",
   };
   const todo: Record<StepId, string> = {
     docs: `read all ${documents.length} documents`,
     details: "fill your details",
     uploads: "upload your photo",
-    password: "set a strong password",
     accept: "accept and sign",
   };
   const doneCount = steps.filter((step) => ok[step.id]).length;
@@ -425,14 +403,11 @@ export function OnboardingPage({ token }: { token: string }) {
         form,
         signed_name: signature.trim(),
         accept,
-        ...(packet.needs_password ? { password, confirm_password: confirm } : {}),
       }),
     });
     const body = await response.json().catch(() => ({}));
     setBusy(false);
     if (!response.ok) return setProblem(problemText(body, "That did not work. Please try again."));
-    setPassword("");
-    setConfirm("");
     setPacket(body as Packet);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -514,13 +489,13 @@ export function OnboardingPage({ token }: { token: string }) {
               <div className="ow-big">
                 <Check />
               </div>
-              <h2>You&apos;re all set, {first}!</h2>
+              <h2>{packet.password_setup_pending ? `Check your email, ${first}` : `You’re all set, ${first}!`}</h2>
               <p>
-                {packet.username
-                  ? "Your onboarding is complete. Sign in with your username and the password you just created."
+                {packet.password_setup_pending
+                  ? "Your documents are signed. Open the one-time link in your welcome email to set your password."
                   : "Your onboarding is complete. A signed copy was sent to your email."}
               </p>
-              {packet.username && (
+              {packet.username && !packet.password_setup_pending && (
                 <Link className="ow-btn" href="/login">
                   Sign in <ArrowRight />
                 </Link>
@@ -665,77 +640,17 @@ export function OnboardingPage({ token }: { token: string }) {
                 </section>
               )}
 
-              {step.id === "password" && (
-                <section className="ow-card">
-                  <Header
-                    icon={<KeyRound />}
-                    step={label(current)}
-                    title="Set your password"
-                    sub="You'll sign in to Adverse with this username and password."
-                  />
-                  <div className="ow-user">
-                    <AtSign />
-                    <span>
-                      <small>Your username</small>
-                      <strong>{packet.username}</strong>
-                    </span>
-                  </div>
-                  <div className="ow-grid">
-                    {[
-                      ["Password", password, setPassword],
-                      ["Confirm password", confirm, setConfirm],
-                    ].map(([name, value, set], index) => (
-                      <label key={name as string} className="ow-fld">
-                        <span>
-                          {name as string} <em className="req">*</em>
-                        </span>
-                        <div className="ow-pw">
-                          <input
-                            type={showPassword[index] ? "text" : "password"}
-                            value={value as string}
-                            autoComplete="new-password"
-                            onChange={(event) => (set as (text: string) => void)(event.target.value)}
-                          />
-                          <button
-                            type="button"
-                            className="ow-eye"
-                            aria-label={showPassword[index] ? "Hide password" : "Show password"}
-                            onClick={() =>
-                              setShowPassword((previous) =>
-                                previous.map((shown, at) => (at === index ? !shown : shown)),
-                              )
-                            }
-                          >
-                            {showPassword[index] ? <EyeOff /> : <Eye />}
-                          </button>
-                        </div>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="ow-meter">
-                    {[0, 1, 2, 3].map((index) => (
-                      <i key={index} style={index < level ? { background: METER[level] } : undefined} />
-                    ))}
-                  </div>
-                  <ul className="ow-rules">
-                    {RULES.map(([, text], index) => (
-                      <li key={text} className={met[index] ? "met" : ""}>
-                        {text}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="ow-mm">{confirm && password !== confirm ? "Passwords don’t match yet." : ""}</p>
-                  {nav(current)}
-                </section>
-              )}
-
               {step.id === "accept" && (
                 <section className="ow-card">
                   <Header
                     icon={<PenLine />}
                     step={label(current)}
                     title="Accept and finish"
-                    sub="Your typed name acts as your signature."
+                    sub={
+                      packet.password_setup_pending
+                        ? "Your typed name acts as your signature. You will receive your password setup link by email after signing."
+                        : "Your typed name acts as your signature."
+                    }
                   />
                   <label className="ow-chk">
                     <input type="checkbox" checked={accept} onChange={(event) => setAccept(event.target.checked)} />

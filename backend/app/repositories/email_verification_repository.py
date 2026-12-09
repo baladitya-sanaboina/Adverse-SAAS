@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID, uuid4
 
+from app.core.constants import FIRST_WORKSPACE_TOUR_ROLES
 from app.database.connectivity import database_pool
 
 
@@ -94,9 +95,12 @@ class EmailVerificationRepository:
                 if cursor.fetchone() is None:
                     return False
                 cursor.execute(
-                    "UPDATE \"users\" SET status = 'ACTIVE', updated_at = NOW() "
-                    "WHERE id = %s AND status = 'PENDING_VERIFICATION' RETURNING company_id, email",
-                    (user_id,),
+                    "UPDATE users u SET status = 'ACTIVE', updated_at = NOW(), "
+                    "first_tour_pending = u.first_tour_pending OR "
+                    "(u.company_id IS NOT NULL AND u.first_tour_claim_id IS NULL AND r.code = ANY(%s)) "
+                    "FROM roles r WHERE u.id = %s AND u.role_id = r.id "
+                    "AND u.status = 'PENDING_VERIFICATION' RETURNING u.company_id, u.email",
+                    (list(FIRST_WORKSPACE_TOUR_ROLES), user_id),
                 )
                 user = cursor.fetchone()
                 if user is None:

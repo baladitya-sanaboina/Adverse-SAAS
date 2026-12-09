@@ -11,6 +11,7 @@ class CurrentUserProfile(BaseModel):
     status: str
     created_at: datetime
     profile_image_url: str | None = None
+    first_tour_pending: bool = False
 
 
 class CurrentUserCompany(BaseModel):
@@ -43,3 +44,11 @@ class CurrentUserResponse(BaseModel):
     # Access Control switches for managers, employees and clients (owner request 2026-12-03):
     # key -> value, e.g. {"page.crm": "OFF", "feature.tasks": "VIEW"}. Empty for other roles.
     access: dict[str, str] = {}
+
+
+class FirstTourClaimRequest(BaseModel):
+    claim_id: UUID
+
+
+class FirstTourClaimResponse(BaseModel):
+    show: bool

@@ -10,6 +10,11 @@ class RoleCode(StrEnum):
     COMPANY_CLIENT = "COMPANY_CLIENT"
 
 
+FIRST_WORKSPACE_TOUR_ROLES = frozenset(
+    {RoleCode.COMPANY_CLIENT, RoleCode.COMPANY_EMPLOYEE, RoleCode.COMPANY_MANAGER}
+)
+
+
 class CompanyStatus(StrEnum):
     ACTIVE = "ACTIVE"
     INACTIVE = "INACTIVE"

@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from psycopg import Cursor
 from psycopg.errors import UniqueViolation
 
-from app.core.constants import RoleCode
+from app.core.constants import FIRST_WORKSPACE_TOUR_ROLES, RoleCode
 from app.database.connectivity import database_pool
 
 
@@ -23,6 +23,17 @@ class InvitationRecord:
     expires_at: datetime
     accepted_at: datetime | None
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class AcceptedInvitation:
+    email: str
+    notification_email: str
+    company_name: str
+    role_code: str
+    user_id: UUID
+    company_id: UUID
+    onboarding_packet_id: UUID | None
 
 
 class InvitationConflict(Exception):
@@ -355,9 +366,7 @@ class InvitationRepository:
             self._audit(cursor, invitation_id, company_id, actor_id, "USER_INVITATION_REVOKED", {})
         return self.get(company_id, invitation_id)
 
-    def accept(
-        self, token_hash: str, name: str, password_hash: str
-    ) -> tuple[str, str, str, str, UUID, UUID] | None:
+    def accept(self, token_hash: str, name: str, password_hash: str) -> AcceptedInvitation | None:
         try:
             with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
                 cursor.execute(
@@ -383,12 +392,16 @@ class InvitationRepository:
                 if status != "PENDING" or expires_at <= datetime.now(expires_at.tzinfo):
                     return None
                 role_id = self._role_id(cursor, role_code)
+                gets_first_tour = role_code in FIRST_WORKSPACE_TOUR_ROLES
                 if provisioned_user_id is not None:
                     user_id = provisioned_user_id
                     cursor.execute(
-                        "UPDATE \"users\" SET name=%s,password_hash=%s,status='ACTIVE',updated_at=NOW() "
-                        "WHERE id=%s RETURNING id",
-                        (name, password_hash, user_id),
+                        "UPDATE \"users\" SET name=%s,password_hash=%s,status='ACTIVE',updated_at=NOW(), "
+                        "first_tour_pending=first_tour_pending OR ("
+                        "status='PENDING_VERIFICATION' AND first_tour_claim_id IS NULL AND %s) "
+                        "WHERE id=%s AND company_id=%s AND role_id=%s "
+                        "AND status='PENDING_VERIFICATION' RETURNING id",
+                        (name, password_hash, gets_first_tour, user_id, company_id, role_id),
                     )
                     if cursor.fetchone() is None:
                         return None
@@ -408,9 +421,9 @@ class InvitationRepository:
                     user_id = uuid4()
                     cursor.execute(
                         'INSERT INTO "users" '
-                        "(id,name,email,password_hash,status,company_id,role_id,created_at,updated_at) "
-                        "VALUES(%s,%s,LOWER(%s),%s,'ACTIVE',%s,%s,NOW(),NOW())",
-                        (user_id, name, email, password_hash, company_id, role_id),
+                        "(id,name,email,password_hash,status,company_id,role_id,first_tour_pending,created_at,updated_at) "
+                        "VALUES(%s,%s,LOWER(%s),%s,'ACTIVE',%s,%s,%s,NOW(),NOW())",
+                        (user_id, name, email, password_hash, company_id, role_id, gets_first_tour),
                     )
                     if role_code in {RoleCode.COMPANY_EMPLOYEE, RoleCode.COMPANY_MANAGER}:
                         self._ensure_employee_profile(
@@ -458,7 +471,21 @@ class InvitationRepository:
                 if not company:
                     raise RuntimeError("Invitation company is unavailable.")
                 company_name = company[0]
-                return email, notification_email, company_name, role_code, user_id, company_id
+                cursor.execute(
+                    "SELECT id FROM onboarding_packets WHERE invitation_id=%s AND company_id=%s "
+                    "AND status='COMPLETED' ORDER BY created_at DESC LIMIT 1",
+                    (invitation_id, company_id),
+                )
+                packet = cursor.fetchone()
+                return AcceptedInvitation(
+                    email,
+                    notification_email,
+                    company_name,
+                    role_code,
+                    user_id,
+                    company_id,
+                    packet[0] if packet else None,
+                )
         except UniqueViolation as error:
             raise InvitationConflict("USER_EXISTS") from error
 

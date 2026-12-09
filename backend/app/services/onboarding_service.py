@@ -16,6 +16,7 @@ import hashlib
 import logging
 import re
 import secrets
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from html import escape
@@ -34,6 +35,7 @@ from app.repositories.onboarding_repository import (
     InvitationTarget,
     OnboardingRepository,
     PacketRow,
+    PasswordSetupToken,
 )
 from app.schemas.authentication import AuthContext
 from app.schemas.onboarding import (
@@ -61,6 +63,7 @@ from app.services.document_templates import (
     manager_kind,
     render,
 )
+from app.services.invitation_service import new_invitation_token
 from app.services.notification_service import notification_service
 from app.services.task_file_storage import TaskFileStorage
 
@@ -582,7 +585,10 @@ class OnboardingService:
                 409, "ONBOARDING_DONE", "This client has already completed onboarding."
             )
         if existing:
-            self.repository.resend(existing.id, token_hash, window_ends)
+            if not self.repository.resend(existing.id, token_hash, window_ends):
+                raise AuthenticationError(
+                    409, "PACKET_CLOSED", "These documents are already closed."
+                )
             packet_id = existing.id
         else:
             packet_id = self.repository.create_packet(
@@ -678,7 +684,10 @@ class OnboardingService:
         if packet.status in ("COMPLETED", "CANCELLED"):
             raise AuthenticationError(409, "PACKET_CLOSED", "These documents are already closed.")
         token, token_hash = self._new_token()
-        self.repository.resend(packet.id, token_hash, _now() + timedelta(days=EMPLOYEE_LINK_DAYS))
+        if not self.repository.resend(
+            packet.id, token_hash, _now() + timedelta(days=EMPLOYEE_LINK_DAYS)
+        ):
+            raise AuthenticationError(409, "PACKET_CLOSED", "These documents are already closed.")
         fresh = self.repository.packet(company_id, packet_id)
         assert fresh is not None
         self._email(fresh, token)
@@ -787,18 +796,30 @@ class OnboardingService:
     def start_for_invitation(
         self, company_id: UUID, actor_id: UUID | None, invitation_id: UUID
     ) -> PacketResponse:
-        """A new client, employee or manager: the onboarding mail with their username, the
-        role's documents attached and a link to the agreement, form and password. Sending it
-        again gives a fresh link (the old one stops working). Raises when it cannot be sent."""
+        """Send the agreement or replace the setup link after the agreement is signed."""
         target = self.repository.invitation_target(invitation_id)
         if target is None or target.company_id != company_id:
             raise AuthenticationError(404, "INVITATION_NOT_FOUND", "That invitation was not found.")
+        existing = self.repository.packet_for_invitation(invitation_id)
+        if existing is not None and existing.status == "COMPLETED":
+            if target.status not in ("PENDING", "EXPIRED") or actor_id is None:
+                raise AuthenticationError(
+                    409, "ONBOARDING_DONE", "This person has completed setup."
+                )
+            from app.repositories.invitation_repository import InvitationRepository
+
+            token, token_hash, expires_at = new_invitation_token()
+            if not InvitationRepository().resend(
+                company_id, invitation_id, actor_id, token_hash, expires_at
+            ):
+                raise AuthenticationError(409, "INVITATION_CLOSED", "This setup link was closed.")
+            self._send_password_setup(existing, target, token, expires_at)
+            return self._packet(existing)
         if target.status != "PENDING":
             raise AuthenticationError(
                 409, "INVITATION_CLOSED", "This person has already finished onboarding."
             )
         role = ROLE_OF.get(target.role_code, "EMPLOYEE")
-        existing = self.repository.packet_for_invitation(invitation_id)
         if role == "CLIENT":
             expires_at, client_name, contact = self._client_window(company_id, target)
             if existing is None and target.client_id is not None:
@@ -824,18 +845,19 @@ class OnboardingService:
                 "role": role,
             }
             name = target.name
-        if existing is not None and existing.status == "COMPLETED":
-            raise AuthenticationError(
-                409, "ONBOARDING_DONE", "This person has already completed onboarding."
-            )
         token, token_hash = self._new_token()
         documents = ONBOARDING_KINDS[role]
         if existing is not None:
-            if existing.invitation_id != invitation_id:
-                self.repository.link_invitation(
-                    existing.id, invitation_id, target.user_id, documents, target.gmail
+            if not self.repository.resend(
+                existing.id,
+                token_hash,
+                expires_at,
+                invitation=target,
+                linked_documents=documents if existing.invitation_id != invitation_id else None,
+            ):
+                raise AuthenticationError(
+                    409, "ONBOARDING_CHANGED", "This onboarding changed. Refresh and try again."
                 )
-            self.repository.resend(existing.id, token_hash, expires_at)
             packet_id = existing.id
         else:
             packet_id = self.repository.create_packet(
@@ -852,7 +874,7 @@ class OnboardingService:
                 expires_at,
                 invitation_id=invitation_id,
             )
-        self.repository.set_invitation_expiry(invitation_id, expires_at)
+            self.repository.set_invitation_expiry(invitation_id, expires_at)
         packet = self.repository.packet(company_id, packet_id)
         assert packet is not None
         self._send_onboarding(packet, token, target, actor_id)
@@ -918,7 +940,8 @@ class OnboardingService:
             f"Hello {packet.recipient_name},",
             "We are onboarding you at Adverse. Your documents are attached.",
             f"Your username: {target.login_email}",
-            f"Review and accept the agreement, fill in the form and set your password: {link}",
+            f"Review and accept the agreement and fill in the form: {link}",
+            "You will receive a password setup link after you accept the agreement.",
             f"Please complete it by {respond_by}.",
             f"Warm regards,\n{signer.name}",
         ]
@@ -944,43 +967,37 @@ class OnboardingService:
                     "Let's get you onboarded",
                     [
                         "Your onboarding documents are attached.",
-                        f"Open this link to accept the agreement and set your password: {link}",
+                        f"Open this link to accept the agreement: {link}",
                         f"Please complete it by {respond_by}.",
                     ],
                     [("Username", target.login_email)],
                 ),
             )
 
-    def _welcome(self, packet: PacketRow) -> None:
-        """Send the sign-in details and signed documents after onboarding."""
-        from app.services.mail_service import mail_card, mail_service
+    def _send_password_setup(
+        self, packet: PacketRow, target: InvitationTarget, token: str, expires_at: datetime
+    ) -> None:
+        """Email the private setup link and signed documents after agreement acceptance."""
         from app.services.mail_templates import render_welcome_mail
         from app.services.outbound_mail import send_html
 
-        target = (
-            self.repository.invitation_target(packet.invitation_id)
-            if packet.invitation_id
-            else None
-        )
-        if target is None:
-            return
         role = self._role(packet)
         values = self._values(packet)
         company = values["company_name"]
         signer = self.repository.signer(packet.company_id, packet.created_by_id)
-        login_url = settings.login_url(target.role_code)
+        setup_url = settings.invitation_url(target.role_code, token)
+        setup_by = self._local(packet.company_id, expires_at)
         who = values.get("client_name", company) if role == "CLIENT" else company
         signed = (self._pdf(packet), "signed-documents.pdf", "application/pdf")
         subject = f"Welcome to {company}: your Adverse login"
         text = "\n".join(
             [
-                f"Welcome to {company}, {packet.recipient_name}. Your account is ready.",
+                f"Welcome to {company}, {packet.recipient_name}. Your documents are accepted.",
                 "",
-                f"Login link: {login_url}",
                 f"Username: {target.login_email}",
                 "",
-                "Use the password you chose during onboarding. "
-                "Choose Forgot password on the sign-in page if you need to reset it.",
+                f"Set your password with this one-time link: {setup_url}",
+                f"This link expires on {setup_by}.",
             ]
         )
         send_html(
@@ -991,7 +1008,8 @@ class OnboardingService:
                 name=packet.recipient_name,
                 audience=role,
                 company=who,
-                login_url=login_url,
+                setup_url=setup_url,
+                setup_by=setup_by,
                 username=target.login_email,
                 signer_name=signer.name,
                 signer_title=signer.title,
@@ -1000,32 +1018,41 @@ class OnboardingService:
             ),
             attachments=[signed],
         )
-        if packet.user_id is not None:
+
+    def finish_password_setup(self, company_id: UUID, packet_id: UUID, user_id: UUID) -> None:
+        """Copy the onboarding photo and signed documents to the newly active account."""
+        from app.services.mail_service import mail_card, mail_service
+
+        try:
+            packet = self.repository.packet(company_id, packet_id)
+            if packet is None or packet.status != "COMPLETED":
+                return
+            packet = replace(packet, user_id=user_id)
+            try:
+                self._profile_photo(packet)
+            except Exception:  # noqa: BLE001
+                logger.warning("Onboarding photo was not set as the profile photo", exc_info=True)
+            company = self._company_values(company_id)["company_name"]
             mail_service.system(
-                packet.company_id,
-                [packet.user_id],
+                company_id,
+                [user_id],
                 f"Welcome to {company}",
-                "\n".join(
-                    [
-                        f"Welcome to {company}. Your onboarding is complete.",
-                        f"Username: {target.login_email}",
-                        "Your signed documents are attached.",
-                    ]
-                ),
+                f"Welcome to {company}. Your signed documents are attached.",
                 "/dashboard",
                 "WELCOME",
                 notify=True,
                 sender_id=packet.created_by_id,
-                files=[signed],
+                files=[(self._pdf(packet), "signed-documents.pdf", "application/pdf")],
                 card=mail_card(
                     f"Welcome to {company}",
                     [
                         "Your onboarding is complete and your account is ready.",
                         "Your signed documents are attached for your records.",
                     ],
-                    [("Login link", login_url), ("Username", target.login_email)],
                 ),
             )
+        except Exception:  # noqa: BLE001 - account is already active
+            logger.warning("Could not complete the onboarding mailbox setup", exc_info=True)
 
     # -- uploads on the private link -----------------------------------------------------------
 
@@ -1122,26 +1149,6 @@ class OnboardingService:
         self.repository.set_profile_image(packet.user_id, f"/storage/profile-images/{name}")
 
     @staticmethod
-    def _check_password(request: PublicSubmit) -> str:
-        password = request.password.get_secret_value() if request.password else ""
-        confirm = request.confirm_password.get_secret_value() if request.confirm_password else ""
-        problems = [
-            (len(password) < 12, "at least 12 characters"),
-            (not any(ch.islower() for ch in password), "a lowercase letter"),
-            (not any(ch.isupper() for ch in password), "an uppercase letter"),
-            (not any(ch.isdigit() for ch in password), "a number"),
-            (not any(not ch.isalnum() for ch in password), "a special character"),
-        ]
-        missing = [text for failed, text in problems if failed]
-        if missing:
-            raise AuthenticationError(
-                422, "WEAK_PASSWORD", f"Your password needs {', '.join(missing)}."
-            )
-        if password != confirm:
-            raise AuthenticationError(422, "PASSWORD_MISMATCH", "The two passwords do not match.")
-        return password
-
-    @staticmethod
     def _check_staff_form(form: dict[str, str]) -> dict[str, str]:
         form["bank_ifsc"] = form.get("bank_ifsc", "").replace(" ", "").upper()
         form["bank_account"] = form.get("bank_account", "").replace(" ", "")
@@ -1182,13 +1189,16 @@ class OnboardingService:
             else None
         )
         done = status == "COMPLETED"
+        password_setup_pending = bool(target and target.status in ("PENDING", "EXPIRED"))
         return PublicPacket(
             company_name=company["company_name"],
             company_email=company["company_email"],
             company_phone=company["company_phone"],
             audience=self._role(packet),
-            username=target.login_email if target else None,
-            needs_password=bool(target and target.status == "PENDING") and not done,
+            username=(
+                target.login_email if target and not (done and password_setup_pending) else None
+            ),
+            password_setup_pending=password_setup_pending,
             uploads=self._uploads(packet),
             recipient_name=packet.recipient_name,
             status=status,
@@ -1250,51 +1260,37 @@ class OnboardingService:
             if packet.invitation_id
             else None
         )
-        activated = False
-        if target is not None and target.status == "PENDING":
-            self._activate(target, form, packet, self._check_password(request))
-            activated = True
-        if not self.repository.complete(packet.id, form, request.signed_name.strip(), ip, agent):
-            raise AuthenticationError(409, "ALREADY_DONE", "These documents are already accepted.")
-        done = self.repository.by_token(_hash(token))
-        assert done is not None
-        self._after_accept(done, activated=activated)
-        return self.public_view(token)
-
-    def _activate(
-        self, target: InvitationTarget, form: dict[str, str], packet: PacketRow, password: str
-    ) -> None:
-        """Set their password and activate the account the invitation made."""
-        from app.repositories.invitation_repository import InvitationRepository
-        from app.services.password_service import hash_password
-
-        token_hash = self.repository.invitation_token_hash(target.id)
-        name = (form.get("full_name") or target.name or packet.recipient_name).strip()[:100]
-        accepted = (
-            InvitationRepository().accept(token_hash, name, hash_password(password))
-            if token_hash
-            else None
-        )
-        if not accepted:
+        setup = new_invitation_token() if target and target.status == "PENDING" else None
+        if not self.repository.complete(
+            packet.id,
+            form,
+            request.signed_name.strip(),
+            ip,
+            agent,
+            packet_token_hash=_hash(token),
+            setup=PasswordSetupToken(setup[1], setup[2]) if setup else None,
+        ):
             raise AuthenticationError(
                 409,
-                "INVITATION_UNAVAILABLE",
-                "Your account could not be activated. Ask us to send the onboarding again.",
+                "ONBOARDING_CHANGED",
+                "This onboarding changed. Reopen the link or ask for a fresh one.",
             )
+        done = self.repository.packet(packet.company_id, packet.id)
+        assert done is not None
+        if setup and target:
+            try:
+                self._send_password_setup(done, target, setup[0], setup[2])
+            except Exception:  # noqa: BLE001 - documents are already signed, and admins can resend
+                logger.warning("Could not prepare the password setup email", exc_info=True)
+        self._after_accept(done, setup_sent=setup is not None)
+        return self.public_view(token)
 
     def public_pdf(self, token: str) -> tuple[bytes, str]:
         packet = self._by_token(token)
         return self._pdf(packet), "documents.pdf"
 
-    def _after_accept(self, packet: PacketRow, *, activated: bool = False) -> None:
-        """Copy useful answers, tell the admins, and mail the person: the welcome mail with
-        their login and signed copy when the onboarding activated their account, otherwise just
-        the signed copy."""
-        if activated:
-            try:
-                self._profile_photo(packet)
-            except Exception:  # noqa: BLE001
-                logger.warning("Onboarding photo was not set as the profile photo", exc_info=True)
+    def _after_accept(self, packet: PacketRow, *, setup_sent: bool = False) -> None:
+        """Copy useful answers, notify admins, and send signed documents to existing accounts."""
         try:
             if packet.audience == "CLIENT" and packet.client_id and packet.form_data.get("gstin"):
                 from app.repositories.package_repository import PackageRepository
@@ -1329,8 +1325,7 @@ class OnboardingService:
                 "ONBOARDING",
                 notify=True,
             )
-            if activated:
-                self._welcome(packet)
+            if setup_sent:
                 return
             company = self._company_values(packet.company_id)["company_name"]
             deliver(

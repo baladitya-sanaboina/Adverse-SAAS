@@ -681,6 +681,8 @@ model User {
   emailNotifications      Boolean                  @default(true) @map("email_notifications")
   /// WhatsApp messages on or off for this person (owner request 2026-12-08).
   whatsappNotifications   Boolean                  @default(true) @map("whatsapp_notifications")
+  firstTourPending        Boolean                  @default(false) @map("first_tour_pending")
+  firstTourClaimId        String?                  @map("first_tour_claim_id") @db.Uuid
   failedLoginAttempts     Int                      @default(0) @map("failed_login_attempts")
   lockedUntil             DateTime?                @map("locked_until")
   company                 Company?                 @relation(fields: [companyId], references: [id], onDelete: Restrict)

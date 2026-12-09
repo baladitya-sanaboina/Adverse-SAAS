@@ -35,6 +35,15 @@ def invitation_token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def new_invitation_token() -> tuple[str, str, datetime]:
+    token = secrets.token_urlsafe(48)
+    return (
+        token,
+        invitation_token_hash(token),
+        datetime.now(UTC) + timedelta(hours=settings.invitation_expiry_hours),
+    )
+
+
 class InvitationService:
     def __init__(self, repository: InvitationRepository | None = None, onboarding: Any = None):
         self.repository = repository or InvitationRepository()
@@ -70,15 +79,6 @@ class InvitationService:
     @staticmethod
     def _login_url(role_code: str) -> str:
         return settings.login_url(role_code)
-
-    @staticmethod
-    def _new_token() -> tuple[str, str, datetime]:
-        token = secrets.token_urlsafe(48)
-        return (
-            token,
-            invitation_token_hash(token),
-            datetime.now(UTC) + timedelta(hours=settings.invitation_expiry_hours),
-        )
 
     def _check_addresses(self, company_id: UUID, request: InvitationCreate) -> None:
         """Owner request 2026-11-19: the login is an internal address (name@adverseindia.com)
@@ -152,7 +152,7 @@ class InvitationService:
         if request.email is None:
             request = request.model_copy(update={"email": self._client_login(request)})
         self._check_addresses(company_id, request)
-        token, token_hash, expires_at = self._new_token()
+        token, token_hash, expires_at = new_invitation_token()
         invited_name = request.name.strip() if request.name else None
         provisioned_password_hash = (
             hash_password(secrets.token_urlsafe(32)) if invited_name is not None else None
@@ -194,10 +194,7 @@ class InvitationService:
         return self._response(record)
 
     def _start_onboarding(self, company_id: UUID, actor_id: UUID, invitation_id: UUID) -> bool:
-        """One flow for new clients, employees and managers (owner request 2026-11-27): the
-        onboarding mail (username, documents, agreement link) replaces the set-password mail;
-        the onboarding page sets the password. False when it cannot be sent (e.g. a client
-        added more than 60 hours ago), so the plain set-password mail goes instead."""
+        """Send the agreement first when documents are available for this invitation."""
         try:
             self.onboarding.start_for_invitation(company_id, actor_id, invitation_id)
             return True
@@ -252,8 +249,13 @@ class InvitationService:
             packet = None
         if packet is not None:
             self.onboarding.start_for_invitation(company_id, context.user_id, invitation_id)
-            return InvitationActionResponse(message="Onboarding mail sent again.")
-        token, token_hash, expires_at = self._new_token()
+            message = (
+                "Password setup email sent again."
+                if packet.status == "COMPLETED"
+                else "Onboarding mail sent again."
+            )
+            return InvitationActionResponse(message=message)
+        token, token_hash, expires_at = new_invitation_token()
         record = self.repository.resend(
             company_id, invitation_id, context.user_id, token_hash, expires_at
         )
@@ -298,24 +300,40 @@ class InvitationService:
             raise AuthenticationError(
                 400, "INVALID_INVITATION", "Invitation is no longer available."
             )
-        login_email, notification_email, company_name, role_code, *created = accepted
-        try:
-            email_service.send_account_ready(
-                notification_email,
-                company_name=company_name,
-                login_email=login_email,
-                login_url=self._login_url(role_code),
-                gmail_login=notification_email if role_code == "COMPANY_CLIENT" else None,
+        login_url = self._login_url(accepted.role_code)
+        if accepted.onboarding_packet_id is not None:
+            self.onboarding.finish_password_setup(
+                accepted.company_id, accepted.onboarding_packet_id, accepted.user_id
             )
-        except Exception:
-            logger.exception("Accepted invitation confirmation email failed for %s", login_email)
-        if len(created) == 2:
-            self._welcome(created[0], created[1], login_email, company_name, role_code)
+        else:
+            try:
+                email_service.send_account_ready(
+                    accepted.notification_email,
+                    company_name=accepted.company_name,
+                    login_email=accepted.email,
+                    login_url=login_url,
+                    gmail_login=(
+                        accepted.notification_email
+                        if accepted.role_code == "COMPANY_CLIENT"
+                        else None
+                    ),
+                )
+            except Exception:
+                logger.exception(
+                    "Accepted invitation confirmation email failed for %s", accepted.email
+                )
+            self._welcome(
+                accepted.user_id,
+                accepted.company_id,
+                accepted.email,
+                accepted.company_name,
+                accepted.role_code,
+            )
         return InvitationAcceptedResponse(
-            email=login_email,
-            company_name=company_name,
-            role_code=role_code,
-            login_url=self._login_url(role_code),
+            email=accepted.email,
+            company_name=accepted.company_name,
+            role_code=accepted.role_code,
+            login_url=login_url,
         )
 
     @staticmethod
