@@ -79,7 +79,14 @@ import { Toast } from "@loopless-shared/feedback/toast";
 type ChoiceItem = { id: string; name: string; code?: string; status?: string };
 /** What the slide-in panel shows; null when it is closed and only the board is visible. */
 /** Values passed in from a content calendar entry ("Create task", Phase 13). */
-type Prefill = { client_id: string; title: string; description: string; due_date: string; calendar_entry_id: string };
+type Prefill = {
+  client_id: string;
+  title: string;
+  description: string;
+  due_date: string;
+  calendar_entry_id: string;
+  recording_status: string;
+};
 type Sheet =
   | { mode: "create"; prefill?: Prefill; draft?: TaskDraft }
   | { mode: "edit"; task: AdminTaskDetail }
@@ -122,7 +129,8 @@ function peopleOptions(people: AssigneeOption[], empty: string, filter?: (person
 /** Keep ?task=<id> / ?mode=create in the address bar so an open task can be shared or reloaded. */
 function syncUrl(sheet: Sheet) {
   const url = new URL(window.location.href);
-  for (const key of ["task", "mode", "title", "description", "due", "calendar"]) url.searchParams.delete(key);
+  for (const key of ["task", "mode", "title", "description", "due", "calendar", "recorded"])
+    url.searchParams.delete(key);
   if (sheet?.mode === "detail") url.searchParams.set("task", sheet.id);
   else if (sheet?.mode === "create") url.searchParams.set("mode", "create");
   window.history.replaceState(null, "", `${url.pathname}${url.search}`);
@@ -131,6 +139,7 @@ function syncUrl(sheet: Sheet) {
 const quickTask = (task: AdminTask) => ({ ...task, unassigned: !task.assignee });
 
 export function TaskManagementPage() {
+  const listRequest = useRef(0);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [notice, setNotice] = useState("");
   const [clients, setClients] = useState<ChoiceItem[]>([]);
@@ -156,6 +165,7 @@ export function TaskManagementPage() {
       const taskId = params.get("task");
       const statusFilter = params.get("status");
       const calendar = params.get("calendar");
+      const recorded = params.get("recorded");
       if (params.get("mode") === "create")
         setSheet({
           mode: "create",
@@ -167,6 +177,7 @@ export function TaskManagementPage() {
                   description: (params.get("description") ?? "").slice(0, 5000),
                   due_date: /^\d{4}-\d{2}-\d{2}$/.test(params.get("due") ?? "") ? (params.get("due") ?? "") : "",
                   calendar_entry_id: calendar,
+                  recording_status: recorded === "true" ? "recorded" : recorded === "false" ? "unrecorded" : "",
                 }
               : undefined,
         });
@@ -201,20 +212,22 @@ export function TaskManagementPage() {
 
   const load = useCallback(
     async (quiet = false) => {
+      const request = ++listRequest.current;
       if (!quiet) setLoading(true);
       setError("");
       try {
         const data = await api<Paged<AdminTask>>(
           `/api/company/tasks${query({ search, status, client_id: client, page_size: 500 })}`,
         );
+        if (request !== listRequest.current) return;
         setItems(data.items);
         setTotal(data.total);
         const saved = await api<{ items: TaskDraft[] }>("/api/company/task-drafts").catch(() => null);
-        if (saved) setDrafts(saved.items);
+        if (saved && request === listRequest.current) setDrafts(saved.items);
       } catch (requestError) {
-        setError(errorText(requestError, "Unable to load tasks."));
+        if (request === listRequest.current) setError(errorText(requestError, "Unable to load tasks."));
       } finally {
-        setLoading(false);
+        if (request === listRequest.current) setLoading(false);
       }
     },
     [search, status, client],
@@ -377,9 +390,14 @@ export function TaskManagementPage() {
             onDeleteDraft={(draft) => void deleteDraft(draft)}
             onOpen={(id) => openSheet({ mode: "detail", id })}
             onMoveInSheet={(id, target) => openSheet({ mode: "detail", id, moveTo: target })}
-            onMoved={(message) => {
+            onMoved={(updated, message) => {
+              setItems((current) =>
+                current
+                  .map((task) => (task.id === updated.id ? updated : task))
+                  .filter((task) => !status || task.status === status),
+              );
               setNotice(message);
-              void load();
+              void load(true);
             }}
           />
         ) : (
@@ -504,7 +522,7 @@ function TaskBoard({
    * task box. Approved, Completed and Cancelled only ask to confirm, then move without opening the
    * task (owner request 2026-12-03: Review → Approved/Completed must not open the task box). */
   onMoveInSheet: (id: string, target: TaskStatus) => void;
-  onMoved: (message: string) => void;
+  onMoved: (task: AdminTask, message: string) => void;
 }) {
   const [dragging, setDragging] = useState<AdminTask | null>(null);
   const [pending, setPending] = useState<{ task: AdminTask; target: TaskStatus } | null>(null);
@@ -517,9 +535,6 @@ function TaskBoard({
   const columns = BOARD_COLUMNS.filter((status) =>
     allColumns && status !== "CANCELLED" ? true : items.some((task) => task.status === status),
   );
-  const canDrop = (status: TaskStatus) =>
-    Boolean(dragging && dragging.status !== status && dragging.allowed_statuses.includes(status));
-
   async function move(task: AdminTask, target: TaskStatus) {
     setSaving(true);
     setError("");
@@ -530,7 +545,7 @@ function TaskBoard({
       });
       setPending(null);
       const warning = result.budget.exceeds_with_new_task ? ` ${result.budget.message}` : "";
-      onMoved(`${task.code} moved to ${STATUS_LABELS[target]}.${warning}`);
+      onMoved(result.task, `${task.code} moved to ${STATUS_LABELS[target]}.${warning}`);
     } catch (requestError) {
       setPending(null);
       setError(errorText(requestError, "Unable to move the task."));
@@ -539,11 +554,8 @@ function TaskBoard({
     }
   }
 
-  function drop(target: TaskStatus) {
-    const task = dragging;
-    setDragging(null);
-    setHover(null);
-    if (!task || !canDropFor(task, target)) return;
+  function chooseStatus(task: AdminTask, target: TaskStatus) {
+    if (saving || !canDropFor(task, target)) return;
     if (target === "SUBMITTED") onMoveInSheet(task.id, target);
     else if (BILLING_STATUSES.includes(target)) setPending({ task, target });
     else void move(task, target);
@@ -555,7 +567,7 @@ function TaskBoard({
       <div className="production-board" aria-label="Tasks by status">
         {columns.map((status) => {
           const tasks = items.filter((task) => task.status === status);
-          const droppable = canDrop(status);
+          const droppable = Boolean(dragging && canDropFor(dragging, status));
           return (
             <section
               key={status}
@@ -570,10 +582,15 @@ function TaskBoard({
                 event.dataTransfer.dropEffect = "move";
                 setHover(status);
               }}
-              onDragLeave={() => setHover((current) => (current === status ? null : current))}
+              onDragLeave={(event) => {
+                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                setHover((current) => (current === status ? null : current));
+              }}
               onDrop={(event) => {
                 event.preventDefault();
-                drop(status);
+                if (dragging) chooseStatus(dragging, status);
+                setDragging(null);
+                setHover(null);
               }}
             >
               <header>
@@ -645,7 +662,10 @@ function TaskBoard({
                       files={task.files_count}
                       comments={task.comments_count}
                       dragging={dragging?.id === task.id}
-                      draggable={!saving}
+                      draggable={!saving && task.allowed_statuses.length > 0}
+                      allowedStatuses={task.allowed_statuses}
+                      onMove={(target) => chooseStatus(task, target)}
+                      moving={saving}
                       onOpen={() => onOpen(task.id)}
                       changesRound={task.changes_open ? task.change_round : null}
                       onDragStart={(event) => {
@@ -665,7 +685,6 @@ function TaskBoard({
           );
         })}
       </div>
-      <p className="production-muted">Drag a card to another column to change its status, or open it for details.</p>
       <ConfirmationDialog
         open={Boolean(pending)}
         title={`Move ${pending?.task.code ?? "task"} to ${pending ? STATUS_LABELS[pending.target] : ""}?`}
@@ -701,6 +720,7 @@ type FormValues = {
   description: string;
   priority: TaskPriority;
   due_date: string;
+  recording_status: string;
   assignee_user_id: string;
   monitor_user_id: string;
   client_price: string;
@@ -742,6 +762,7 @@ function TaskForm({
     description: task?.description ?? prefill?.description ?? "",
     priority: task?.priority ?? "MEDIUM",
     due_date: task?.due_date ?? prefill?.due_date ?? "",
+    recording_status: prefill?.recording_status ?? "",
     assignee_user_id: "",
     monitor_user_id: "",
     client_price: "",
@@ -858,6 +879,8 @@ function TaskForm({
     }
     if (!editing && !values.client_price) next.client_price = "Enter the price for this task.";
     if (!editing && !values.due_date) next.due_date = "Choose the due date.";
+    if (!editing && !["recorded", "unrecorded"].includes(values.recording_status))
+      next.recording_status = "Choose the recording status.";
     if (!editing && isManager && !values.commission) next.commission = "Enter the commission for this manager.";
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
@@ -886,6 +909,7 @@ function TaskForm({
           description: values.description.trim(),
           priority: values.priority,
           due_date: values.due_date || null,
+          recorded: values.recording_status === "recorded",
           client_price: values.client_price,
           client_price_reason: values.client_price_reason.trim(),
           assignee_user_id: values.assignee_user_id || null,
@@ -1010,6 +1034,18 @@ function TaskForm({
           </Field>
           {!editing && (
             <>
+              <Field label="Recording status (required)" error={errors.recording_status} wide>
+                <LooplessSelect
+                  value={values.recording_status}
+                  onValueChange={(value) => update("recording_status", value)}
+                  ariaLabel="Recording status (required)"
+                  options={[
+                    { value: "", label: "Choose the recording status" },
+                    { value: "recorded", label: "Recorded" },
+                    { value: "unrecorded", label: "Unrecorded" },
+                  ]}
+                />
+              </Field>
               <div className="production-section-title">
                 <span>Assignment</span>
                 <small>Leave it unassigned to plan the work first. Only managers can monitor a task.</small>

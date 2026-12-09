@@ -31,6 +31,12 @@ TEMPLATES: dict[str, Template] = {
     template.name: template
     for template in (
         Template(
+            "chat_mention",
+            "You were mentioned by {{1}} in an Adverse chat.\n\n"
+            "Open the conversation to read the message: {{2}}\n\n– Adverse India",
+            2,
+        ),
+        Template(
             "task_assigned",
             "New task for you: {{1}}\nClient: {{2}}\nDue: {{3}}\n\nOpen the task: {{4}}\n\n– Adverse India",
             4,

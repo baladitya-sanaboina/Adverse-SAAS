@@ -47,6 +47,7 @@ ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorResponse, "description": "Not signed in."},
     403: {"model": ErrorResponse, "description": "Not allowed."},
     404: {"model": ErrorResponse, "description": "Chat, message, person or file not found."},
+    410: {"model": ErrorResponse, "description": "The attachment has expired."},
     413: {"model": ErrorResponse, "description": "File too large."},
     422: {"model": ErrorResponse, "description": "Request validation failed."},
 }
@@ -163,8 +164,9 @@ def send(
     body: str = Form(""),
     reply_to_id: UUID | None = Form(None),
     files: list[UploadFile] = File(default=[]),
+    mention_ids: list[UUID] = Form(default=[], max_length=102),
 ) -> ChatMessageResponse:
-    return chat_service.send(context, conversation_id, body, reply_to_id, files)
+    return chat_service.send(context, conversation_id, body, reply_to_id, files, mention_ids)
 
 
 @router.patch(
@@ -225,7 +227,9 @@ def typing(conversation_id: UUID, context: AuthenticatedContext) -> Response:
 @router.get("/attachments/{attachment_id}", summary="Download a chat file", responses=ERRORS)
 def attachment(attachment_id: UUID, context: AuthenticatedContext) -> FileResponse:
     path, name, mime = chat_service.attachment(context, attachment_id)
-    return FileResponse(path, media_type=mime, filename=name)
+    return FileResponse(
+        path, media_type=mime, filename=name, headers={"Cache-Control": "private, no-store"}
+    )
 
 
 @router.get(

@@ -7,7 +7,6 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import JSONResponse
 
@@ -28,6 +27,10 @@ from app.api.calendar import router as calendar_router
 from app.api.calendar import staff_router as staff_calendar_router
 from app.api.calendar import team_router as team_calendar_router
 from app.api.campaigns import router as campaigns_router
+from app.api.careers import ADMIN_CAREERS_PATH, PUBLIC_CAREERS_PATH
+from app.api.careers import public_router as public_careers_router
+from app.api.careers import router as careers_router
+from app.api.careers import staff_router as staff_careers_router
 from app.api.chat import router as chat_router
 from app.api.client_access import router as client_access_router
 from app.api.client_access import staff_router as staff_client_access_router
@@ -75,6 +78,7 @@ from app.api.workspace import portal_router as client_portal_router
 from app.api.workspace import router as workspace_router
 from app.core.settings import settings
 from app.database.connectivity import close_database_pool, open_database_pool
+from app.middleware.careers_cors import CareersCORSMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.middleware.tenant import TenantContextMiddleware
@@ -259,7 +263,11 @@ app = FastAPI(
         },
         {
             "name": "applications",
-            "description": "Public Video Editor applications and read-only access for the hiring admin.",
+            "description": "Application intake and applicant review for authorized hiring staff.",
+        },
+        {
+            "name": "careers",
+            "description": "Job opening management and live openings for the public website.",
         },
     ],
 )
@@ -378,6 +386,9 @@ app.include_router(audit_logs_router, prefix=settings.api_prefix)
 app.include_router(applications_router, prefix=settings.api_prefix)
 app.include_router(staff_applications_router, prefix=settings.api_prefix)
 app.include_router(public_applications_router, prefix=settings.api_prefix)
+app.include_router(careers_router, prefix=settings.api_prefix)
+app.include_router(staff_careers_router, prefix=settings.api_prefix)
+app.include_router(public_careers_router, prefix=settings.api_prefix)
 # Meta's WhatsApp webhook (2026-12-08): called by Meta, no login, signature-checked.
 app.include_router(whatsapp_router, prefix=settings.api_prefix)
 # Approve / ask for changes on submitted work (2026-12-08).
@@ -392,6 +403,8 @@ app.mount("/storage", StaticFiles(directory=PUBLIC_STORAGE), name="storage")
 app.add_middleware(
     TenantContextMiddleware,
     exempt_path_prefixes={
+        f"{settings.api_prefix}{ADMIN_CAREERS_PATH}",
+        f"{settings.api_prefix}{PUBLIC_CAREERS_PATH}",
         "/storage/profile-images/",
         "/storage/company-branding/",
         f"{settings.api_prefix}/public/onboarding/",
@@ -449,14 +462,16 @@ app.add_middleware(
     },
 )
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.allowed_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-app.add_middleware(SecurityHeadersMiddleware)
-app.add_middleware(
     RateLimitMiddleware,
     public_submission_path=f"{settings.api_prefix}{PUBLIC_APPLICATIONS_PATH}",
+    careers_openings_path=f"{settings.api_prefix}{PUBLIC_CAREERS_PATH}",
 )
+app.add_middleware(
+    CareersCORSMiddleware,
+    app_origins=settings.allowed_origins,
+    public_paths=tuple(
+        f"{settings.api_prefix}{path}"
+        for path in (PUBLIC_CAREERS_PATH, PUBLIC_APPLICATIONS_PATH, APPLICATION_FORM_PATH)
+    ),
+)
+app.add_middleware(SecurityHeadersMiddleware)

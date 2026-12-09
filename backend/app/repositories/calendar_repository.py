@@ -162,6 +162,26 @@ class CalendarRepository:
             )
             connection.commit()
 
+    def update_recording(
+        self, company_id: UUID, client_id: UUID | None, entry_ids: set[UUID], recorded: bool
+    ) -> bool:
+        """Apply the same recording status to the entire selection, within the caller's scope."""
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id FROM content_calendar_entries "
+                "WHERE company_id = %s AND id = ANY(%s) AND NOT no_post "
+                "AND (%s::uuid IS NULL OR client_id = %s) ORDER BY id FOR UPDATE",
+                (company_id, list(entry_ids), client_id, client_id),
+            )
+            if len(cursor.fetchall()) != len(entry_ids):
+                return False
+            cursor.execute(
+                "UPDATE content_calendar_entries SET recorded = %s, updated_at = CURRENT_TIMESTAMP "
+                "WHERE company_id = %s AND id = ANY(%s) AND recorded IS DISTINCT FROM %s",
+                (recorded, company_id, list(entry_ids), recorded),
+            )
+        return True
+
     def set_task(self, company_id: UUID, entry_id: UUID, task_id: UUID | None) -> None:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(

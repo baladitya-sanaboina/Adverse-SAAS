@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticatedBackend, backendError, setSession } from "@/lib/auth/server";
 
-async function forward(request: NextRequest, method: "GET" | "PUT") {
+async function forward(request: NextRequest, method: "GET" | "PUT" | "PATCH") {
   const result = await authenticatedBackend(
     "/profile",
     method === "GET" ? {} : { method, headers: { "Content-Type": "application/json" }, body: await request.text() },
@@ -16,4 +16,7 @@ export async function GET(request: NextRequest) {
 }
 export async function PUT(request: NextRequest) {
   return forward(request, "PUT");
+}
+export async function PATCH(request: NextRequest) {
+  return forward(request, "PATCH");
 }

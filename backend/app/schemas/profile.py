@@ -36,6 +36,12 @@ class UpdateProfileRequest(BaseModel):
     whatsapp_notifications: bool | None = None
 
 
+class WhatsAppPreferenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    whatsapp_notifications: bool
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: SecretStr = Field(min_length=1, max_length=128)
     new_password: SecretStr = Field(min_length=12, max_length=128)

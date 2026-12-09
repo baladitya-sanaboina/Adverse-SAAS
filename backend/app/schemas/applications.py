@@ -61,14 +61,48 @@ SetupFilter = Literal["Yes", "No", "Unanswered"]
 MAX_SALARY_AMOUNT = 2_147_483_647
 
 
-class VideoEditorAnswers(BaseModel):
+class ApplicationContact(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    office: Literal["Yes"]
     name: str = Field(min_length=2, max_length=160)
     email: EmailStr
     phone: str = Field(min_length=8, max_length=48, pattern=r"^\+?[0-9\s()\-.]+$")
     city: str = Field(min_length=3, max_length=160)
+
+    @field_validator("name", "city")
+    @classmethod
+    def valid_contact_text(cls, value: str) -> str:
+        return valid_text(value)
+
+    @field_validator("phone")
+    @classmethod
+    def phone_digit_count(cls, value: str) -> str:
+        if not 8 <= len(re.sub(r"[^0-9]", "", value)) <= 15:
+            raise ValueError("Enter a valid phone number with 8 to 15 digits.")
+        return value
+
+
+def valid_text(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("Please remove null characters from the answer.")
+    return value
+
+
+def valid_sample_url(value: str) -> str:
+    if value:
+        try:
+            url = HttpUrl(value)
+            if not url.host or "." not in url.host or any(char.isspace() for char in value):
+                raise ValueError
+        except ValueError as error:
+            raise ValueError(
+                "Enter a full portfolio link starting with https:// or http://."
+            ) from error
+    return value
+
+
+class VideoEditorAnswers(ApplicationContact):
+    office: Literal["Yes"]
     lang: str = Field(default="", max_length=240)
     types: list[VideoType] = Field(min_length=1, max_length=8)
     tools: list[EditingTool] = Field(min_length=1, max_length=8)
@@ -84,33 +118,15 @@ class VideoEditorAnswers(BaseModel):
     setup: Literal["Yes", "No", ""] = ""
     more: str = Field(default="", max_length=6000)
 
-    @field_validator("name", "city", "lang", "port", "port2", "exp", "rate", "more")
+    @field_validator("lang", "exp", "rate", "more")
     @classmethod
-    def valid_text(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("Please remove null characters from the answer.")
-        return value
-
-    @field_validator("phone")
-    @classmethod
-    def phone_digit_count(cls, value: str) -> str:
-        if not 8 <= len(re.sub(r"[^0-9]", "", value)) <= 15:
-            raise ValueError("Enter a valid phone number with 8 to 15 digits.")
-        return value
+    def valid_editor_text(cls, value: str) -> str:
+        return valid_text(value)
 
     @field_validator("port", "port2")
     @classmethod
     def valid_work_sample(cls, value: str) -> str:
-        if value:
-            try:
-                url = HttpUrl(value)
-                if not url.host or "." not in url.host or any(char.isspace() for char in value):
-                    raise ValueError
-            except ValueError as error:
-                raise ValueError(
-                    "Enter a full portfolio link starting with https:// or http://."
-                ) from error
-        return value
+        return valid_sample_url(valid_text(value))
 
     @field_validator("types", "tools", "extras")
     @classmethod
@@ -122,20 +138,50 @@ class VideoEditorSubmission(VideoEditorAnswers):
     submission_id: UUID4
 
 
+class CareerApplicationAnswers(ApplicationContact):
+    portfolio_url: str = Field(default="", max_length=2083)
+    message: str = Field(default="", max_length=6000)
+
+    @field_validator("portfolio_url")
+    @classmethod
+    def valid_portfolio_url(cls, value: str) -> str:
+        return valid_sample_url(valid_text(value))
+
+    @field_validator("message")
+    @classmethod
+    def valid_message(cls, value: str) -> str:
+        return valid_text(value)
+
+
+class CareerApplicationSubmission(CareerApplicationAnswers):
+    submission_id: UUID4
+
+
 class ApplicationReceipt(BaseModel):
     reference: str
     submitted_at: datetime
 
 
-class VideoEditorApplication(VideoEditorAnswers, ApplicationReceipt):
+class ApplicationRecord(ApplicationReceipt):
     id: UUID
+    opening_id: UUID
+    opening_title: str
+
+
+class VideoEditorApplication(VideoEditorAnswers, ApplicationRecord):
+    application_form: Literal["video_editor"] = "video_editor"
     salary_amount: int | None
+
+
+class CareerApplication(CareerApplicationAnswers, ApplicationRecord):
+    application_form: Literal["standard"] = "standard"
 
 
 class ApplicationFilters(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     search: str = Field(default="", max_length=160)
+    opening_id: UUID | None = None
     level: ExperienceLevel | None = None
     start: StartAvailability | None = None
     turn: Turnaround | None = None
@@ -171,7 +217,7 @@ class ApplicationFilters(BaseModel):
 
 
 class ApplicationList(BaseModel):
-    items: list[VideoEditorApplication]
+    items: list[VideoEditorApplication | CareerApplication]
     total: int
     page: int
     page_size: int

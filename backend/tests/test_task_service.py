@@ -6,6 +6,8 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
+
 from app.repositories.task_repository import (
     BudgetTotals,
     ClientRef,
@@ -220,7 +222,23 @@ class TaskServiceTest(unittest.TestCase):
 
     def create(self, **fields: Any) -> TaskCreateRequest:
         fields.setdefault("due_date", date(2026, 12, 1))
+        fields.setdefault("recorded", False)
         return TaskCreateRequest(client_id=CLIENT, service_id=SERVICE, title="Reel", **fields)
+
+    def test_task_recording_status_is_required_and_saved(self) -> None:
+        with self.assertRaises(ValidationError):
+            TaskCreateRequest.model_validate(
+                {"client_id": CLIENT, "service_id": SERVICE, "title": "Reel"}
+            )
+        entry_id = uuid4()
+        for recorded in (True, False):
+            self.service.create_task(
+                context("COMPANY_ADMIN", ADMIN),
+                self.create(recorded=recorded, calendar_entry_id=entry_id),
+            )
+            assert self.repo.created is not None
+            self.assertIs(self.repo.created["recorded"], recorded)
+            self.assertEqual(self.repo.created["calendar_entry_id"], entry_id)
 
     # -- who may do what ----------------------------------------------------------------
 
@@ -409,17 +427,6 @@ class TaskServiceTest(unittest.TestCase):
             )
         self.assertEqual(error.exception.code, "COMMISSION_NOT_ALLOWED")
 
-    def test_a_task_from_the_tasks_page_goes_into_the_client_calendar(self) -> None:
-        # Owner report 2026-11-28: a task made on the Tasks page did not show in the calendar.
-        with patch.object(self.service.events, "add_to_calendar") as add:
-            self.service.create_task(context("COMPANY_ADMIN", ADMIN), self.create())
-        assert self.repo.created is not None
-        add.assert_called_once()
-        args = add.call_args.args
-        self.assertEqual(
-            (args[3], args[4], args[5], args[6]), (CLIENT, SERVICE, "Reel", date(2026, 12, 1))
-        )
-
     def test_admin_can_take_a_task_with_no_commission(self) -> None:
         # Owner request 2026-11-28: the Admin does some tasks too.
         self.service.create_task(
@@ -554,7 +561,9 @@ class PriceAndDateRulesTest(unittest.TestCase):
     @patch("app.services.task_service.validate_user_action_access", return_value=True)
     def test_a_task_needs_a_due_date(self, _: Any) -> None:
         service = TaskService(FakeTaskRepository(), FakeFinanceRepository())  # type: ignore[arg-type]
-        request = TaskCreateRequest(client_id=CLIENT, service_id=SERVICE, title="Reel")
+        request = TaskCreateRequest(
+            client_id=CLIENT, service_id=SERVICE, title="Reel", recorded=False
+        )
         with self.assertRaises(AuthenticationError) as refused:
             service.create_task(context("COMPANY_ADMIN", ADMIN), request)
         self.assertEqual(refused.exception.code, "DUE_DATE_REQUIRED")

@@ -1,19 +1,10 @@
 "use client";
 
-/*
- * Applications for a manager or employee (owner request 2026-12-08): only when the Admin turns
- * Applications on for them in Access Control. View reads; Manage also deletes. The server checks.
- */
 import { useMyAccess } from "../access/use-my-access";
-import { ApplicationsPage } from "./applications-page";
+import { CareersPage } from "./careers-page";
+import type { CareersQuery } from "./careers-query";
 
-export function StaffApplicationsPage({ initialSearch = "" }: { initialSearch?: string }) {
+export function StaffCareersPage({ query }: { query: CareersQuery }) {
   const access = useMyAccess();
-  return (
-    <ApplicationsPage
-      initialSearch={initialSearch}
-      apiBase="/api/workspace/applications"
-      canDelete={access["feature.applications"] === "MANAGE"}
-    />
-  );
+  return <CareersPage query={query} staff canDeleteApplications={access["feature.applications"] === "MANAGE"} />;
 }

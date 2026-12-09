@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from app.schemas.service_pricing import PricingModel
 from app.services.production_rules import ReportPeriod, TaskStatus
@@ -116,6 +116,7 @@ class TaskCreateRequest(_Strict):
     client_id: UUID
     service_id: UUID
     title: str = Field(min_length=2, max_length=200)
+    recorded: StrictBool
     description: str = Field(default="", max_length=5000)
     priority: TaskPriority = "MEDIUM"
     due_date: date | None = None
@@ -245,6 +246,7 @@ class TaskChangeResponse(BaseModel):
     body: str
     video_timestamp: str | None = None
     has_voice: bool = False
+    voice_expires_at: datetime | None = None
     voice_seconds: int | None = None
     voice_transcript: str | None = None
     has_image: bool = False

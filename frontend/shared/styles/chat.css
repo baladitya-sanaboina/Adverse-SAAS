@@ -769,6 +769,12 @@
   object-fit: cover;
 }
 
+.chat-audio {
+  display: block;
+  width: 260px;
+  max-width: 100%;
+}
+
 .chat-file {
   display: flex;
   align-items: center;
@@ -1448,7 +1454,7 @@
   background: var(--surface-muted);
 }
 
-.chat-mention-menu button span {
+.chat-mention-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1457,6 +1463,7 @@
 }
 
 .chat-mention-menu small {
+  flex-shrink: 0;
   color: var(--muted);
   font-size: 0.56rem;
   font-weight: 500;

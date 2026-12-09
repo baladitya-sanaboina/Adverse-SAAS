@@ -255,3 +255,98 @@
   min-width: 38px;
   justify-content: center;
 }
+
+.careers-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.careers-nav a,
+.careers-opening-back a {
+  text-decoration: none;
+}
+
+.careers-opening-back {
+  margin-bottom: 12px;
+}
+
+.careers-openings-table :is(.employee-directory-head, article) {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1.1fr) repeat(2, minmax(65px, 0.6fr)) minmax(85px, 0.6fr) 111px;
+}
+
+.careers-openings-table article > span {
+  overflow-wrap: anywhere;
+}
+
+.careers-opening-title {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.careers-opening-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.careers-openings-table article > span > a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+@media (min-width: 971px) {
+  .careers-standard-applications.applications-table :is(.employee-directory-head, .application-result > article) {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.9fr) minmax(0, 1fr) 105px;
+  }
+}
+
+@media (max-width: 970px) {
+  .careers-openings-table .employee-directory-head {
+    display: none;
+  }
+
+  .careers-openings-table {
+    display: grid;
+    gap: 12px;
+    padding: 14px;
+    background: var(--surface-muted);
+  }
+
+  .careers-openings-table article,
+  .careers-openings-table article:last-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-height: 0;
+    padding: 17px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  .careers-openings-table article > div {
+    grid-column: 1 / -1;
+  }
+
+  .careers-openings-table article > span {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .careers-openings-table article > span::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+}

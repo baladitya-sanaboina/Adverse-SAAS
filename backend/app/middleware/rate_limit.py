@@ -49,11 +49,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         limit: int = WRITE_LIMIT,
         redis: Redis | None = None,
         public_submission_path: str | None = None,
+        careers_openings_path: str | None = None,
     ) -> None:
         super().__init__(app)
         self.limit = limit
         self._redis = redis
         self.public_submission_path = public_submission_path
+        self.careers_openings_path = careers_openings_path
 
     def _client(self) -> Redis:
         if self._redis is None:
@@ -73,7 +75,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.method not in WRITE_METHODS:
             return await call_next(request)
         window = int(time.time() // WINDOW_SECONDS)
-        if request.method == "POST" and request.url.path == self.public_submission_path:
+        path = request.url.path
+        public_submission = path == self.public_submission_path or (
+            self.careers_openings_path is not None
+            and path.startswith(f"{self.careers_openings_path}/")
+            and path.endswith("/applications")
+        )
+        if request.method == "POST" and public_submission:
             address = request.client.host if request.client else "unknown"
             address_hash = hashlib.sha256(address.encode()).hexdigest()[:40]
             key = f"ratelimit:public-application:{address_hash}:{window}"

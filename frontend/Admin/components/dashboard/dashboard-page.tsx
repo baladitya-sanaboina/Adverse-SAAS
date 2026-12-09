@@ -885,7 +885,11 @@ function ClientProfitPanel({ insights }: { insights: Insights }) {
             No work delivered in this period.
           </p>
         ) : (
-          <ul className="production-dash-meters">
+          <ul
+            className="production-dash-meters production-dash-insight-list"
+            aria-label="Profit per client"
+            tabIndex={rows.length > 3 ? 0 : undefined}
+          >
             {rows.map((row) => (
               <li key={row.client.id}>
                 <div>
@@ -928,7 +932,11 @@ function ServiceMarginPanel({ insights }: { insights: Insights }) {
             No work delivered in this period.
           </p>
         ) : (
-          <ul className="production-dash-meters">
+          <ul
+            className="production-dash-meters production-dash-insight-list"
+            aria-label="Margin by service"
+            tabIndex={rows.length > 3 ? 0 : undefined}
+          >
             {rows.map((row) => (
               <li key={`${row.service.id}-${row.service.name}`}>
                 <div>

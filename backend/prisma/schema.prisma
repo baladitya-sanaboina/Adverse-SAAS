@@ -122,6 +122,7 @@ model Company {
   agendaEvents        AgendaEvent[]
   agendaTodos         AgendaTodo[]
   applications        VideoEditorApplication[]
+  careerOpenings      CareerOpening[]
   documentTemplates   DocumentTemplate[]
   onboardingPackets   OnboardingPacket[]
   calendarEntries     ContentCalendarEntry[]
@@ -144,9 +145,31 @@ model Company {
   @@map("companies")
 }
 
+model CareerOpening {
+  id              String                   @id @default(uuid()) @db.Uuid
+  companyId       String                   @map("company_id") @db.Uuid
+  title           String                   @db.VarChar(160)
+  location        String                   @db.VarChar(160)
+  employmentType  String                   @map("employment_type") @db.VarChar(80)
+  description     String
+  positions       Int
+  isOpen          Boolean                  @default(true) @map("is_open")
+  applicationForm String                   @default("standard") @map("application_form") @db.VarChar(20)
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                 @default(now()) @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  company         Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  applications    VideoEditorApplication[]
+
+  @@unique([companyId, id])
+  @@index([companyId, isOpen])
+  @@map("career_openings")
+}
+
 model VideoEditorApplication {
   id                   String    @id @default(uuid()) @db.Uuid
   companyId            String    @map("company_id") @db.Uuid
+  openingId            String    @map("opening_id") @db.Uuid
   submissionId         String    @map("submission_id") @db.Uuid
   reference            String    @unique @db.VarChar(20)
   answers              Json
@@ -157,9 +180,11 @@ model VideoEditorApplication {
   careersEmailSentAt   DateTime? @map("careers_email_sent_at") @db.Timestamptz(3)
   careersEmailAttempts Int       @default(0) @map("careers_email_attempts")
   company              Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  opening              CareerOpening @relation(fields: [companyId, openingId], references: [companyId, id], onDelete: NoAction)
 
   @@unique([companyId, submissionId])
   @@index([companyId, submittedAt, id])
+  @@index([companyId, openingId, submittedAt, id], map: "video_editor_applications_opening_submitted_idx")
   @@index([careersEmailDueAt])
   @@map("video_editor_applications")
 }

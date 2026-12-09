@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, FileSearch, RefreshCw } from "lucide-react";
-import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { ApplicationDetails, formatApplicationDate, type Application } from "./application-details";
@@ -26,10 +25,12 @@ export function ApplicationsPage({
   initialSearch = "",
   apiBase = "/api/company/applications",
   canDelete = true,
+  opening,
 }: {
   initialSearch?: string;
   apiBase?: string;
   canDelete?: boolean;
+  opening?: { id: string; title: string; application_form: "standard" | "video_editor" };
 }) {
   const [filters, setFilters] = useState(() => ({ ...emptyApplicationFilters, search: initialSearch }));
   const [page, setPage] = useState(1);
@@ -46,6 +47,7 @@ export function ApplicationsPage({
   const listTitle = useRef<HTMLElement>(null);
 
   const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (opening) query.set("opening_id", opening.id);
   for (const [name, value] of Object.entries(filters)) {
     if (value.trim()) query.set(name, value.trim());
   }
@@ -62,6 +64,7 @@ export function ApplicationsPage({
   const start = data?.total ? (data.page - 1) * data.page_size + 1 : 0;
   const end = data ? Math.min(data.page * data.page_size, data.total) : 0;
   const hasFilters = Object.entries(filters).some(([key, value]) => key !== "sort" && value.trim());
+  const showEditorFields = opening?.application_form !== "standard";
 
   useEffect(() => {
     if (!requestUrl) return;
@@ -192,13 +195,7 @@ export function ApplicationsPage({
 
   return (
     <>
-      <DashboardHero
-        title=""
-        highlight="Applications"
-        description="Review candidates for the Video Editor position."
-        compact
-      />
-      <div className="dash-content employee-directory-page" inert={Boolean(deleteTarget)}>
+      <div inert={Boolean(deleteTarget)}>
         {openApplication ? (
           // One application opens as its own page with a Back button, like the app's other
           // detail pages (owner request 2026-12-03).
@@ -211,7 +208,9 @@ export function ApplicationsPage({
                 <ArrowLeft aria-hidden="true" /> Back to applications
               </button>
               <div className="application-page-title">
-                <span>Video Editor · {openApplication.reference}</span>
+                <span>
+                  {openApplication.opening_title} · {openApplication.reference}
+                </span>
                 <strong>{openApplication.name}</strong>
               </div>
               {canDelete && (
@@ -228,11 +227,14 @@ export function ApplicationsPage({
             </div>
           </section>
         ) : (
-          <section className="employee-directory-shell" aria-label="Video Editor applications">
+          <section
+            className="employee-directory-shell"
+            aria-label={opening ? `${opening.title} applications` : "Applications"}
+          >
             <div className="management-toolbar applications-toolbar">
               <div>
                 <strong ref={listTitle} tabIndex={-1}>
-                  Video Editor
+                  {opening ? opening.title : "All applications"}
                 </strong>
                 {data && (
                   <span role="status">
@@ -255,6 +257,7 @@ export function ApplicationsPage({
               onChange={updateFilter}
               onReset={resetFilters}
               salaryRangeInvalid={salaryRangeInvalid}
+              showEditorFields={showEditorFields}
             />
             {!salaryRangeInvalid && (
               <div aria-busy={!current}>
@@ -302,7 +305,7 @@ export function ApplicationsPage({
                   </div>
                 ) : (
                   <div
-                    className="employee-directory-table applications-table"
+                    className={`employee-directory-table applications-table${showEditorFields ? "" : " careers-standard-applications"}`}
                     role="table"
                     aria-label="Submitted applications"
                   >
@@ -310,8 +313,7 @@ export function ApplicationsPage({
                       {[
                         "Candidate",
                         "Town or village",
-                        "Experience & availability",
-                        "Expected salary",
+                        ...(showEditorFields ? ["Experience & availability", "Expected salary"] : []),
                         "Submitted (IST)",
                         "Action",
                       ].map((heading) => (
@@ -331,22 +333,31 @@ export function ApplicationsPage({
                                 <strong title={application.name}>{application.name}</strong>
                                 <small title={application.email}>{application.email}</small>
                                 <small>{application.phone}</small>
+                                {!opening && <small>{application.opening_title}</small>}
                               </span>
                             </div>
                             <span role="cell" data-label="Town or village">
                               {application.city}
                             </span>
-                            <span
-                              role="cell"
-                              data-label="Experience & availability"
-                              className="application-summary-pair"
-                            >
-                              <span>{application.level}</span>
-                              <small>{application.start}</small>
-                            </span>
-                            <span role="cell" data-label="Expected salary">
-                              {application.rate}
-                            </span>
+                            {showEditorFields && (
+                              <>
+                                <span
+                                  role="cell"
+                                  data-label="Experience & availability"
+                                  className="application-summary-pair"
+                                >
+                                  <span>
+                                    {application.application_form === "video_editor" ? application.level : "—"}
+                                  </span>
+                                  {application.application_form === "video_editor" && (
+                                    <small>{application.start}</small>
+                                  )}
+                                </span>
+                                <span role="cell" data-label="Expected salary">
+                                  {application.application_form === "video_editor" ? application.rate : "—"}
+                                </span>
+                              </>
+                            )}
                             <span role="cell" data-label="Submitted (IST)" className="application-summary-pair">
                               <time dateTime={application.submitted_at}>
                                 {formatApplicationDate(application.submitted_at)}

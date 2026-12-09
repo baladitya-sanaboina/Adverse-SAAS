@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ClipboardList,
   Download,
@@ -86,6 +86,7 @@ function syncUrl(id: string | null) {
 
 /** "My Tasks" for Managers and Employees: only their own or monitored work, never prices. */
 export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
+  const listRequest = useRef(0);
   const [openId, setOpenId] = useState<string | null>(null);
   // Dropped on Submitted: the task opens with the video link box ready (owner request 2026-12-03).
   const [submitFor, setSubmitFor] = useState<string | null>(null);
@@ -102,6 +103,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
   const [view, setView] = useState<TaskView>("board");
   const [dragging, setDragging] = useState<WorkerTask | null>(null);
   const [hover, setHover] = useState<TaskStatus | null>(null);
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -127,17 +129,18 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
 
   const load = useCallback(
     async (quiet = false) => {
+      const request = ++listRequest.current;
       if (!quiet) setLoading(true);
       setError("");
       try {
         const data = await api<Paged<WorkerTask>>(
           `/api/workspace/tasks${query({ search, status, role, client_id: clientId, page_size: 500 })}`,
         );
-        setItems(data.items);
+        if (request === listRequest.current) setItems(data.items);
       } catch (requestError) {
-        setError(errorText(requestError, "Unable to load your tasks."));
+        if (request === listRequest.current) setError(errorText(requestError, "Unable to load your tasks."));
       } finally {
-        setLoading(false);
+        if (request === listRequest.current) setLoading(false);
       }
     },
     [search, status, role, clientId],
@@ -173,20 +176,29 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
   const refresh = useCallback(() => void load(), [load]);
 
   async function move(task: WorkerTask, target: TaskStatus) {
+    if (moving || task.status === target || !task.allowed_statuses.includes(target)) return;
     if (target === "SUBMITTED") {
       open(task.id, true);
       return;
     }
+    setMoving(true);
     setError("");
     try {
-      await api(`/api/workspace/tasks/${task.id}/status`, {
+      const updated = await api<WorkerTaskDetail>(`/api/workspace/tasks/${task.id}/status`, {
         method: "POST",
         json: { status: target, note: "" },
       });
+      setItems((current) =>
+        current
+          .map((item) => (item.id === updated.id ? updated : item))
+          .filter((item) => !status || item.status === status),
+      );
       setNotice(`${task.code} moved to ${STATUS_LABELS[target]}.`);
-      await load();
+      void load(true);
     } catch (requestError) {
       setError(errorText(requestError, "Unable to move the task."));
+    } finally {
+      setMoving(false);
     }
   }
 
@@ -306,7 +318,12 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
                       event.preventDefault();
                       setHover(column);
                     }}
-                    onDragLeave={() => setHover((current) => (current === column ? null : current))}
+                    onDragLeave={(event) => {
+                      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) {
+                        return;
+                      }
+                      setHover((current) => (current === column ? null : current));
+                    }}
                     onDrop={(event) => {
                       event.preventDefault();
                       const task = dragging;
@@ -347,7 +364,10 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
                             files={task.files_count}
                             comments={task.comments_count}
                             dragging={dragging?.id === task.id}
-                            draggable={task.allowed_statuses.length > 0}
+                            draggable={!moving && task.allowed_statuses.length > 0}
+                            allowedStatuses={task.allowed_statuses}
+                            onMove={(target) => void move(task, target)}
+                            moving={moving}
                             onOpen={() => open(task.id)}
                             changesRound={task.changes_open ? task.change_round : null}
                             onDragStart={(event) => {
@@ -367,7 +387,6 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
                 );
               })}
             </div>
-            <p className="production-muted">Drag a card to move it forward, or open it for details.</p>
           </>
         ) : (
           <div className="organization-table production-tasks" role="table">

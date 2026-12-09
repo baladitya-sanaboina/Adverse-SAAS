@@ -9,6 +9,7 @@ from app.schemas.profile import (
     ProfileMessageResponse,
     ProfileResponse,
     UpdateProfileRequest,
+    WhatsAppPreferenceRequest,
 )
 from app.schemas.registration import ErrorResponse
 from app.services.profile_service import MAX_IMAGE_SIZE, profile_service
@@ -36,6 +37,18 @@ def get_profile(context: AuthenticatedContext) -> ProfileResponse:
 )
 def update_profile(request: UpdateProfileRequest, context: AuthenticatedContext) -> ProfileResponse:
     return profile_service.update_profile(context, request)
+
+
+@router.patch(
+    "",
+    response_model=ProfileResponse,
+    summary="Change own WhatsApp notification preference",
+    responses=ERRORS,
+)
+def update_whatsapp_preference(
+    request: WhatsAppPreferenceRequest, context: AuthenticatedContext
+) -> ProfileResponse:
+    return profile_service.set_whatsapp_notifications(context, request.whatsapp_notifications)
 
 
 @router.put(

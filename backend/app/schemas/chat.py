@@ -58,6 +58,7 @@ class ChatAttachmentResponse(BaseModel):
     file_name: str
     mime_type: str
     size_bytes: int
+    expires_at: datetime | None = None
 
 
 class ChatReplyRef(BaseModel):

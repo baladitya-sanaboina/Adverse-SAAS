@@ -27,7 +27,13 @@ export type Conversation = {
   created_at: string;
 };
 
-export type ChatAttachment = { id: string; file_name: string; mime_type: string; size_bytes: number };
+export type ChatAttachment = {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  expires_at?: string | null;
+};
 
 export type ChatMessage = {
   id: string;

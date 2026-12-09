@@ -28,6 +28,7 @@ from app.schemas.calendar import (
     CalendarEntryResponse,
     CalendarEntryUpdate,
     CalendarListResponse,
+    CalendarRecordingUpdate,
     CalendarScriptRef,
     CalendarServiceOption,
     CalendarTaskRef,
@@ -180,6 +181,10 @@ class CalendarService:
             if (service_id or before.service_id) is None:
                 raise AuthenticationError(
                     422, "SERVICE_REQUIRED", "Choose the service: Reel, Carousel, Thumbnail..."
+                )
+            if "recorded" not in changes:
+                raise AuthenticationError(
+                    422, "RECORDING_REQUIRED", "Choose whether the video has been recorded."
                 )
 
     def _service_options(self, company_id: UUID, client_id: UUID) -> list[CalendarServiceOption]:
@@ -488,7 +493,10 @@ class CalendarService:
             raise AuthenticationError(404, "CLIENT_NOT_FOUND", "Client was not found.")
         self._check_service(company_id, request.service_id)
         entry_id = self.repository.create(
-            company_id, client.id, context.user_id, request.model_dump(exclude={"client_id"})
+            company_id,
+            client.id,
+            context.user_id,
+            request.model_dump(exclude={"client_id"}, exclude_none=True),
         )
         self._open_ticket(company_id, entry_id, context.user_id, request.priority)
         notification_service.notify(
@@ -584,7 +592,10 @@ class CalendarService:
             )
         self._check_service(company_id, request.service_id)
         entry_id = self.repository.create(
-            company_id, client.id, context.user_id, request.model_dump(exclude={"client_id"})
+            company_id,
+            client.id,
+            context.user_id,
+            request.model_dump(exclude={"client_id"}, exclude_none=True),
         )
         task_id = self._open_ticket(company_id, entry_id, context.user_id, request.priority)
         if not request.no_post:
@@ -663,6 +674,13 @@ class CalendarService:
             company_id, client = self._client(context)
             return company_id, client.id
         return self._admin(context, action), None
+
+    def update_recording(self, context: AuthContext, request: CalendarRecordingUpdate) -> None:
+        company_id, client_id = self._owner(context, "EDIT")
+        if not self.repository.update_recording(
+            company_id, client_id, request.entry_ids, request.recorded
+        ):
+            raise AuthenticationError(404, "CALENDAR_ENTRY_NOT_FOUND", "Calendar entry not found.")
 
     def upload_script(
         self, context: AuthContext, entry_id: UUID, upload: UploadFile
@@ -777,7 +795,7 @@ class CalendarService:
             company_id,
             request.client_id,
             context.user_id,
-            request.model_dump(exclude={"client_id"}),
+            request.model_dump(exclude={"client_id"}, exclude_none=True),
         )
         self._open_ticket(
             company_id, entry_id, context.user_id, request.priority, assignee_id=context.user_id

@@ -13,7 +13,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -36,6 +36,7 @@ class DraftValues(BaseModel):
     description: str = Field(default="", max_length=5000)
     priority: str = "MEDIUM"
     due_date: str = ""
+    recording_status: Literal["", "recorded", "unrecorded"] = ""
     assignee_user_id: str = ""
     monitor_user_id: str = ""
     client_price: str = ""
@@ -269,6 +270,8 @@ class TaskDraftService:
                 "title": (DRAFT_PREFIX + (values.title.strip() or "Untitled"))[:200],
                 "notes": values.description.strip()[:2000],
             }
+            if values.recording_status:
+                fields["recorded"] = values.recording_status == "recorded"
             if entry_id and self.calendar.get(company_id, entry_id) is not None:
                 self.calendar.update(company_id, entry_id, fields)
                 return entry_id

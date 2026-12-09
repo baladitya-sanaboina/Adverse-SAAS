@@ -36,6 +36,6 @@ export const navigationItems = [
   },
   { href: "/crm", label: "CRM", icon: ChartNoAxesCombined, access: "page.crm", module: "CRM", feature: "CRM" },
   // Job applications, only when the admin turns them on in Access Control (owner request 2026-12-08).
-  { href: "/applications", label: "Applications", icon: FileSearch, access: "feature.applications", accessOff: true },
+  { href: "/careers", label: "Careers", icon: FileSearch, access: "feature.applications", accessOff: true },
   { href: "/profile", label: "Profile", icon: UserRound },
 ] as const;

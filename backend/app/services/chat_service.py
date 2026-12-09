@@ -12,6 +12,7 @@ Every rule is enforced here, on the server.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
@@ -47,10 +48,12 @@ from app.schemas.chat import (
     RoomRequest,
     StatusRequest,
 )
-from app.services import realtime
+from app.services import outbound_mail, realtime
 from app.services.authentication_service import AuthenticationError
+from app.services.media_retention import expires_at
 from app.services.notification_service import notification_service
 from app.services.task_file_storage import TaskFileStorage
+from app.services.whatsapp_service import whatsapp_service
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +83,12 @@ def _preview(body: str, files: int, deleted: bool) -> str:
     if text:
         return text[:120]
     return "Attachment" if files == 1 else f"{files} attachments"
+
+
+def _attachment_expiry(attachment: AttachmentRow) -> datetime | None:
+    if attachment.mime_type.lower().startswith(("image/", "audio/")):
+        return expires_at(attachment.created_at)
+    return None
 
 
 class ChatService:
@@ -233,6 +242,7 @@ class ChatService:
                         file_name=item.file_name,
                         mime_type=item.mime_type,
                         size_bytes=item.size_bytes,
+                        expires_at=_attachment_expiry(item),
                     )
                     for item in files.get(row.id, [])
                 ],
@@ -518,6 +528,7 @@ class ChatService:
         body: str,
         reply_to_id: UUID | None,
         uploads: list[UploadFile],
+        mention_ids: list[UUID] | None = None,
     ) -> ChatMessageResponse:
         company_id, role = self._me(context)
         row = self._visible(company_id, role, context.user_id, conversation_id)
@@ -540,13 +551,13 @@ class ChatService:
                 stored.append(
                     (saved.file_name, saved.storage_path, saved.mime_type, saved.size_bytes)
                 )
+            message_id = self.repository.add_message(
+                company_id, conversation_id, context.user_id, text, reply_to_id, stored
+            )
         except Exception:
             for _, path, _, _ in stored:
                 self._remove(path)
             raise
-        message_id = self.repository.add_message(
-            company_id, conversation_id, context.user_id, text, reply_to_id, stored
-        )
         member = self.repository.is_member(conversation_id, context.user_id)
         self.repository.mark_read(conversation_id, context.user_id, member)
         saved_row = self.repository.message(company_id, message_id)
@@ -564,15 +575,20 @@ class ChatService:
         preview = text[:120] or ("Sent a file" if len(stored) == 1 else f"Sent {len(stored)} files")
         room = row.title or row.client_name or "Chat"
         # @mentions (owner request 2026-12-08): the people named get "X mentioned you".
-        mentioned = set(self._mentioned(row.id, text, context.user_id)) & set(others)
+        mentioned = {
+            person.user_id: person
+            for person in self._mentioned(row.id, text, mention_ids or [])
+            if person.user_id in others
+        }
         if mentioned:
+            title = f"{sender} mentioned you" + ("" if row.type == "DIRECT" else f" · {room}")
             notification_service.notify_chat(
-                company_id,
-                list(mentioned),
-                conversation_id,
-                f"{sender} mentioned you" + ("" if row.type == "DIRECT" else f" · {room}"),
-                preview,
+                company_id, list(mentioned), conversation_id, title, preview
             )
+            for person in mentioned.values():
+                self._deliver_mention(
+                    company_id, conversation_id, message_id, person, sender, title
+                )
         notification_service.notify_chat(
             company_id,
             [user for user in others if user not in mentioned],
@@ -584,18 +600,63 @@ class ChatService:
         realtime.publish([context.user_id], "chat.message", {**event, "own": True})
         return message
 
-    def _mentioned(self, conversation_id: UUID, text: str, sender_id: UUID) -> list[UUID]:
-        """Members whose full name follows an @ in the message, e.g. "@Ravi Kumar"."""
-        lowered = text.lower()
-        if "@" not in lowered:
+    def _mentioned(
+        self, conversation_id: UUID, text: str, chosen_ids: list[UUID]
+    ) -> list[MemberRow]:
+        """Resolve full names in the message, using picker IDs to disambiguate shared names."""
+        if "@" not in text:
             return []
+        names: dict[str, list[MemberRow]] = {}
+        for member in self.repository.members([conversation_id]):
+            name = member.name.strip().casefold()
+            if name:
+                names.setdefault(name, []).append(member)
+        if not names:
+            return []
+        pattern = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+        matches = dict.fromkeys(re.findall(rf"(?<!\S)@({pattern})(?!\w)", text.casefold()))
+        chosen = set(chosen_ids)
         return [
-            member.user_id
-            for member in self.repository.members([conversation_id])
-            if member.user_id != sender_id
-            and member.name
-            and f"@{member.name.strip().lower()}" in lowered
+            member
+            for name in matches
+            for member in names[name]
+            if len(names[name]) == 1 or member.user_id in chosen
         ]
+
+    def _deliver_mention(
+        self,
+        company_id: UUID,
+        conversation_id: UUID,
+        message_id: UUID,
+        person: MemberRow,
+        sender: str,
+        title: str,
+    ) -> None:
+        link = outbound_mail.app_url(
+            ROLES.get(person.role, "EMPLOYEE"), f"/chat?c={conversation_id}"
+        )
+        once_key = f"chat-mention:{message_id}:{person.user_id}"
+        whatsapp_service.send_template(
+            company_id, "chat_mention", [sender, link], user_id=person.user_id, once_key=once_key
+        )
+        try:
+            # Keep chat contents in the authenticated conversation.
+            email = self.repository.mention_email(company_id, person.user_id)
+            if email:
+                subject = " ".join(title.split())
+                outbound_mail.deliver(
+                    company_id,
+                    to_email=email,
+                    user_id=None,
+                    subject=subject,
+                    title=subject,
+                    lines=["Open the conversation in Adverse to read the message."],
+                    action_label="Open chat",
+                    action_url=link,
+                    once_key=once_key,
+                )
+        except Exception:  # noqa: BLE001 - email must not undo a sent chat message
+            logger.warning("Could not send chat mention email", exc_info=True)
 
     def _own_message(
         self, context: AuthContext, message_id: UUID
@@ -628,7 +689,8 @@ class ChatService:
                 403, "NOT_YOUR_MESSAGE", "You can only delete your own messages."
             )
         for path in self.repository.delete_message(message_id):
-            self._remove(path)
+            if path:
+                self._remove(path)
         return self._changed(company_id, row, message_id)
 
     def _changed(
@@ -685,6 +747,9 @@ class ChatService:
             raise AuthenticationError(404, "FILE_NOT_FOUND", "File not found.")
         attachment, conversation_id = found
         self._visible(company_id, role, context.user_id, conversation_id)
+        expiry = _attachment_expiry(attachment)
+        if not attachment.storage_path or (expiry and expiry <= datetime.now(timezone.utc)):
+            raise AuthenticationError(410, "FILE_EXPIRED", "This attachment expired after 7 days.")
         return (
             self.storage.path_for(attachment.storage_path),
             attachment.file_name,

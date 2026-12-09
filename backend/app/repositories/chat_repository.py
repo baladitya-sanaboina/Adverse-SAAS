@@ -58,6 +58,7 @@ class AttachmentRow:
     storage_path: str
     mime_type: str
     size_bytes: int
+    created_at: datetime
 
 
 @dataclass(frozen=True)
@@ -258,6 +259,20 @@ class ChatRepository:
             )
             return [MemberRow(*row) for row in cursor.fetchall()]
 
+    def mention_email(self, company_id: UUID, user_id: UUID) -> str | None:
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT COALESCE(NULLIF(u.recovery_email, ''), NULLIF(c.email, ''), u.email)
+                FROM users u LEFT JOIN clients c ON c.user_id = u.id AND c.company_id = u.company_id
+                WHERE u.company_id = %s AND u.id = %s AND u.status = 'ACTIVE'
+                  AND u.email_notifications AND COALESCE(c.email_notifications, TRUE)
+                """,
+                (company_id, user_id),
+            )
+            row = cursor.fetchone()
+            return str(row[0]) if row and row[0] else None
+
     def read_marks(self, conversation_id: UUID) -> dict[UUID, datetime | None]:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
@@ -421,20 +436,17 @@ class ChatRepository:
             return []
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "SELECT id, message_id, file_name, storage_path, mime_type, size_bytes "
+                "SELECT id, message_id, file_name, storage_path, mime_type, size_bytes, created_at "
                 "FROM chat_attachments WHERE message_id = ANY(%s) ORDER BY created_at",
                 (message_ids,),
             )
-            return [
-                AttachmentRow(row[0], row[1], row[2], row[3], row[4], int(row[5]))
-                for row in cursor.fetchall()
-            ]
+            return [AttachmentRow(*row) for row in cursor.fetchall()]
 
     def attachment(self, attachment_id: UUID) -> tuple[AttachmentRow, UUID] | None:
         """An attachment and its conversation."""
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "SELECT a.id, a.message_id, a.file_name, a.storage_path, a.mime_type, a.size_bytes, "
+                "SELECT a.id, a.message_id, a.file_name, a.storage_path, a.mime_type, a.size_bytes, a.created_at, "
                 "m.conversation_id FROM chat_attachments a JOIN chat_messages m ON m.id = a.message_id "
                 "WHERE a.id = %s AND m.deleted_at IS NULL",
                 (attachment_id,),
@@ -442,7 +454,7 @@ class ChatRepository:
             row = cursor.fetchone()
             if row is None:
                 return None
-            return AttachmentRow(row[0], row[1], row[2], row[3], row[4], int(row[5])), row[6]
+            return AttachmentRow(*row[:-1]), row[-1]
 
     def add_message(
         self,

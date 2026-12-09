@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from app.repositories.calendar_repository import CalendarEntryRow
 from app.repositories.task_repository import ClientRef, ServiceRef
 from app.schemas.authentication import AuthContext
-from app.schemas.calendar import CalendarEntryCreate, CalendarEntryUpdate
+from app.schemas.calendar import CalendarEntryCreate, CalendarEntryUpdate, CalendarRecordingUpdate
 from app.services.authentication_service import AuthenticationError
 from app.services.calendar_service import CalendarService
 
@@ -89,6 +89,7 @@ class FakeRepository:
             title=values["title"],
             entry_date=values["entry_date"],
             no_post=values.get("no_post", False),
+            recorded=values.get("recorded", False),
             service_id=values.get("service_id"),
         )
         self.rows[new.id] = new
@@ -173,6 +174,10 @@ class ServiceChoiceTest(unittest.TestCase):
             CalendarEntryCreate(entry_date=date(2026, 11, 21), title="Reel")
         CalendarEntryCreate(entry_date=date(2026, 11, 22), title="Rest day", no_post=True)
 
+    def test_recording_status_is_required_for_video_entries(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Choose whether the video has been recorded"):
+            CalendarEntryCreate(entry_date=date(2026, 11, 21), title="Reel", service_id=REEL)
+
 
 @patch("app.services.calendar_service.validate_user_action_access", return_value=True)
 @patch("app.services.calendar_service.notification_service")
@@ -197,6 +202,16 @@ class CalendarServiceTest(unittest.TestCase):
                 context("COMPANY_CLIENT", USER_A), other.id, CalendarEntryUpdate(recorded=True)
             )
         self.assertEqual(error.exception.status_code, 404)
+
+    def test_recording_fill_uses_client_scope_and_rejects_missing_entries(self, *_: Any) -> None:
+        service, repository = self.service()
+        ids = {uuid4(), uuid4()}
+        request = CalendarRecordingUpdate(entry_ids=ids, recorded=True)
+        with patch.object(repository, "update_recording", create=True, return_value=False) as write:
+            with self.assertRaises(AuthenticationError) as refused:
+                service.update_recording(context("COMPANY_CLIENT", USER_A), request)
+            write.assert_called_once_with(COMPANY, CLIENT_A.id, ids, True)
+        self.assertEqual(refused.exception.status_code, 404)
 
     def test_client_ticks_progress_but_not_edited(self, *_: Any) -> None:
         entry = row(CLIENT_A)
@@ -274,7 +289,9 @@ class CalendarServiceTest(unittest.TestCase):
         service, repository = self.service()
         created = service.client_create(
             context("COMPANY_CLIENT", USER_A),
-            CalendarEntryCreate(service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"),
+            CalendarEntryCreate(
+                recorded=False, service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"
+            ),
         )
         self.assertEqual(self.tickets.created, [("Reel", date(2026, 11, 21))])
         self.assertIsNotNone(repository.rows[created.id].task_id)
@@ -284,7 +301,9 @@ class CalendarServiceTest(unittest.TestCase):
         service, _ = self.service()
         service.client_create(
             context("COMPANY_CLIENT", USER_A),
-            CalendarEntryCreate(service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"),
+            CalendarEntryCreate(
+                recorded=False, service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"
+            ),
         )
         self.assertEqual(self.tickets.services, [REEL])
 
@@ -293,7 +312,9 @@ class CalendarServiceTest(unittest.TestCase):
         with self.assertRaises(AuthenticationError) as refused:
             service.client_create(
                 context("COMPANY_CLIENT", USER_A),
-                CalendarEntryCreate(service_id=uuid4(), entry_date=date(2026, 11, 21), title="X"),
+                CalendarEntryCreate(
+                    recorded=False, service_id=uuid4(), entry_date=date(2026, 11, 21), title="X"
+                ),
             )
         self.assertEqual(refused.exception.code, "SERVICE_NOT_AVAILABLE")
 
@@ -302,12 +323,18 @@ class CalendarServiceTest(unittest.TestCase):
         service.client_create(
             context("COMPANY_CLIENT", USER_A),
             CalendarEntryCreate(
-                service_id=REEL, entry_date=date(2026, 11, 21), title="Reel", priority="URGENT"
+                service_id=REEL,
+                entry_date=date(2026, 11, 21),
+                title="Reel",
+                priority="URGENT",
+                recorded=False,
             ),
         )
         service.client_create(
             context("COMPANY_CLIENT", USER_A),
-            CalendarEntryCreate(service_id=REEL, entry_date=date(2026, 11, 22), title="Reel 2"),
+            CalendarEntryCreate(
+                recorded=False, service_id=REEL, entry_date=date(2026, 11, 22), title="Reel 2"
+            ),
         )
         self.assertEqual(self.tickets.priorities, ["URGENT", None])
 
@@ -317,11 +344,16 @@ class CalendarServiceTest(unittest.TestCase):
             entry_date=date(2026, 11, 21),
             title="Reel",
             script_url="docs.google.com/document/d/x",
+            recorded=False,
         )
         self.assertEqual(entry.script_url, "https://docs.google.com/document/d/x")
         with self.assertRaises(ValueError):
             CalendarEntryCreate(
-                service_id=REEL, entry_date=date(2026, 11, 21), title="Reel", reference_url="testi"
+                service_id=REEL,
+                entry_date=date(2026, 11, 21),
+                title="Reel",
+                reference_url="testi",
+                recorded=False,
             )
 
     def test_no_post_day_is_not_a_ticket(self, *_: Any) -> None:
@@ -443,7 +475,7 @@ class CalendarServiceTest(unittest.TestCase):
         service.client_update(
             context("COMPANY_CLIENT", USER_A),
             entry.id,
-            CalendarEntryUpdate(no_post=False, service_id=CAROUSEL),
+            CalendarEntryUpdate(no_post=False, service_id=CAROUSEL, recorded=False),
         )
         self.assertEqual(self.tickets.services, [CAROUSEL])
 
@@ -462,7 +494,11 @@ class CalendarServiceTest(unittest.TestCase):
         created = service.staff_create(
             context("COMPANY_EMPLOYEE", member),
             CalendarEntryCreate(
-                client_id=CLIENT_A.id, service_id=REEL, entry_date=date(2026, 12, 2), title="Reel"
+                client_id=CLIENT_A.id,
+                service_id=REEL,
+                entry_date=date(2026, 12, 2),
+                title="Reel",
+                recorded=False,
             ),
         )
         self.assertEqual(created.client.id, CLIENT_A.id)  # in the client's own calendar
@@ -472,7 +508,11 @@ class CalendarServiceTest(unittest.TestCase):
         member = context("COMPANY_MANAGER")
         service, _ = self.staff_service({CLIENT_A.id: "WRITE"})
         request = CalendarEntryCreate(
-            client_id=CLIENT_A.id, service_id=REEL, entry_date=date(2026, 12, 2), title="Reel"
+            client_id=CLIENT_A.id,
+            service_id=REEL,
+            entry_date=date(2026, 12, 2),
+            title="Reel",
+            recorded=False,
         )
         with self.assertRaises(AuthenticationError) as refused:
             service.staff_create(member, request)
@@ -509,7 +549,9 @@ class CalendarServiceTest(unittest.TestCase):
         service, _ = self.service()
         created = service.client_create(
             context("COMPANY_CLIENT", USER_A),
-            CalendarEntryCreate(service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"),
+            CalendarEntryCreate(
+                recorded=False, service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"
+            ),
         )
         self.assertEqual(created.client.id, CLIENT_A.id)
         self.assertEqual(notifications.notify.call_args.args[2], "calendar.entry")
@@ -519,7 +561,9 @@ class CalendarServiceTest(unittest.TestCase):
         with self.assertRaises(AuthenticationError) as error:
             service.admin_create(
                 context("COMPANY_ADMIN"),
-                CalendarEntryCreate(service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"),
+                CalendarEntryCreate(
+                    recorded=False, service_id=REEL, entry_date=date(2026, 11, 21), title="Reel"
+                ),
             )
         self.assertEqual(error.exception.status_code, 422)
 
@@ -544,6 +588,7 @@ class CalendarServiceTest(unittest.TestCase):
                 entry_date=date(2026, 11, 21),
                 title="Reel",
                 reference_url="javascript:alert(1)",
+                recorded=False,
             )
 
 

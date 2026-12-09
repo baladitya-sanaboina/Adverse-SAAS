@@ -113,11 +113,13 @@ export function ApplicationFilters({
   onChange,
   onReset,
   salaryRangeInvalid,
+  showEditorFields = true,
 }: {
   filters: ApplicationFilterValues;
   onChange: (key: ApplicationFilter, value: string) => void;
   onReset: () => void;
   salaryRangeInvalid: boolean;
+  showEditorFields?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const moreFiltersButton = useRef<HTMLButtonElement>(null);
@@ -147,7 +149,11 @@ export function ApplicationFilters({
             value={filters.search}
             onChange={(event) => onChange("search", event.target.value)}
             maxLength={160}
-            placeholder="Search name, contact, software, language or reference"
+            placeholder={
+              showEditorFields
+                ? "Search name, contact, software, language or reference"
+                : "Search name, contact or reference"
+            }
             aria-label="Search applications"
           />
         </label>
@@ -179,12 +185,14 @@ export function ApplicationFilters({
           <RotateCcw aria-hidden="true" /> Reset filters
         </button>
       </div>
-      <div className="applications-quick-filters" role="group" aria-label="Quick filters">
-        {quickFilters.map(renderSelect)}
-      </div>
+      {showEditorFields && (
+        <div className="applications-quick-filters" role="group" aria-label="Quick filters">
+          {quickFilters.map(renderSelect)}
+        </div>
+      )}
       <div id="application-filters" className="applications-filter-panel management-form" hidden={!expanded}>
-        {moreFilters.map(renderSelect)}
-        {(["city", "lang"] as const).map((key) => (
+        {showEditorFields && moreFilters.map(renderSelect)}
+        {(showEditorFields ? (["city", "lang"] as const) : (["city"] as const)).map((key) => (
           <label className="management-field" key={key}>
             {facetLabels[key]}
             <span className="management-input">
@@ -192,21 +200,22 @@ export function ApplicationFilters({
             </span>
           </label>
         ))}
-        {(["salary_min", "salary_max"] as const).map((key) => (
-          <label className="management-field" key={key}>
-            {facetLabels[key]} (₹ per month)
-            <span className="management-input">
-              <input
-                value={filters[key]}
-                inputMode="numeric"
-                onChange={(event) => onChange(key, event.target.value.replace(/\D/g, "").slice(0, 9))}
-                aria-invalid={salaryRangeInvalid}
-                aria-describedby={salaryRangeInvalid ? "application-salary-error" : undefined}
-                placeholder="e.g. 20000"
-              />
-            </span>
-          </label>
-        ))}
+        {showEditorFields &&
+          (["salary_min", "salary_max"] as const).map((key) => (
+            <label className="management-field" key={key}>
+              {facetLabels[key]} (₹ per month)
+              <span className="management-input">
+                <input
+                  value={filters[key]}
+                  inputMode="numeric"
+                  onChange={(event) => onChange(key, event.target.value.replace(/\D/g, "").slice(0, 9))}
+                  aria-invalid={salaryRangeInvalid}
+                  aria-describedby={salaryRangeInvalid ? "application-salary-error" : undefined}
+                  placeholder="e.g. 20000"
+                />
+              </span>
+            </label>
+          ))}
         <div className="management-field">
           <span aria-hidden="true">Submitted from (IST)</span>
           <LooplessDate

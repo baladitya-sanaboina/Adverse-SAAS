@@ -425,7 +425,7 @@ async function submitApplication(){
       submitError("There are many submissions from your network. Wait "+wait+", then try again.");
       return;
     }
-    if(response.status===422&&typeof result?.detail==="string"){
+    if([410,422].includes(response.status)&&typeof result?.detail==="string"){
       submitError(result.detail);
       return;
     }

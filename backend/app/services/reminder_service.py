@@ -233,7 +233,14 @@ def run_once(now: datetime | None = None) -> None:
 
 
 def _loop(stop: threading.Event) -> None:
+    from app.services.media_retention import purge_expired_media
+
     while not stop.wait(30 if not stop.is_set() else 0):
+        try:
+            if _first("media-retention", CHECK_SECONDS - 60):
+                purge_expired_media()
+        except Exception:  # noqa: BLE001 - retry on the next check
+            logger.warning("Media retention check failed", exc_info=True)
         try:
             if _first("lock", CHECK_SECONDS - 60):
                 run_once()
