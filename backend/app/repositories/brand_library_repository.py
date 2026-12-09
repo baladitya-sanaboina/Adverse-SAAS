@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 
 from app.database.connectivity import database_pool
 from app.schemas.brand_library import BrandAsset, BrandAssetWrite
-from app.schemas.production import NamedRef
 from app.services.task_file_storage import StoredFile
 
 _CLIENT_SCOPE = """
@@ -29,6 +28,19 @@ _CLIENT_SCOPE = """
 _ASSET_COLUMNS = """
     id, name, kind, notes, url, license_expires_on, file_name, size_bytes, updated_at, storage_path
 """
+_CLIENT_COLUMNS = """
+    c.id, c.name, COALESCE(c.code, ''), c.user_id,
+    (SELECT u.profile_image_url FROM users u WHERE u.id = c.user_id AND u.company_id = c.company_id)
+"""
+
+
+@dataclass(frozen=True)
+class BrandLibraryClientRecord:
+    id: UUID
+    name: str
+    code: str
+    user_id: UUID | None
+    profile_image_url: str | None
 
 
 @dataclass(frozen=True)
@@ -59,24 +71,24 @@ def _scope(company_id: UUID, client_id: UUID | None, worker_id: UUID | None) -> 
 
 
 class BrandLibraryRepository:
-    def clients(self, company_id: UUID, worker_id: UUID | None) -> list[NamedRef]:
+    def clients(self, company_id: UUID, worker_id: UUID | None) -> list[BrandLibraryClientRecord]:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "SELECT c.id, c.name, COALESCE(c.code, '') "
-                + _CLIENT_SCOPE
-                + " ORDER BY c.name, c.id",
+                f"SELECT {_CLIENT_COLUMNS} " + _CLIENT_SCOPE + " ORDER BY c.name, c.id",
                 _scope(company_id, None, worker_id),
             )
-            return [NamedRef(id=row[0], name=row[1], code=row[2]) for row in cursor.fetchall()]
+            return [BrandLibraryClientRecord(*row) for row in cursor.fetchall()]
 
-    def client(self, company_id: UUID, client_id: UUID, worker_id: UUID | None) -> NamedRef | None:
+    def client(
+        self, company_id: UUID, client_id: UUID, worker_id: UUID | None
+    ) -> BrandLibraryClientRecord | None:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "SELECT c.id, c.name, COALESCE(c.code, '') " + _CLIENT_SCOPE,
+                f"SELECT {_CLIENT_COLUMNS} " + _CLIENT_SCOPE,
                 _scope(company_id, client_id, worker_id),
             )
             row = cursor.fetchone()
-            return NamedRef(id=row[0], name=row[1], code=row[2]) if row else None
+            return BrandLibraryClientRecord(*row) if row else None
 
     def assets(self, company_id: UUID, client_id: UUID, worker_id: UUID | None) -> list[BrandAsset]:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:

@@ -47,11 +47,26 @@ class ActivityDay(BaseModel):
     tasks: list[ActivityTask]
 
 
+class WeekActivityDay(BaseModel):
+    day: date
+    kind: DayKind
+    task_count: int
+
+
+class WeekActivity(BaseModel):
+    start: date
+    end: date
+    task_count: int
+    active_days: int
+    days: list[WeekActivityDay]
+
+
 class WorkActivity(BaseModel):
     today: date
     month: date
     active: bool
     streak: int
+    week: WeekActivity | None = None
     days: list[ActivityDay] = Field(default_factory=list)
 
 
@@ -98,7 +113,7 @@ def _task_actions(
     zone: ZoneInfo,
     start: date,
     end: date,
-) -> dict[date, list[ActivityTask]]:
+) -> dict[date, dict[UUID, ActivityTask]]:
     grouped: dict[date, dict[UUID, ActivityTask]] = defaultdict(dict)
     with database_pool.connection(timeout=5) as connection, connection.cursor() as cursor:
         cursor.execute(
@@ -138,7 +153,28 @@ def _task_actions(
                 grouped[day][task_id] = task
             if action not in task.actions:
                 task.actions.append(action)
-    return {day: list(tasks.values()) for day, tasks in grouped.items()}
+    return dict(grouped)
+
+
+def _summarize_week(
+    start: date,
+    entries: dict[date, dict[UUID, ActivityTask]],
+    day_kind: Callable[[date], DayKind],
+) -> WeekActivity:
+    tasks: set[UUID] = set()
+    days: list[WeekActivityDay] = []
+    for offset in range(7):
+        day = start + timedelta(days=offset)
+        tasks_on_day = entries.get(day, {})
+        tasks.update(tasks_on_day)
+        days.append(WeekActivityDay(day=day, kind=day_kind(day), task_count=len(tasks_on_day)))
+    return WeekActivity(
+        start=start,
+        end=days[-1].day,
+        task_count=len(tasks),
+        active_days=sum(day.task_count > 0 for day in days),
+        days=days,
+    )
 
 
 def my_work_activity(
@@ -175,9 +211,28 @@ def my_work_activity(
 
     days_in_month = monthrange(selected.year, selected.month)[1]
     end = min(selected + timedelta(days=days_in_month), today + ONE_DAY)
-    entries = _task_actions(company_id, context.user_id, admin, zone, selected, end)
+    week_start = today - timedelta(days=today.weekday())
+    if selected == today.replace(day=1):
+        entries = _task_actions(
+            company_id, context.user_id, admin, zone, min(selected, week_start), end
+        )
+        week_entries = entries
+    else:
+        entries = _task_actions(company_id, context.user_id, admin, zone, selected, end)
+        week_entries = _task_actions(
+            company_id, context.user_id, admin, zone, week_start, today + ONE_DAY
+        )
     days = []
     for offset in range(days_in_month):
         day = selected + timedelta(days=offset)
-        days.append(ActivityDay(day=day, kind=day_kind(day), tasks=entries.get(day, [])))
-    return WorkActivity(today=today, month=selected, active=streak > 0, streak=streak, days=days)
+        days.append(
+            ActivityDay(day=day, kind=day_kind(day), tasks=list(entries.get(day, {}).values()))
+        )
+    return WorkActivity(
+        today=today,
+        month=selected,
+        active=streak > 0,
+        streak=streak,
+        week=_summarize_week(week_start, week_entries, day_kind),
+        days=days,
+    )

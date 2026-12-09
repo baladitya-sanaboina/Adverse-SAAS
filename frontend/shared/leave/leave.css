@@ -119,11 +119,100 @@
   background: #075fc2;
 }
 
+.leave-calendar-tools,
+.leave-calendar-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.leave-calendar-tools {
+  margin-bottom: 12px;
+}
+
+.leave-team-search {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.leave-team-search:focus-within {
+  border-color: var(--leave-accent);
+}
+
+.leave-team-search svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.leave-team-search input {
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  border: 0;
+  color: var(--foreground);
+  background: transparent;
+  font-size: 0.75rem;
+  outline: none;
+}
+
+.leave-view-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-muted);
+}
+
+.leave-view-switch .leave-button {
+  min-height: 28px;
+  border-color: transparent;
+  color: var(--muted);
+  background: transparent;
+}
+
+.leave-view-switch .leave-button[aria-pressed="true"],
+.leave-attention-filter[aria-pressed="true"] {
+  border-color: var(--border);
+  color: var(--foreground);
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgb(17 28 46 / 0.12);
+}
+
+.leave-attention-filter span {
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: var(--leave-half);
+  background: color-mix(in srgb, var(--leave-half) 13%, var(--surface));
+}
+
+.leave-calendar-footer {
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.leave-roster-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.69rem;
+  white-space: nowrap;
+}
+
 .leave-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  margin: 0 0 13px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -176,13 +265,19 @@
 }
 
 .leave-swatch {
+  display: inline-grid;
+  place-items: center;
   width: 12px;
   height: 12px;
   border-radius: 3px;
 }
 
 .leave-calendar-scroll {
-  overflow-x: auto;
+  max-height: min(54vh, 560px);
+  max-height: min(54svh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 52px;
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface);
@@ -196,14 +291,46 @@
   font-size: 0.7rem;
 }
 
+.leave-calendar[data-view="week"] {
+  min-width: 300px;
+  table-layout: fixed;
+}
+
 .leave-calendar th {
   font-weight: 600;
+}
+
+.leave-calendar thead {
+  position: sticky;
+  z-index: 3;
+  top: 0;
 }
 
 .leave-calendar thead th {
   height: 25px;
   color: var(--muted);
   background: var(--surface-muted);
+}
+
+.leave-calendar[data-view="week"] thead th {
+  height: 43px;
+}
+
+.leave-calendar thead th[data-today="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--leave-accent) 12%, var(--surface));
+}
+
+.leave-date-label {
+  display: grid;
+  justify-items: center;
+  line-height: 1.12;
+}
+
+.leave-date-label strong {
+  color: var(--foreground);
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 .leave-calendar .leave-week {
@@ -224,26 +351,48 @@
   left: 0;
   width: 140px;
   max-width: 180px;
-  padding: 8px 10px;
+  padding: 5px 8px;
   text-align: start;
   background: var(--surface);
 }
 
 .leave-calendar thead .leave-person {
+  z-index: 4;
   background: var(--surface-muted);
 }
 
-.leave-person-name > span:last-child {
+.leave-calendar[data-view="week"] .leave-person {
+  width: clamp(92px, 23%, 170px);
+}
+
+.leave-calendar tr[data-attention="true"] .leave-person {
+  background: color-mix(in srgb, var(--leave-half) 7%, var(--surface));
+}
+
+.leave-person-name > span:not(.leave-avatar, .leave-attention) {
   min-width: 0;
-  overflow-wrap: anywhere;
+}
+
+.leave-person-name :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .leave-person-name small {
-  display: block;
   margin-top: 1px;
   color: var(--muted);
   font-size: 0.63rem;
   font-weight: 500;
+}
+
+.leave-attention {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--leave-half);
 }
 
 .leave-avatar {
@@ -260,18 +409,44 @@
 
 .leave-calendar td {
   min-width: 24px;
-  padding: 5px 2px;
+  padding: 4px 2px;
   text-align: center;
 }
 
 .leave-day {
-  display: inline-block;
+  display: inline-grid;
+  place-items: center;
   width: 20px;
   height: 20px;
   padding: 0;
   border-radius: 4px;
   vertical-align: middle;
   cursor: pointer;
+}
+
+.leave-calendar[data-view="week"] .leave-day {
+  width: 24px;
+  height: 24px;
+}
+
+:is(.leave-day, .leave-swatch):is([data-state="ON_LEAVE"], [data-state="HALF_DAY"], [data-state="PENDING"])::after {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--leave-tone);
+  content: "";
+}
+
+:is(.leave-day, .leave-swatch)[data-state="ON_LEAVE"]::after {
+  width: 9px;
+  height: 2px;
+  border-radius: 2px;
+}
+
+:is(.leave-day, .leave-swatch)[data-state="HALF_DAY"]::after {
+  border: 1px solid var(--leave-tone);
+  background: linear-gradient(90deg, var(--leave-tone) 50%, transparent 50%);
 }
 
 .leave-day:hover,
@@ -504,5 +679,13 @@
 
   .leave-avatar {
     display: none;
+  }
+
+  .leave-team-search {
+    flex-basis: 100%;
+  }
+
+  .leave-calendar[data-view="week"] .leave-person {
+    width: 92px;
   }
 }

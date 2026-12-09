@@ -13,7 +13,16 @@ import { agendaInterviewReference } from "./interview-link";
  * the start. "Email people" opens Mail with them filled in.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   CalendarDays,
   CalendarPlus,
@@ -24,6 +33,7 @@ import {
   ClipboardList,
   Clock3,
   ExternalLink,
+  ListFilter,
   Mail,
   MapPin,
   MessageSquare,
@@ -35,7 +45,6 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { subscribeRealtime } from "../realtime/realtime";
 import { startCall } from "../chat/call-manager";
@@ -153,8 +162,11 @@ const KIND_LABEL: Record<Kind, string> = {
   task: "Task deadlines",
   todo: "Todos",
 };
+const DEFAULT_FILTERS: Record<Kind, boolean> = { event: true, meeting: true, task: true, todo: true };
+const VIEW_LABELS: Record<View, string> = { day: "Day", week: "Week", month: "Month", list: "List" };
 const ANSWER_LABEL: Record<Answer, string> = { PENDING: "Not answered", YES: "Going", NO: "Not going", MAYBE: "Maybe" };
 const HOUR_PX = 52;
+const VISIBLE_ALL_DAY_ITEMS = 3;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // -- dates ---------------------------------------------------------------------------------------
@@ -206,8 +218,12 @@ function heading(view: View, cursor: Date): string {
     const sameMonth = start.getMonth() === end.getMonth();
     return `${start.toLocaleDateString("en-IN", { day: "numeric", month: sameMonth ? undefined : "short" })} – ${end.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`;
   }
-  if (view === "list")
-    return `Next 30 days from ${cursor.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
+  if (view === "list") {
+    return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).formatRange(
+      cursor,
+      addDays(cursor, 29),
+    );
+  }
   return cursor.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 }
 
@@ -312,7 +328,7 @@ export function AgendaPage({ role }: { role: Role }) {
   const [cursor, setCursor] = useState(() => new Date());
   const [scope, setScope] = useState<Scope>(role === "EMPLOYEE" ? "mine" : "team");
   const [person, setPerson] = useState("");
-  const [show, setShow] = useState<Record<Kind, boolean>>({ event: true, meeting: true, task: true, todo: true });
+  const [show, setShow] = useState(DEFAULT_FILTERS);
   const [feed, setFeed] = useState<Feed | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -322,21 +338,27 @@ export function AgendaPage({ role }: { role: Role }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const requestIndex = useRef(0);
 
   const [from, to] = useMemo(() => range(view, cursor), [view, cursor]);
   const items = useMemo(() => toItems(feed, show), [feed, show]);
 
   const load = useCallback(async () => {
+    const request = ++requestIndex.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({ start: from.toISOString(), end: to.toISOString(), scope });
       if (person) params.set("person", person);
-      setFeed(await api<Feed>(`?${params}`));
+      const next = await api<Feed>(`?${params}`);
+      if (request !== requestIndex.current) return;
+      setFeed(next);
       setError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not load the calendar.");
+      if (request === requestIndex.current) {
+        setError(reason instanceof Error ? reason.message : "Could not load the calendar.");
+      }
     } finally {
-      setLoading(false);
+      if (request === requestIndex.current) setLoading(false);
     }
   }, [from, to, scope, person]);
 
@@ -408,17 +430,14 @@ export function AgendaPage({ role }: { role: Role }) {
     };
   }, [load, loadTodos]);
 
-  // Keep the open details in step with fresh data.
+  const openKey = open?.key;
   useEffect(() => {
-    if (!open || !feed) return;
-    const fresh = toItems(feed, { event: true, meeting: true, task: true, todo: true }).find(
-      (item) => item.key === open.key,
-    );
-    if (fresh && fresh !== open) {
-      const timer = window.setTimeout(() => setOpen(fresh), 0);
-      return () => window.clearTimeout(timer);
-    }
-  }, [feed, open]);
+    if (!openKey || !feed) return;
+    const fresh = toItems(feed, DEFAULT_FILTERS).find((item) => item.key === openKey);
+    if (!fresh) return;
+    const timer = window.setTimeout(() => setOpen((current) => (current?.key === openKey ? fresh : current)), 0);
+    return () => window.clearTimeout(timer);
+  }, [feed, openKey]);
 
   function move(step: number) {
     setCursor((current) => {
@@ -479,118 +498,181 @@ export function AgendaPage({ role }: { role: Role }) {
 
   const canPickPeople = role !== "EMPLOYEE";
   const visiblePeople = feed?.people ?? [];
+  const hiddenKinds = Object.values(show).filter((visible) => !visible).length;
+  const stepLabel = view === "list" ? "30 days" : view;
+
+  function openDay(day: Date) {
+    setCursor(day);
+    setView("day");
+  }
+
+  function createOn(day: Date) {
+    setDraft(
+      newDraft(sameDay(day, new Date()) ? new Date() : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 10)),
+    );
+  }
 
   return (
     <>
-      <DashboardHero
-        title=""
-        highlight="Calendar"
-        description="Your meetings, events, task deadlines and todos in one place. Invite people, join video calls and get a reminder 10 minutes before."
-        compact
-      />
-      <div className="dash-content">
-        <section className="agenda" aria-live="polite">
+      <div className="dash-content agenda-page">
+        <section className="agenda" aria-labelledby="calendar-title">
           <Toast message={notice} onClose={() => setNotice("")} />
-          <header className="agenda-bar">
-            <div className="agenda-nav">
-              <button type="button" className="agenda-today" onClick={() => setCursor(new Date())}>
-                Today
-              </button>
-              <button type="button" className="agenda-icon" aria-label="Previous" onClick={() => move(-1)}>
-                <ChevronLeft />
-              </button>
-              <button type="button" className="agenda-icon" aria-label="Next" onClick={() => move(1)}>
-                <ChevronRight />
-              </button>
-              <h2>{heading(view, cursor)}</h2>
-              {loading && <RefreshCw className="agenda-spin" aria-label="Loading" />}
-            </div>
-            <div className="agenda-controls">
-              {canPickPeople && (
-                <div className="agenda-select">
-                  <LooplessSelect
-                    value={person || scope}
-                    ariaLabel="Whose calendar"
-                    options={[
-                      { value: "mine", label: "My calendar" },
-                      { value: "team", label: role === "ADMIN" ? "Everyone" : "Me and my team" },
-                      ...visiblePeople
-                        .filter(() => scope !== "mine")
-                        .map((item) => ({ value: item.id, label: item.name })),
-                    ]}
-                    onValueChange={(value) => {
-                      if (value === "mine" || value === "team") {
-                        setScope(value);
-                        setPerson("");
-                      } else {
-                        setPerson(value);
-                      }
-                    }}
-                  />
-                </div>
-              )}
-              <div className="agenda-views" role="tablist" aria-label="View">
-                {(["month", "week", "day", "list"] as View[]).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="tab"
-                    aria-selected={view === value}
-                    className={view === value ? "active" : undefined}
-                    onClick={() => setView(value)}
-                  >
-                    {value[0].toUpperCase() + value.slice(1)}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="agenda-create"
-                onClick={() => {
-                  // Today: the next half hour. Another day in view: 10 am that day.
-                  const day = view === "day" || view === "week" ? cursor : new Date();
-                  setDraft(
-                    newDraft(
-                      sameDay(day, new Date())
-                        ? new Date()
-                        : new Date(day.getFullYear(), day.getMonth(), day.getDate(), 10),
-                    ),
-                  );
-                }}
-              >
-                <CalendarPlus aria-hidden="true" /> Create
-              </button>
-            </div>
+          <header className="agenda-page-head">
+            <h1 id="calendar-title">Calendar</h1>
+            <button type="button" className="agenda-create" onClick={() => createOn(cursor)}>
+              <CalendarPlus aria-hidden="true" /> New event
+            </button>
           </header>
 
           <div className="agenda-layout">
-            <aside className="agenda-side">
+            <div className="agenda-main">
+              <header className="agenda-bar">
+                <div className="agenda-period">
+                  <div className="agenda-period-label">
+                    <h2 id="agenda-period" aria-live="polite">
+                      {heading(view, cursor)}
+                    </h2>
+                    {loading && <RefreshCw className="agenda-spin" aria-label="Loading" />}
+                  </div>
+                  <div className="agenda-nav" role="group" aria-label="Calendar dates">
+                    <button type="button" className="agenda-today" onClick={() => setCursor(new Date())}>
+                      Today
+                    </button>
+                    <div className="agenda-arrows">
+                      <button
+                        type="button"
+                        className="agenda-icon"
+                        aria-label={`Previous ${stepLabel}`}
+                        onClick={() => move(-1)}
+                      >
+                        <ChevronLeft aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="agenda-icon"
+                        aria-label={`Next ${stepLabel}`}
+                        onClick={() => move(1)}
+                      >
+                        <ChevronRight aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="agenda-controls">
+                  <div className="agenda-views" role="group" aria-label="Calendar view">
+                    {(Object.keys(VIEW_LABELS) as View[]).map((value) => (
+                      <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}>
+                        {VIEW_LABELS[value]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="agenda-options">
+                    {canPickPeople && (
+                      <div className="agenda-select">
+                        <LooplessSelect
+                          value={person || scope}
+                          ariaLabel="Whose calendar"
+                          options={[
+                            { value: "mine", label: "My calendar" },
+                            { value: "team", label: role === "ADMIN" ? "Everyone" : "Me and my team" },
+                            ...visiblePeople
+                              .filter(() => scope !== "mine")
+                              .map((item) => ({ value: item.id, label: item.name })),
+                          ]}
+                          onValueChange={(value) => {
+                            if (value === "mine" || value === "team") {
+                              setScope(value);
+                              setPerson("");
+                            } else {
+                              setPerson(value);
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
+                    <details className="agenda-filter-menu">
+                      <summary className="agenda-today">
+                        <ListFilter aria-hidden="true" /> Filters
+                        {hiddenKinds > 0 && <span>{hiddenKinds} hidden</span>}
+                      </summary>
+                      <fieldset className="agenda-filters">
+                        <legend>Show on calendar</legend>
+                        {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
+                          <label key={kind}>
+                            <input
+                              type="checkbox"
+                              checked={show[kind]}
+                              onChange={() => setShow((current) => ({ ...current, [kind]: !current[kind] }))}
+                            />
+                            <i
+                              style={{ background: COLOURS[kind === "event" ? "blue" : KIND_COLOUR[kind]] }}
+                              aria-hidden="true"
+                            />
+                            {KIND_LABEL[kind]}
+                          </label>
+                        ))}
+                        {hiddenKinds > 0 && (
+                          <button
+                            type="button"
+                            className="agenda-reset-filters"
+                            onClick={() => setShow(DEFAULT_FILTERS)}
+                          >
+                            Show all
+                          </button>
+                        )}
+                      </fieldset>
+                    </details>
+                  </div>
+                </div>
+              </header>
+
+              <div className="agenda-calendar-panel" role="region" aria-labelledby="agenda-period" aria-busy={loading}>
+                {error ? (
+                  <div className="agenda-empty" role="alert">
+                    <CalendarDays aria-hidden="true" />
+                    <strong>{error}</strong>
+                    <button type="button" className="agenda-today" onClick={() => void load()}>
+                      Retry
+                    </button>
+                  </div>
+                ) : !feed ? (
+                  <div className="agenda-empty">
+                    <OrbitLoader size={56} label="Loading the calendar" />
+                  </div>
+                ) : view === "month" ? (
+                  <MonthView
+                    cursor={cursor}
+                    start={from}
+                    items={items}
+                    onOpen={setOpen}
+                    onDay={openDay}
+                    onCreate={createOn}
+                  />
+                ) : view === "list" ? (
+                  <ListView start={from} items={items} onOpen={setOpen} />
+                ) : (
+                  <TimeGrid
+                    days={view === "day" ? [from] : Array.from({ length: 7 }, (_, index) => addDays(from, index))}
+                    cursor={cursor}
+                    items={items}
+                    now={now}
+                    onOpen={setOpen}
+                    onCreate={(at) => setDraft(newDraft(at))}
+                    onDay={openDay}
+                  />
+                )}
+              </div>
+            </div>
+            <aside className="agenda-side" aria-label="Date picker and todos">
               <MiniMonth
                 key={`${cursor.getFullYear()}-${cursor.getMonth()}`}
                 cursor={cursor}
                 items={items}
                 onPick={(day) => {
-                  setCursor(day);
-                  if (view === "month") setView("day");
+                  if (view === "month") openDay(day);
+                  else setCursor(day);
                 }}
               />
-              <fieldset className="agenda-filters">
-                <legend>Show</legend>
-                {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
-                  <label key={kind}>
-                    <input
-                      type="checkbox"
-                      checked={show[kind]}
-                      onChange={() => setShow((current) => ({ ...current, [kind]: !current[kind] }))}
-                    />
-                    <i
-                      style={{ background: COLOURS[kind === "event" ? "blue" : KIND_COLOUR[kind]] }}
-                      aria-hidden="true"
-                    />
-                    {KIND_LABEL[kind]}
-                  </label>
-                ))}
-              </fieldset>
               <TodoPanel
                 todos={todos}
                 now={now}
@@ -598,49 +680,6 @@ export function AgendaPage({ role }: { role: Role }) {
                 onError={setNotice}
               />
             </aside>
-
-            <div className="agenda-main">
-              {error ? (
-                <div className="agenda-empty">
-                  <CalendarDays aria-hidden="true" />
-                  <strong>{error}</strong>
-                </div>
-              ) : !feed ? (
-                <div className="agenda-empty">
-                  <OrbitLoader size={64} label="Loading the calendar" />
-                </div>
-              ) : view === "month" ? (
-                <MonthView
-                  cursor={cursor}
-                  start={from}
-                  items={items}
-                  onOpen={setOpen}
-                  onDay={(day) => {
-                    setCursor(day);
-                    setView("day");
-                  }}
-                  onCreate={(day) =>
-                    setDraft(newDraft(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 10), false))
-                  }
-                />
-              ) : view === "list" ? (
-                <ListView start={from} items={items} onOpen={setOpen} />
-              ) : (
-                <TimeGrid
-                  days={
-                    view === "day" ? [dayStart(cursor)] : Array.from({ length: 7 }, (_, index) => addDays(from, index))
-                  }
-                  items={items}
-                  now={now}
-                  onOpen={setOpen}
-                  onCreate={(at) => setDraft(newDraft(at))}
-                  onDay={(day) => {
-                    setCursor(day);
-                    setView("day");
-                  }}
-                />
-              )}
-            </div>
           </div>
         </section>
       </div>
@@ -698,7 +737,7 @@ function MiniMonth({ cursor, items, onPick }: { cursor: Date; items: Item[]; onP
   const today = new Date();
   const busy = new Set(items.map((item) => iso(item.start)));
   return (
-    <div className="agenda-mini">
+    <div className="agenda-mini" role="group" aria-label="Jump to a date">
       <header>
         <strong>{shown.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</strong>
         <span>
@@ -735,6 +774,8 @@ function MiniMonth({ cursor, items, onPick }: { cursor: Date; items: Item[]; onP
               .filter(Boolean)
               .join(" ")}
             aria-label={day.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+            aria-current={sameDay(day, today) ? "date" : undefined}
+            aria-pressed={sameDay(day, cursor)}
             onClick={() => onPick(day)}
           >
             {day.getDate()}
@@ -804,6 +845,8 @@ function MonthView({
             <button
               type="button"
               className="agenda-cell-day"
+              aria-label={day.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+              aria-current={sameDay(day, today) ? "date" : undefined}
               onClick={(event) => {
                 event.stopPropagation();
                 onDay(day);
@@ -828,6 +871,24 @@ function MonthView({
                 +{here.length - 3} more
               </button>
             )}
+            {here.length > 0 && (
+              <button
+                type="button"
+                className="agenda-cell-summary"
+                aria-label={`View ${here.length} calendar ${here.length === 1 ? "item" : "items"} on ${day.toLocaleDateString("en-IN", { day: "numeric", month: "long" })}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDay(day);
+                }}
+              >
+                <span aria-hidden="true">
+                  {here.slice(0, 3).map((item) => (
+                    <i key={item.key} style={{ background: COLOURS[item.colour] ?? COLOURS.blue }} />
+                  ))}
+                </span>
+                <small aria-hidden="true">{here.length}</small>
+              </button>
+            )}
           </div>
         );
       })}
@@ -843,8 +904,8 @@ function ListView({ start, items, onOpen }: { start: Date; items: Item[]; onOpen
     return (
       <div className="agenda-empty">
         <CalendarDays aria-hidden="true" />
-        <strong>Nothing in the next 30 days.</strong>
-        <span>Use Create to plan a meeting or an event.</span>
+        <strong>No calendar items in this period</strong>
+        <span>Select New event to schedule something.</span>
       </div>
     );
   }
@@ -883,6 +944,7 @@ function ListView({ start, items, onOpen }: { start: Date; items: Item[]; onOpen
 
 function TimeGrid({
   days,
+  cursor,
   items,
   now,
   onOpen,
@@ -890,68 +952,124 @@ function TimeGrid({
   onDay,
 }: {
   days: Date[];
+  cursor: Date;
   items: Item[];
   now: number;
   onOpen: (item: Item) => void;
   onCreate: (at: Date) => void;
   onDay: (day: Date) => void;
 }) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [expandedAllDay, setExpandedAllDay] = useState("");
   const first = days[0]?.getTime() ?? 0;
-  useEffect(() => {
-    // Start the day around 7:30 am (after layout, so it also works when opened from a link).
-    const frame = window.requestAnimationFrame(() => {
-      if (scroller.current) scroller.current.scrollTop = HOUR_PX * 7.5;
+  const positionedStart = useRef<number | null>(null);
+  const selected = iso(cursor);
+  useLayoutEffect(() => {
+    const container = viewport.current;
+    if (!container) return;
+
+    const placeTimeline = () => {
+      if (container.scrollHeight <= container.clientHeight) return false;
+      if (positionedStart.current !== first) {
+        container.scrollTop = HOUR_PX * 7.5;
+        positionedStart.current = first;
+      }
+      const active = container.querySelector("[data-selected]");
+      if (active && container.scrollWidth > container.clientWidth) {
+        const box = container.getBoundingClientRect();
+        const day = active.getBoundingClientRect();
+        container.scrollLeft += day.left - box.left - (box.width - day.width) / 2;
+      }
+      return true;
+    };
+
+    if (placeTimeline()) return;
+    // The route stylesheet can arrive after the first calendar render.
+    const resize = new ResizeObserver(() => {
+      if (placeTimeline()) resize.disconnect();
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [first]);
+    resize.observe(container);
+    return () => resize.disconnect();
+  }, [cursor, first, selected]);
   const today = new Date(now);
+  const allDay = days.map((day) => items.filter((item) => item.allDay && covers(item, day)));
   return (
-    <div className={`agenda-grid${days.length === 1 ? " single" : ""}`} style={{ ["--days" as string]: days.length }}>
-      <div className="agenda-grid-head">
-        <span />
-        {days.map((day) => (
-          <button
-            key={iso(day)}
-            type="button"
-            className={sameDay(day, today) ? "today" : undefined}
-            onClick={() => onDay(day)}
-          >
-            <small>{day.toLocaleDateString("en-IN", { weekday: "short" })}</small>
-            <b>{day.getDate()}</b>
-          </button>
-        ))}
-      </div>
-      <div className="agenda-grid-allday">
-        <span>All day</span>
-        {days.map((day) => (
-          <div key={iso(day)}>
-            {items
-              .filter((item) => item.allDay && covers(item, day))
-              .map((item) => (
-                <Chip key={item.key} item={item} onOpen={onOpen} compact />
-              ))}
+    <div
+      className={`agenda-grid-scroll${days.length === 1 ? " single" : ""}`}
+      ref={viewport}
+      role="region"
+      aria-label={days.length === 1 ? "Day timeline" : "Week timeline"}
+      tabIndex={0}
+    >
+      <div className="agenda-grid" style={{ ["--days" as string]: days.length }}>
+        <div className="agenda-grid-fixed">
+          <div className="agenda-grid-head">
+            <span />
+            {days.map((day) => (
+              <button
+                key={iso(day)}
+                type="button"
+                className={sameDay(day, today) ? "today" : undefined}
+                aria-current={sameDay(day, today) ? "date" : undefined}
+                data-selected={iso(day) === selected ? true : undefined}
+                aria-label={day.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+                onClick={() => onDay(day)}
+              >
+                <small>{day.toLocaleDateString("en-IN", { weekday: "short" })}</small>
+                <b>{day.getDate()}</b>
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="agenda-grid-body" ref={scroller}>
-        <div className="agenda-hours">
-          {Array.from({ length: 24 }, (_, hour) => (
-            <span key={hour} style={{ top: hour * HOUR_PX }}>
-              {hour === 0 ? "" : new Date(2026, 0, 1, hour).toLocaleTimeString("en-IN", { hour: "numeric" })}
-            </span>
+          {allDay.some((entries) => entries.length > 0) && (
+            <div className="agenda-grid-allday">
+              <span>All day</span>
+              {days.map((day, index) => {
+                const key = iso(day);
+                const entries = allDay[index];
+                const expanded = expandedAllDay === key;
+                const extra = entries.length - VISIBLE_ALL_DAY_ITEMS;
+                return (
+                  <div key={key}>
+                    <div className="agenda-grid-allday-items">
+                      {(expanded ? entries : entries.slice(0, VISIBLE_ALL_DAY_ITEMS)).map((item) => (
+                        <Chip key={item.key} item={item} onOpen={onOpen} compact />
+                      ))}
+                    </div>
+                    {extra > 0 && (
+                      <button
+                        type="button"
+                        className="agenda-more"
+                        aria-expanded={expanded}
+                        onClick={() => setExpandedAllDay(expanded ? "" : key)}
+                      >
+                        {expanded ? "Show less" : `+${extra} more`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div className="agenda-grid-body">
+          <div className="agenda-hours">
+            {Array.from({ length: 24 }, (_, hour) => (
+              <span key={hour} style={{ top: hour * HOUR_PX }}>
+                {hour === 0 ? "" : new Date(2026, 0, 1, hour).toLocaleTimeString("en-IN", { hour: "numeric" })}
+              </span>
+            ))}
+          </div>
+          {days.map((day) => (
+            <DayColumn
+              key={iso(day)}
+              day={day}
+              items={items.filter((item) => !item.allDay && covers(item, day))}
+              now={now}
+              onOpen={onOpen}
+              onCreate={onCreate}
+            />
           ))}
         </div>
-        {days.map((day) => (
-          <DayColumn
-            key={iso(day)}
-            day={day}
-            items={items.filter((item) => !item.allDay && covers(item, day))}
-            now={now}
-            onOpen={onOpen}
-            onCreate={onCreate}
-          />
-        ))}
       </div>
     </div>
   );
@@ -1066,6 +1184,14 @@ function Details({
   onCancel: (event: AgendaEvent) => void;
   onTodo: (todo: Todo, done: boolean) => void;
 }) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement;
+    closeButton.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
   useEffect(() => {
     const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
@@ -1114,7 +1240,7 @@ function Details({
                 </button>
               </>
             )}
-            <button type="button" aria-label="Close" onClick={onClose}>
+            <button ref={closeButton} type="button" aria-label="Close" onClick={onClose}>
               <X />
             </button>
           </span>

@@ -16,7 +16,6 @@ import {
   Workflow,
 } from "lucide-react";
 import Image from "next/image";
-import { DashboardHero } from "@/components/dashboard/dashboard-hero";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { IntegrationsSettings, WorkflowSettings } from "@/components/settings/integrations-workflow-settings";
@@ -70,6 +69,12 @@ const tabs = [
   ["workflows", Workflow, "Workflows", "Company workflow switches"],
   ["security", LockKeyhole, "Security", "Show amounts password"],
 ] as const;
+type SettingsTab = (typeof tabs)[number][0];
+const settingGroups: { label: string; keys: SettingsTab[] }[] = [
+  { label: "Company", keys: ["general", "branding", "contact"] },
+  { label: "Workspace", keys: ["regional", "notifications", "preferences"] },
+  { label: "Operations", keys: ["services", "integrations", "workflows", "security"] },
+];
 const weekdays = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
 const timezones = [
   "UTC",
@@ -139,7 +144,7 @@ function WhatsAppNotifications() {
 export function CompanySettingsPage() {
   const [data, setData] = useState<Settings | null>(null);
   const [savedData, setSavedData] = useState<Settings | null>(null);
-  const [tab, setTab] = useState<(typeof tabs)[number][0]>("general");
+  const [tab, setTab] = useState<SettingsTab>("general");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<"save" | "logo" | "favicon" | null>(null);
@@ -289,12 +294,19 @@ export function CompanySettingsPage() {
   }
   return (
     <>
-      <DashboardHero
-        title="Company"
-        highlight="Settings"
-        description="Manage your company identity, regional defaults and workspace preferences."
-      />
       <div className="dash-content company-settings-page">
+        <header className="company-settings-workspace-heading">
+          <div className="company-settings-workspace-title">
+            <i aria-hidden="true">
+              <Settings2 />
+            </i>
+            <div>
+              <h1>Company Settings</h1>
+              {savedData && <p>{savedData.general.company_name}</p>}
+            </div>
+          </div>
+          {data && <small>Company code · {data.company_code}</small>}
+        </header>
         {loading ? (
           <div className="company-settings-loading">
             <i />
@@ -303,34 +315,33 @@ export function CompanySettingsPage() {
         ) : (
           data && (
             <form onSubmit={submit}>
-              <header className="company-settings-heading">
-                <div>
-                  <span>Company configuration</span>
-                  <h2>{tabs.find((item) => item[0] === tab)?.[2]}</h2>
-                  <p>Changes apply only to {data.general.company_name}.</p>
-                </div>
-                <small>Company code · {data.company_code}</small>
-              </header>
               <nav className="company-settings-tabs" aria-label="Company settings sections">
-                <span className="company-settings-nav-label">Company controls</span>
-                {tabs.map(([key, Icon, label, description]) => (
-                  <button
-                    type="button"
-                    key={key}
-                    className={tab === key ? "active" : ""}
-                    onClick={() => {
-                      setTab(key);
-                      setMessage("");
-                    }}
-                  >
-                    <i>
-                      <Icon />
-                    </i>
-                    <span>
-                      <b>{label}</b>
-                      <small>{description}</small>
-                    </span>
-                  </button>
+                {settingGroups.map(({ label: group, keys }) => (
+                  <div className="company-settings-tab-group" key={group}>
+                    <p>{group}</p>
+                    {tabs
+                      .filter(([key]) => keys.includes(key))
+                      .map(([key, Icon, label, description]) => (
+                        <button
+                          type="button"
+                          key={key}
+                          className={tab === key ? "active" : ""}
+                          aria-current={tab === key ? "true" : undefined}
+                          onClick={() => {
+                            setTab(key);
+                            setMessage("");
+                          }}
+                        >
+                          <i aria-hidden="true">
+                            <Icon />
+                          </i>
+                          <span>
+                            <b>{label}</b>
+                            <small>{description}</small>
+                          </span>
+                        </button>
+                      ))}
+                  </div>
                 ))}
               </nav>
               <section className="company-settings-panel">
@@ -650,10 +661,7 @@ export function CompanySettingsPage() {
 function SectionTitle({ title, text }: { title: string; text: string }) {
   return (
     <header className="settings-section-title">
-      <div>
-        <span>Company settings</span>
-        <h3>{title}</h3>
-      </div>
+      <h3>{title}</h3>
       <p>{text}</p>
     </header>
   );

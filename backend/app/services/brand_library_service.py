@@ -1,22 +1,35 @@
 """Company admins manage brand assets, with scoped staff read access."""
 
 import logging
+import re
 from pathlib import Path
 from uuid import UUID
 
 from fastapi import UploadFile
 from pydantic import HttpUrl, TypeAdapter, ValidationError
 
-from app.repositories.brand_library_repository import BrandLibraryRepository
+from app.repositories.brand_library_repository import (
+    BrandLibraryClientRecord,
+    BrandLibraryRepository,
+)
 from app.schemas.authentication import AuthContext
-from app.schemas.brand_library import BrandAsset, BrandAssetWrite, BrandLibrary, BrandLibraryClients
+from app.schemas.brand_library import (
+    BrandAsset,
+    BrandAssetWrite,
+    BrandLibrary,
+    BrandLibraryClient,
+    BrandLibraryClients,
+)
 from app.services.authentication_service import AuthenticationError
 from app.services.client_access_service import WORKER_ROLES
 from app.services.permission_service import validate_user_action_access
-from app.services.task_file_storage import TaskFileStorage
+from app.services.profile_service import ALLOWED_IMAGE_TYPES, PROFILE_IMAGE_DIRECTORY
+from app.services.task_file_storage import TaskFileStorage, clean_file_name
 
 logger = logging.getLogger(__name__)
 _HTTP_URL = TypeAdapter(HttpUrl)
+_PROFILE_IMAGE_TYPES = {extension: mime for mime, extension in ALLOWED_IMAGE_TYPES.items()}
+_PROFILE_IMAGE_PREFIX = "/storage/profile-images/"
 
 
 def _not_found() -> AuthenticationError:
@@ -28,9 +41,11 @@ class BrandLibraryService:
         self,
         repository: BrandLibraryRepository | None = None,
         storage: TaskFileStorage | None = None,
+        profile_images: Path | None = None,
     ) -> None:
         self.repository = repository or BrandLibraryRepository()
         self.storage = storage or TaskFileStorage(Path("private-storage/brand-library"))
+        self.profile_images = (profile_images or PROFILE_IMAGE_DIRECTORY).resolve()
 
     @staticmethod
     def _admin(context: AuthContext, action: str) -> UUID:
@@ -58,7 +73,12 @@ class BrandLibraryService:
 
     def list_clients(self, context: AuthContext, *, staff: bool) -> BrandLibraryClients:
         company_id, worker_id = self._scope(context, staff)
-        return BrandLibraryClients(items=self.repository.clients(company_id, worker_id))
+        return BrandLibraryClients(
+            items=[
+                self._client_summary(client)
+                for client in self.repository.clients(company_id, worker_id)
+            ]
+        )
 
     def get(self, context: AuthContext, client_id: UUID, *, staff: bool) -> BrandLibrary:
         company_id, worker_id = self._scope(context, staff)
@@ -68,8 +88,40 @@ class BrandLibraryService:
                 404, "BRAND_LIBRARY_NOT_FOUND", "This brand library was not found."
             )
         return BrandLibrary(
-            client=client, items=self.repository.assets(company_id, client_id, worker_id)
+            client=self._client_summary(client),
+            items=self.repository.assets(company_id, client_id, worker_id),
         )
+
+    def _profile_photo_path(self, client: BrandLibraryClientRecord) -> Path | None:
+        url = client.profile_image_url
+        if client.user_id is None or url is None or not url.startswith(_PROFILE_IMAGE_PREFIX):
+            return None
+        filename = url[len(_PROFILE_IMAGE_PREFIX) :]
+        if not re.fullmatch(rf"{client.user_id}-[0-9a-f]{{32}}\.(jpg|png|webp)", filename):
+            return None
+        path = self.profile_images / filename
+        return path if not path.is_symlink() and path.is_file() else None
+
+    def _client_summary(self, client: BrandLibraryClientRecord) -> BrandLibraryClient:
+        return BrandLibraryClient(
+            id=client.id,
+            name=client.name,
+            code=client.code,
+            has_profile_photo=self._profile_photo_path(client) is not None,
+        )
+
+    def profile_photo(
+        self, context: AuthContext, client_id: UUID, *, staff: bool
+    ) -> tuple[Path, str, str]:
+        company_id, worker_id = self._scope(context, staff)
+        client = self.repository.client(company_id, client_id, worker_id)
+        path = self._profile_photo_path(client) if client else None
+        if client is None or path is None:
+            raise AuthenticationError(
+                404, "PROFILE_PHOTO_NOT_FOUND", "The client profile photo was not found."
+            )
+        filename = clean_file_name(client.name)[:160]
+        return path, _PROFILE_IMAGE_TYPES[path.suffix], f"{filename}-profile-photo{path.suffix}"
 
     @staticmethod
     def _validate(
