@@ -8,9 +8,15 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from app.repositories.onboarding_repository import InvitationTarget, PacketRow, Signer
+from app.repositories.onboarding_repository import (
+    InvitationTarget,
+    PacketRow,
+    PasswordSetupToken,
+    Signer,
+)
 from app.schemas.onboarding import PublicSubmit
 from app.services.authentication_service import AuthenticationError
+from app.services.invitation_service import invitation_token_hash
 from app.services.mail_templates import render_onboarding_mail, render_welcome_mail
 from app.services.onboarding_service import OnboardingService, _hash, _now
 from tests.test_onboarding import FakeFinance, FakeInvoices
@@ -40,6 +46,7 @@ class FlowRepo:
         self.hashes: dict[str, UUID] = {}
         self.expiry: Any = None
         self.completed = False
+        self.setup: PasswordSetupToken | None = None
 
     def invitation_target(self, invitation_id: UUID) -> InvitationTarget | None:
         return self.target if invitation_id == self.target.id else None
@@ -97,8 +104,13 @@ class FlowRepo:
         self.hashes = {token_hash: packet_id}
         return packet_id
 
-    def resend(self, packet_id: UUID, token_hash: str, expires: Any) -> None:
+    def resend(self, packet_id: UUID, token_hash: str, expires: Any, **_: Any) -> bool:
+        if self.saved[packet_id].status not in ("SENT", "OPENED"):
+            return False
         self.hashes = {token_hash: packet_id}
+        self.saved[packet_id] = replace(self.saved[packet_id], expires_at=expires)
+        self.expiry = expires
+        return True
 
     def set_invitation_expiry(self, invitation_id: UUID, expires_at: Any) -> None:
         self.expiry = expires_at
@@ -118,8 +130,10 @@ class FlowRepo:
     def signer(self, company_id: UUID, user_id: UUID | None) -> Signer:
         return Signer("Asha Admin", "Admin")
 
-    def complete(self, packet_id, form, name, ip, agent):  # type: ignore[no-untyped-def]
+    def complete(self, packet_id, form, name, ip, agent, *, packet_token_hash, setup=None):  # type: ignore[no-untyped-def]
+        assert self.hashes[packet_token_hash] == packet_id
         self.completed = True
+        self.setup = setup
         old = self.saved[packet_id]
         self.saved[packet_id] = replace(old, status="COMPLETED", form_data=form, signed_name=name)
         return True
@@ -162,25 +176,28 @@ class OnboardingMailTemplateTest(unittest.TestCase):
         self.assertIn("Asha Admin", html)
         self.assertIn("adverse-email-logo-white.png", html)
 
-    def test_welcome_mail_shows_sign_in_and_recovery_details(self) -> None:
+    def test_welcome_mail_has_a_one_time_password_setup_link(self) -> None:
         html = render_welcome_mail(
             name="Ravi Kumar",
             audience="MANAGER",
             company="Adverse",
-            login_url="https://manager.adverseindia.com/login",
+            setup_url="https://manager.adverseindia.com/invitations/accept?token=secure",
+            setup_by="04 Dec 2026, 10:00 AM",
             username="ravi@adverseindia.com",
             signer_name="Asha Admin",
             signer_title="Admin",
             has_attachments=True,
         )
-        self.assertIn("https://manager.adverseindia.com/login", html)
+        self.assertIn("https://manager.adverseindia.com/invitations/accept?token=secure", html)
         self.assertIn("ravi@adverseindia.com", html)
-        self.assertIn("Forgot password", html)
+        self.assertIn("Set your password", html)
+        self.assertIn("04 Dec 2026, 10:00 AM", html)
         self.assertIn("signed documents are attached", html)
         self.assertNotIn(">Password<", html)
 
 
 @patch.object(OnboardingService, "_send_onboarding", lambda *args, **kwargs: None)
+@patch.object(OnboardingService, "_send_password_setup", lambda *args, **kwargs: None)
 @patch.object(OnboardingService, "_after_accept", lambda self, packet, **_: None)
 class OnboardingFlowTest(unittest.TestCase):
     def service(self, repo: FlowRepo) -> OnboardingService:
@@ -206,7 +223,7 @@ class OnboardingFlowTest(unittest.TestCase):
         view = service.public_view(token)
         self.assertEqual(view.audience, "EMPLOYEE")
         self.assertEqual(view.username, "ravi@adverseindia.com")
-        self.assertTrue(view.needs_password)
+        self.assertTrue(view.password_setup_pending)
         self.assertEqual([item.key for item in view.uploads], ["aadhaar", "pan", "photo"])
         self.assertIn("bank_ifsc", [field.key for field in view.form])
         offer = next(doc for doc in view.documents if doc.kind == "EMPLOYEE_OFFER")
@@ -222,19 +239,17 @@ class OnboardingFlowTest(unittest.TestCase):
         )
         self.assertEqual(service.public_view(token).audience, "MANAGER")
 
-    def test_finishing_needs_uploads_a_strong_password_and_activates(self) -> None:
+    def test_finishing_requires_uploads_and_emails_a_setup_link(self) -> None:
         repo = FlowRepo()
         service, token = self.start(repo)
 
-        def submit(password: str = "Str0ng!Passw0rd", confirm: str | None = None) -> Any:
+        def submit() -> Any:
             return service.public_submit(
                 token,
                 PublicSubmit(
                     form=STAFF_FORM,
                     signed_name="Ravi Kumar",
                     accept=True,
-                    password=password,  # type: ignore[arg-type]
-                    confirm_password=confirm or password,  # type: ignore[arg-type]
                 ),
                 "127.0.0.1",
                 "test",
@@ -250,17 +265,16 @@ class OnboardingFlowTest(unittest.TestCase):
             "photo": {"label": "photo", "name": "me.png", "path": "x/p", "mime": "image/png"}
         }
         repo.saved[packet_id] = replace(repo.saved[packet_id], uploads=uploads)
-        with self.assertRaises(AuthenticationError) as weak:
-            submit("short")
-        self.assertEqual(weak.exception.code, "WEAK_PASSWORD")
-        with self.assertRaises(AuthenticationError) as mismatch:
-            submit("Str0ng!Passw0rd", "Str0ng!Passw0rd2")
-        self.assertEqual(mismatch.exception.code, "PASSWORD_MISMATCH")
-        with patch.object(OnboardingService, "_activate") as activate:
+        with patch.object(OnboardingService, "_send_password_setup") as send_setup:
             view = submit()
-        activate.assert_called_once()
+        send_setup.assert_called_once()
+        assert repo.setup is not None
+        self.assertEqual(repo.setup.token_hash, invitation_token_hash(send_setup.call_args.args[2]))
         self.assertTrue(repo.completed)
         self.assertEqual(view.status, "COMPLETED")
+        self.assertTrue(view.password_setup_pending)
+        self.assertIsNone(view.username)
+        self.assertEqual(repo.target.status, "PENDING")
         stored = repo.saved[packet_id].form_data
         self.assertEqual(stored["bank_ifsc"], "HDFC0001234")
         self.assertNotIn("bank_account", view.form_data)
@@ -275,20 +289,45 @@ class OnboardingFlowTest(unittest.TestCase):
         packet_id = next(iter(repo.saved))
         photo = {"photo": {"label": "photo", "name": "me.png", "path": "x/p", "mime": "image/png"}}
         repo.saved[packet_id] = replace(repo.saved[packet_id], uploads=photo)
-        with patch.object(OnboardingService, "_activate"):
-            done = service.public_submit(
-                token,
-                PublicSubmit(
-                    form=BASICS,
-                    signed_name="Ravi Kumar",
-                    accept=True,
-                    password="Str0ng!Passw0rd",  # type: ignore[arg-type]
-                    confirm_password="Str0ng!Passw0rd",  # type: ignore[arg-type]
-                ),
-                "127.0.0.1",
-                "test",
-            )
+        done = service.public_submit(
+            token,
+            PublicSubmit(form=BASICS, signed_name="Ravi Kumar", accept=True),
+            "127.0.0.1",
+            "test",
+        )
         self.assertEqual(done.status, "COMPLETED")
+
+    def test_an_open_older_portal_can_finish_without_using_its_password_fields(self) -> None:
+        repo = FlowRepo()
+        service, token = self.start(repo)
+        packet_id = next(iter(repo.saved))
+        photo = {"photo": {"label": "photo", "name": "me.png", "path": "x/p", "mime": "image/png"}}
+        repo.saved[packet_id] = replace(repo.saved[packet_id], uploads=photo)
+        submitted = PublicSubmit.model_validate(
+            {
+                "form": BASICS,
+                "signed_name": "Ravi Kumar",
+                "accept": True,
+                "password": "legacy password value",
+                "confirm_password": "different legacy password value",
+            }
+        )
+        self.assertNotIn("password", submitted.model_dump())
+        self.assertNotIn("confirm_password", submitted.model_dump())
+        self.assertNotIn("legacy password value", repr(submitted))
+
+        with patch.object(OnboardingService, "_send_password_setup") as send_setup:
+            view = service.public_submit(token, submitted, "127.0.0.1", "test")
+
+        send_setup.assert_called_once()
+        self.assertTrue(view.password_setup_pending)
+        self.assertEqual(repo.target.status, "PENDING")
+        self.assertIsNone(view.username)
+        self.assertNotIn("legacy password value", repr(send_setup.call_args))
+        self.assertNotIn("legacy password value", view.model_dump_json())
+        self.assertEqual(
+            {key: value for key, value in repo.saved[packet_id].form_data.items() if value}, BASICS
+        )
 
     def test_bad_ifsc_is_refused(self) -> None:
         repo = FlowRepo()
@@ -313,6 +352,34 @@ class OnboardingFlowTest(unittest.TestCase):
             self.service(repo).start_for_invitation(COMPANY, ADMIN, repo.target.id)
         self.assertEqual(closed.exception.code, "INVITATION_CLOSED")
         self.assertNotIn(_hash("t" * 43), repo.hashes)
+
+    def test_agreement_resend_can_be_replaced_and_cannot_overwrite_a_signing(self) -> None:
+        repo = FlowRepo()
+        service, old_token = self.start(repo)
+        new_token = "r" * 43
+        with patch("app.services.onboarding_service.secrets.token_urlsafe", return_value=new_token):
+            service.start_for_invitation(COMPANY, ADMIN, repo.target.id)
+        self.assertEqual(service.public_view(new_token).status, "OPENED")
+        with self.assertRaises(AuthenticationError) as stale_link:
+            service.public_view(old_token)
+        self.assertEqual(stale_link.exception.code, "LINK_NOT_FOUND")
+
+        packet_id = next(iter(repo.saved))
+        original_resend = repo.resend
+
+        def finish_while_resending(*args: Any, **kwargs: Any) -> bool:
+            repo.saved[packet_id] = replace(repo.saved[packet_id], status="COMPLETED")
+            return original_resend(*args, **kwargs)
+
+        with (
+            patch.object(repo, "resend", side_effect=finish_while_resending),
+            patch.object(service, "_send_onboarding") as send,
+            self.assertRaises(AuthenticationError) as closed,
+        ):
+            service.start_for_invitation(COMPANY, ADMIN, repo.target.id)
+        self.assertEqual(closed.exception.code, "ONBOARDING_CHANGED")
+        send.assert_not_called()
+        self.assertEqual(service.public_view(new_token).status, "COMPLETED")
 
 
 if __name__ == "__main__":

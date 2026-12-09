@@ -1,5 +1,7 @@
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
+from unittest.mock import patch
 from uuid import uuid4
 
 from app.repositories.current_user_repository import (
@@ -71,6 +73,28 @@ class CurrentUserServiceTests(unittest.TestCase):
         self.assertEqual(response.permissions[0].module, "PROJECTS")
         self.assertEqual(response.permissions[0].action, "VIEW")
         self.assertNotIn("password", response.model_dump())
+        self.assertFalse(response.user.first_tour_pending)
+
+    def test_only_client_and_staff_accounts_can_claim_the_workspace_tour(self):
+        request_id = uuid4()
+        for role in ("COMPANY_CLIENT", "COMPANY_EMPLOYEE", "COMPANY_MANAGER", "COMPANY_ADMIN"):
+            with self.subTest(role=role):
+                record = replace(self.company_user(), role_code=role, first_tour_pending=True)
+                repository = FakeCurrentUserRepository(record)
+                service = CurrentUserService(repository)
+                context = context_for(record)
+                eligible = role != "COMPANY_ADMIN"
+                self.assertEqual(
+                    service.get_current_user(context).user.first_tour_pending, eligible
+                )
+                with patch.object(
+                    repository, "claim_first_tour", create=True, return_value=True
+                ) as claim:
+                    self.assertEqual(service.claim_first_tour(context, request_id).show, eligible)
+                    if eligible:
+                        claim.assert_called_once_with(record.id, record.company_id, request_id)
+                    else:
+                        claim.assert_not_called()
 
     def test_platform_user_has_no_company(self):
         record = self.company_user()

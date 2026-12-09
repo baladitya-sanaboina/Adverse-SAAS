@@ -138,7 +138,7 @@ class PublicPacket(BaseModel):
     company_phone: str = ""
     audience: Role
     username: str | None = None
-    needs_password: bool = False
+    password_setup_pending: bool = False
     uploads: list[PublicUpload] = Field(default_factory=list)
     recipient_name: str
     status: PacketStatus
@@ -157,6 +157,8 @@ class PublicSubmit(BaseModel):
     form: dict[str, str] = Field(default_factory=dict)
     signed_name: str = Field(min_length=2, max_length=160)
     accept: bool
-    # Set on the same page when the onboarding also activates their account (2026-11-27).
-    password: SecretStr | None = Field(default=None, max_length=128)
-    confirm_password: SecretStr | None = Field(default=None, max_length=128)
+    # Older portal builds can still submit these. Passwords are set only on the setup link.
+    password: SecretStr | None = Field(default=None, max_length=128, exclude=True, repr=False)
+    confirm_password: SecretStr | None = Field(
+        default=None, max_length=128, exclude=True, repr=False
+    )

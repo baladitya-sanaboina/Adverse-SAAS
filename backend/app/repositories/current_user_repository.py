@@ -23,6 +23,7 @@ class CurrentUserRecord:
     role_name: str
     role_code: str
     profile_image_url: str | None = None
+    first_tour_pending: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ class CurrentUserRepository:
                     "FROM company_subscriptions cs JOIN subscription_plan_features spf "
                     "ON spf.plan_id = cs.plan_id WHERE cs.company_id = c.id "
                     "AND cs.status = 'ACTIVE'), '{}'::jsonb), "
-                    'r.id, r.name, r.code, u.profile_image_url FROM "users" u '
+                    'r.id, r.name, r.code, u.profile_image_url, u.first_tour_pending FROM "users" u '
                     'JOIN "roles" r ON r.id = u.role_id '
                     'LEFT JOIN "companies" c ON c.id = u.company_id WHERE u.id = %s',
                     (user_id,),
@@ -55,6 +56,16 @@ class CurrentUserRepository:
                 values: list[Any] = list(record)
                 values[10] = dict(values[10])
                 return CurrentUserRecord(*values)
+
+    def claim_first_tour(self, user_id: UUID, company_id: UUID, claim_id: UUID) -> bool:
+        with database_pool.connection(timeout=2) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE users SET first_tour_pending = FALSE, first_tour_claim_id = %s "
+                "WHERE id = %s AND company_id = %s AND status = 'ACTIVE' "
+                "AND (first_tour_pending OR first_tour_claim_id = %s) RETURNING id",
+                (claim_id, user_id, company_id, claim_id),
+            )
+            return cursor.fetchone() is not None
 
     def load_permissions(
         self, role_id: UUID, user_id: UUID | None = None

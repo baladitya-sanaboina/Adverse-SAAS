@@ -78,7 +78,7 @@ class FakeRepo:
     def mark_opened(self, packet_id: UUID) -> None:
         pass
 
-    def complete(self, packet_id, form, name, ip, agent):  # type: ignore[no-untyped-def]
+    def complete(self, packet_id, form, name, ip, agent, **_):  # type: ignore[no-untyped-def]
         self.completed = {"form": form, "name": name, "ip": ip}
         old = self.saved[packet_id]
         self.saved[packet_id] = old.__class__(

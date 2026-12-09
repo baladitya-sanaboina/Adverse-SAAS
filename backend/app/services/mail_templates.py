@@ -427,18 +427,16 @@ def render_onboarding_mail(
     phone: str | None = None,
     has_attachments: bool = True,
 ) -> str:
-    """The first mail to a new client, employee or manager (owner request 2026-11-27): an
-    onboarding mail, not a welcome. Their username, the role's documents attached, and one button
-    to the agreement and form, where they also set their password."""
+    """Send the documents and the link to accept the agreement."""
     if audience == "CLIENT":
         intro = (
             f"We are excited to start working with {company}. Before we begin, there is a short "
             "onboarding: your documents are attached to this email. Review the agreement, fill in "
-            "the onboarding form and set your password, and we will get started right away."
+            "the onboarding form, and accept the agreement to get started."
         )
         card_text = (
             "It covers our scope of work, deliverables and payment terms. Take your time to read "
-            "it, then accept it, add a few details about your brand and set your password."
+            "it, then accept it and add a few details about your brand."
         )
         deadline = f"Please complete this by {respond_by} so we can schedule your kickoff call."
     else:
@@ -446,11 +444,11 @@ def render_onboarding_mail(
         intro = (
             f"We are onboarding you as {role} at Adverse. Your offer letter, joining letter and "
             "agreement are attached to this email. Review them, accept the agreement, fill in the "
-            "onboarding form and set your password to finish."
+            "onboarding form to finish."
         )
         card_text = (
             "Read the documents and our rules, then accept them and add your personal details, "
-            "ID proof and bank details. You will set your password at the end."
+            "ID proof and bank details."
         )
         deadline = f"Please complete your onboarding by {respond_by}; the link stops working then."
     card = (
@@ -460,7 +458,7 @@ def render_onboarding_mail(
         + '<div style="height:8px;line-height:8px;">&nbsp;</div>'
         + _button("Review & Accept Agreement", agreement_url)
         + _p(
-            "Use this username to sign in once your onboarding is complete.",
+            "After you accept, we will email a one-time link to set your password.",
             size=13,
             line=20,
             color=MUTED,
@@ -490,40 +488,32 @@ def render_welcome_mail(
     name: str,
     audience: str,
     company: str,
-    login_url: str,
+    setup_url: str,
+    setup_by: str,
     username: str,
     signer_name: str,
     signer_title: str | None,
     phone: str | None = None,
     has_attachments: bool = False,
 ) -> str:
-    """Welcome someone to Adverse after they finish onboarding."""
+    """Share the one-time password setup link in the welcome email."""
     if audience == "CLIENT":
         intro = (
             f"Thank you for choosing Adverse. We are excited to be part of {company}'s growth "
-            "story, and your account is now ready. Your login details are below."
+            "story. Your agreement is signed and your account is ready for setup."
         )
     else:
-        intro = (
-            "Your onboarding is complete and your Adverse account is ready. Your login details "
-            "are below; your tasks, mail and documents are all inside."
-        )
-    rows = [("Login link", login_url), ("Username", username)]
-    fields = "".join(
-        _field(label, value, link=value if label == "Login link" else None) for label, value in rows
-    )
+        intro = "Your documents are signed. Set your password to start using your Adverse account."
     card = (
-        _card_title("Your login details")
-        + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
-        + fields
-        + "</table>"
+        _card_title("Set up your account")
+        + _fields([("Your username", username)])
+        + _button("Set your password", setup_url)
         + _p(
-            "Use the password you chose during onboarding. "
-            "Choose Forgot password on the sign-in page if you need to reset it.",
+            f"This link can be used once and expires on {setup_by}.",
             size=13,
             line=20,
             color=MUTED,
-            margin="6px 0 12px 0",
+            margin="16px 0 12px 0",
         )
     )
     if has_attachments:
@@ -549,6 +539,6 @@ def render_welcome_mail(
     ]
     return _document(
         f"Welcome to {company}",
-        "Your account is ready. Your login details are inside.",
+        "Set your password to sign in to Adverse.",
         "\n".join(parts),
     )

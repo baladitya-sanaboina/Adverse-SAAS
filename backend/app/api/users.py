@@ -3,7 +3,11 @@ from typing import Any
 from fastapi import APIRouter
 
 from app.middleware.authentication import AuthenticatedContext
-from app.schemas.current_user import CurrentUserResponse
+from app.schemas.current_user import (
+    CurrentUserResponse,
+    FirstTourClaimRequest,
+    FirstTourClaimResponse,
+)
 from app.schemas.registration import ErrorResponse
 from app.services.current_user_service import current_user_service
 
@@ -27,3 +31,15 @@ ERRORS: dict[int | str, dict[str, Any]] = {
 )
 def get_current_user(context: AuthenticatedContext) -> CurrentUserResponse:
     return current_user_service.get_current_user(context)
+
+
+@router.post(
+    "/me/first-tour",
+    response_model=FirstTourClaimResponse,
+    summary="Open the first workspace tour once per account",
+    responses=ERRORS,
+)
+def claim_first_tour(
+    request: FirstTourClaimRequest, context: AuthenticatedContext
+) -> FirstTourClaimResponse:
+    return current_user_service.claim_first_tour(context, request.claim_id)

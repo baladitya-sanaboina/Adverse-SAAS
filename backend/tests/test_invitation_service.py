@@ -6,7 +6,11 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from app.core.settings import settings
-from app.repositories.invitation_repository import InvitationConflict, InvitationRecord
+from app.repositories.invitation_repository import (
+    AcceptedInvitation,
+    InvitationConflict,
+    InvitationRecord,
+)
 from app.schemas.authentication import AuthContext
 from app.schemas.invitations import InvitationAcceptRequest, InvitationCreate
 from app.services.authentication_service import AuthenticationError
@@ -159,8 +163,9 @@ class InvitationServiceTests(unittest.TestCase):
 
     @patch("app.services.invitation_service.hash_password", return_value="secure-hash")
     @patch("app.services.invitation_service.email_service.send_account_ready")
+    @patch.object(InvitationService, "_welcome", return_value=None)
     def test_accept_creates_user_from_invitation_tenant(
-        self, send_account_ready: MagicMock, hash_password: MagicMock
+        self, _: MagicMock, send_account_ready: MagicMock, hash_password: MagicMock
     ) -> None:
         self.repository.find_by_hash.return_value = (
             self.record,
@@ -168,11 +173,14 @@ class InvitationServiceTests(unittest.TestCase):
             self.user_id,
             None,
         )
-        self.repository.accept.return_value = (
+        self.repository.accept.return_value = AcceptedInvitation(
             self.record.email,
             self.record.notification_email,
             self.record.company_name,
             self.record.role_code,
+            self.user_id,
+            self.company_id,
+            None,
         )
         request = InvitationAcceptRequest(
             token="secure-token-that-is-long-enough-for-validation",
@@ -196,6 +204,42 @@ class InvitationServiceTests(unittest.TestCase):
         self.assertEqual(response.email, self.record.email)
         self.assertEqual(response.role_code, self.record.role_code)
         self.assertIn("/login", response.login_url)
+
+    @patch("app.services.invitation_service.email_service.send_account_ready")
+    def test_setup_link_finalizes_onboarding_without_another_welcome_email(
+        self, send_account_ready: MagicMock
+    ) -> None:
+        onboarding = MagicMock()
+        record = AcceptedInvitation(
+            self.record.email,
+            self.record.notification_email,
+            self.record.company_name,
+            "COMPANY_MANAGER",
+            self.user_id,
+            self.company_id,
+            uuid4(),
+        )
+        self.repository.find_by_hash.return_value = (
+            self.record,
+            self.company_id,
+            self.user_id,
+            None,
+        )
+        self.repository.accept.return_value = record
+        service = InvitationService(self.repository, onboarding=onboarding)
+        response = service.accept(
+            InvitationAcceptRequest(
+                token="x" * 40,
+                name="Example Manager",
+                password="StrongPassword@123",
+                confirm_password="StrongPassword@123",
+            )
+        )
+        self.assertEqual(response.login_url, settings.login_url("COMPANY_MANAGER"))
+        onboarding.finish_password_setup.assert_called_once_with(
+            self.company_id, record.onboarding_packet_id, self.user_id
+        )
+        send_account_ready.assert_not_called()
 
     @patch("app.services.invitation_service.validate_user_action_access", return_value=True)
     @patch("app.services.invitation_service.email_service.send_invitation")

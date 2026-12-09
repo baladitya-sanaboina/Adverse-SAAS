@@ -13,6 +13,7 @@ export interface CurrentUser {
     status: string;
     created_at: string;
     profile_image_url: string | null;
+    first_tour_pending?: boolean;
   };
   company: {
     id: string;

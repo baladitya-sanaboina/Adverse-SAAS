@@ -322,7 +322,7 @@ export function InvitationsPage({ candidateId }: { candidateId?: string }) {
                   <div className="registration-row-meta">
                     <span>{item.status}</span>
                     <div className="registration-row-actions">
-                      {item.status !== "ACCEPTED" && item.status !== "REVOKED" && (
+                      {(item.status === "PENDING" || item.status === "EXPIRED") && (
                         <button
                           type="button"
                           title="Resend invitation"
