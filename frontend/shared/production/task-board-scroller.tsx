@@ -1,32 +1,57 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { STATUS_LABELS } from "./client";
 import type { TaskStatus } from "./types";
 
-function columnLeft(board: HTMLDivElement, index: number): number {
-  const column = board.children.item(index);
-  return column instanceof HTMLElement ? Math.min(column.offsetLeft, board.scrollWidth - board.clientWidth) : 0;
+const SCROLL_TOLERANCE = 1;
+
+function columnStops(board: HTMLDivElement) {
+  const end = board.scrollWidth - board.clientWidth;
+  return Array.from(board.children, (column) => (column instanceof HTMLElement ? Math.min(column.offsetLeft, end) : 0));
 }
 
-function currentColumn(board: HTMLDivElement): number {
-  let index = 0;
-  let distance = Infinity;
-  for (let i = 0; i < board.children.length; i++) {
-    const next = Math.abs(board.scrollLeft - columnLeft(board, i));
-    if (next < distance) {
-      distance = next;
-      index = i;
+function boardPosition(board: HTMLDivElement) {
+  const { scrollLeft, scrollWidth, clientWidth } = board;
+  let nearestColumn = 0;
+  let nearestDistance = Infinity;
+  let firstVisible: number | undefined;
+  let lastVisible: number | undefined;
+  Array.from(board.children).forEach((column, index) => {
+    if (!(column instanceof HTMLElement)) return;
+    const left = column.offsetLeft;
+    const distance = Math.abs(scrollLeft - left);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestColumn = index;
     }
-  }
-  return index;
+    if (
+      left >= scrollLeft - SCROLL_TOLERANCE &&
+      left + column.offsetWidth <= scrollLeft + clientWidth + SCROLL_TOLERANCE
+    ) {
+      firstVisible ??= index;
+      lastVisible = index;
+    }
+  });
+  return {
+    first: firstVisible ?? nearestColumn,
+    last: lastVisible ?? nearestColumn,
+    canGoBack: scrollLeft > SCROLL_TOLERANCE,
+    canGoForward: scrollLeft < scrollWidth - clientWidth - SCROLL_TOLERANCE,
+  };
 }
 
-function goToColumn(board: HTMLDivElement, index: number) {
-  const target = Math.max(0, Math.min(index, board.children.length - 1));
+function scrollColumn(board: HTMLDivElement, direction: "previous" | "next") {
+  const { scrollLeft } = board;
+  const stops = columnStops(board);
+  const left =
+    direction === "next"
+      ? stops.find((stop) => stop > scrollLeft + SCROLL_TOLERANCE)
+      : stops.reverse().find((stop) => stop < scrollLeft - SCROLL_TOLERANCE);
+  if (left === undefined) return;
   const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-  board.scrollTo({ left: columnLeft(board, target), behavior });
+  board.scrollTo({ left, behavior });
 }
 
 export function TaskBoardScroller({
@@ -40,29 +65,41 @@ export function TaskBoardScroller({
 }) {
   const boardRef = useRef<HTMLDivElement>(null);
   const boardId = useId();
-  const [current, setCurrent] = useState(0);
-  const active = Math.min(current, columns.length - 1);
+  const [position, setPosition] = useState({ first: 0, last: 0, canGoBack: false, canGoForward: false });
+  const columnCount = columns.length;
+  const firstStatus = STATUS_LABELS[columns[Math.min(position.first, columnCount - 1)]];
+  const lastStatus = STATUS_LABELS[columns[Math.min(position.last, columnCount - 1)]];
+  const hasOverflow = columnCount > 1 && (position.canGoBack || position.canGoForward);
+
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    const observer = new ResizeObserver(() => setPosition(boardPosition(board)));
+    observer.observe(board);
+    if (board.firstElementChild) observer.observe(board.firstElementChild);
+    return () => observer.disconnect();
+  }, [columnCount]);
 
   return (
     <div className="production-board-frame">
-      {columns.length > 1 && (
+      {hasOverflow && (
         <div className="production-board-navigation" role="group" aria-label="Task board columns">
           <button
             type="button"
             aria-label="Previous status column"
             aria-controls={boardId}
-            disabled={active <= 0}
-            onClick={() => boardRef.current && goToColumn(boardRef.current, active - 1)}
+            disabled={!position.canGoBack}
+            onClick={() => boardRef.current && scrollColumn(boardRef.current, "previous")}
           >
             <ChevronLeft aria-hidden="true" />
           </button>
-          <span aria-live="polite">{STATUS_LABELS[columns[active]]}</span>
+          <span aria-live="polite">{firstStatus === lastStatus ? firstStatus : `${firstStatus} – ${lastStatus}`}</span>
           <button
             type="button"
             aria-label="Next status column"
             aria-controls={boardId}
-            disabled={active >= columns.length - 1}
-            onClick={() => boardRef.current && goToColumn(boardRef.current, active + 1)}
+            disabled={!position.canGoForward}
+            onClick={() => boardRef.current && scrollColumn(boardRef.current, "next")}
           >
             <ChevronRight aria-hidden="true" />
           </button>
@@ -74,8 +111,8 @@ export function TaskBoardScroller({
         className="production-board"
         role="region"
         aria-label={label}
-        tabIndex={columns.length > 1 ? 0 : undefined}
-        onScroll={(event) => setCurrent(currentColumn(event.currentTarget))}
+        tabIndex={hasOverflow ? 0 : undefined}
+        onScroll={(event) => setPosition(boardPosition(event.currentTarget))}
       >
         {children}
       </div>

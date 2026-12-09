@@ -3,8 +3,8 @@
 /*
  * Manager and Employee dashboards, money first (owner request 2026-12-05), in the style of the
  * Admin dashboard. Two parts:
- *   1. My money: tiles, then for a manager the money due, the commission chart and top-ups by
- *      date; for an employee the salary of the last six months.
+ *   1. My money: tiles alongside a work streak summary, then for a manager the money due,
+ *      the commission chart and top-ups by date; for an employee the salary of the last six months.
  *   2. My work: tiles, Today's focus, work by status, my performance against last month, work
  *      delivered and the latest approvals.
  * Amounts are always shown here (owner request 2026-11-28: no show/hide for managers or
@@ -41,7 +41,7 @@ import { usePrivateMoney } from "../production/privacy";
 import type { EmployeeSalary, ManagerEarnings, Paged, TaskStatus } from "../production/types";
 import type { WorkerTask, WorkspaceDashboard } from "./types";
 import { useLiveRefresh } from "../realtime/realtime";
-import { WorkActivityPanel } from "../dashboard/work-activity";
+import { WorkActivityCard } from "../dashboard/work-activity";
 import { TodayFocus } from "./today-focus";
 import { PaymentsByDatePanel, monthRange, type DatedPayment } from "../dashboard/payments-by-date";
 import { EarningsPanel, isoDay, type EarningItem } from "../dashboard/earnings-panel";
@@ -171,6 +171,7 @@ function WorkspaceDashboardContent({ role }: { role: Role }) {
 
   const subtitle = `${todayText()}${me?.company ? ` · ${me.company.name}` : ""}`;
   const earningsHref = role === "MANAGER" ? "/earnings" : "/salary";
+  const canViewWorkActivity = me && !["OFF", "NONE"].includes(me.access?.["feature.tasks"] ?? "");
 
   return (
     <div className="dash-content production-dashboard">
@@ -202,7 +203,11 @@ function WorkspaceDashboardContent({ role }: { role: Role }) {
         <div className="production-dash-body">
           <SectionTitle number={1}>My money</SectionTitle>
 
-          <section className="company-dashboard-kpis" aria-label="Your money">
+          <section
+            className={`company-dashboard-kpis${canViewWorkActivity ? " work-activity-kpis" : ""}`}
+            aria-label="Dashboard summary"
+          >
+            {canViewWorkActivity && <WorkActivityCard endpoint="/api/workspace/tasks/work-activity" />}
             <Tile
               title={role === "MANAGER" ? "Commission this month" : "Salary this month"}
               value={money(dash.current_month_earnings, dash.currency)}
@@ -339,10 +344,6 @@ function WorkspaceDashboardContent({ role }: { role: Role }) {
                 : "Tasks with a due date, this month"}
             </Tile>
           </section>
-
-          {me && !["OFF", "NONE"].includes(me.access?.["feature.tasks"] ?? "") && (
-            <WorkActivityPanel endpoint="/api/workspace/tasks/work-activity" />
-          )}
 
           <section className="company-dashboard-grid production-dash-grid">
             <TodayFocus endpoint="/api/workspace/tasks/focus" scope="WORKER" />

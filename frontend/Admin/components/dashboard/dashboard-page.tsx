@@ -3,7 +3,7 @@
 /*
  * Admin dashboard, money first (owner request 2026-12-05). Two parts:
  *   1. Money: five tiles, one money chart (received / delivered / team cost / margin) with the
- *      monthly target, pipeline and top-client share beside it, money to collect by age, profit
+ *      work streak, monthly target and pipeline beside it, money to collect by age, profit
  *      per client and per service, one Clients table (budget, billing and payments together),
  *      manager sheets that need a top-up and every payment by date.
  *   2. Work and team: Today's focus, work by status with the stage where work waits longest,
@@ -12,7 +12,7 @@
  * Everything follows live changes to work and money.
  */
 import Link from "next/link";
-import { WorkActivityPanel } from "@loopless-shared/dashboard/work-activity";
+import { WorkActivityCard } from "@loopless-shared/dashboard/work-activity";
 import { TodayFocus } from "@loopless-shared/workspace/today-focus";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -100,7 +100,6 @@ type Insights = {
     monthly_target: string | null;
     target_progress: string;
   };
-  top_client: { client: Ref; received: string; share_pct: number } | null;
   aging: { days_0_30: string; days_31_60: string; days_60_plus: string };
   clients: {
     client: Ref;
@@ -479,9 +478,9 @@ function DashboardBody({
         </Tile>
       </section>
 
-      <section className="company-dashboard-grid production-dash-grid">
-        <MoneyChartPanel currency={currency} series={series} />
+      <section className="company-dashboard-grid production-dash-grid admin-dashboard-overview">
         <div className="production-dash-stack">
+          <WorkActivityCard endpoint="/api/company/tasks/work-activity" />
           <TargetPanel insights={insights} currency={currency} onSaved={onTargetSaved} />
           <article className="company-dashboard-panel production-dash-panel">
             <PanelHead
@@ -503,8 +502,8 @@ function DashboardBody({
               </p>
             </div>
           </article>
-          <TopClientPanel insights={insights} currency={currency} />
         </div>
+        <MoneyChartPanel currency={currency} series={series} />
       </section>
 
       {insightsError && !insights ? (
@@ -526,8 +525,6 @@ function DashboardBody({
       </section>
 
       <SectionTitle number={2}>Work and team</SectionTitle>
-
-      <WorkActivityPanel endpoint="/api/company/tasks/work-activity" />
 
       <section className="company-dashboard-grid production-dash-grid">
         <TodayFocus endpoint="/api/company/tasks/focus" scope="ADMIN" />
@@ -686,7 +683,7 @@ function MoneyChartPanel({ currency, series }: { currency: string; series: Money
   );
 }
 
-/* ------------------------------------------------------------------ target, top client */
+/* ------------------------------------------------------------------ target */
 
 /** The month's money-in goal (owner request 2026-12-05), set right here. */
 function TargetPanel({
@@ -800,27 +797,6 @@ function TargetPanel({
             </p>
           </div>
         )}
-      </div>
-    </article>
-  );
-}
-
-function TopClientPanel({ insights, currency }: { insights: Insights | null; currency: string }) {
-  const money = usePrivateMoney(formatMoney);
-  const { hidden } = useMoneyPrivacy();
-  const top = insights?.top_client;
-  const risky = top ? top.share_pct > 40 : false;
-  return (
-    <article className="company-dashboard-panel production-dash-panel">
-      <PanelHead eyebrow="TOP CLIENT SHARE" title={top ? `${hidden ? "••" : top.share_pct.toFixed(0)}%` : "–"} />
-      <div className="production-dash-panel-body">
-        <p className={`production-dash-footnote${risky && !hidden ? " warn" : ""}`}>
-          {top
-            ? `${top.client.name}: ${money(top.received, currency)} of the money received in this period.${
-                risky && !hidden ? " Over 40% from one client is a risk." : ""
-              }`
-            : "No client payments in this period."}
-        </p>
       </div>
     </article>
   );
