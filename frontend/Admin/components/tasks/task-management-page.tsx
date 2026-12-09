@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ClipboardList,
+  Clock3,
   Download,
   FileText,
   History,
@@ -38,11 +39,13 @@ import {
   type TaskView,
 } from "@loopless-shared/production/task-board-ui";
 import { ChangesBadge, ChangesPanel } from "@loopless-shared/production/changes-panel";
+import { AssigneeWorkload, effortLabel } from "./assignee-workload";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { ManagementModal } from "@/components/foundation/management-modal";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect, type LooplessSelectOption } from "@/components/foundation/loopless-select";
 import { Field, Panel } from "@/components/production/production-ui";
+import { TaskBlockerEditor } from "@loopless-shared/production/task-blocker-editor";
 import {
   PRIORITY_LABELS,
   PRIORITY_OPTIONS,
@@ -541,7 +544,7 @@ function TaskBoard({
     try {
       const result = await api<TaskWrite>(`/api/company/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: "" },
+        json: { status: target, note: "", expected_submission_version: task.submission_version },
       });
       setPending(null);
       const warning = result.budget.exceeds_with_new_task ? ` ${result.budget.message}` : "";
@@ -720,6 +723,7 @@ type FormValues = {
   description: string;
   priority: TaskPriority;
   due_date: string;
+  estimate_minutes: string;
   recording_status: string;
   assignee_user_id: string;
   monitor_user_id: string;
@@ -762,6 +766,7 @@ function TaskForm({
     description: task?.description ?? prefill?.description ?? "",
     priority: task?.priority ?? "MEDIUM",
     due_date: task?.due_date ?? prefill?.due_date ?? "",
+    estimate_minutes: task?.estimate_minutes != null ? String(task.estimate_minutes) : "",
     recording_status: prefill?.recording_status ?? "",
     assignee_user_id: "",
     monitor_user_id: "",
@@ -803,6 +808,7 @@ function TaskForm({
 
   const assignee = people.find((person) => person.id === values.assignee_user_id) ?? null;
   const isManager = assignee?.role === "MANAGER";
+  const estimate = values.estimate_minutes ? Number(values.estimate_minutes) : null;
 
   // Look up default rates and budget impact whenever client, service, assignee or price changes.
   const previewKey = `${values.client_id}|${values.service_id}|${values.assignee_user_id}`;
@@ -856,6 +862,8 @@ function TaskForm({
   function validateField(key: keyof FormValues, value: string): string {
     if (key === "title" && value.trim().length < 2) return "Enter at least 2 characters.";
     if ((key === "client_id" || key === "service_id") && !value) return "This field is required.";
+    if (key === "estimate_minutes" && value && (!/^\d+$/.test(value) || Number(value) < 15 || Number(value) > 4800))
+      return "Enter a whole number from 15 to 4,800 minutes.";
     if ((key === "client_price" || key === "commission") && value && Number(value) < 0)
       return "Amount cannot be negative.";
     return "";
@@ -873,7 +881,7 @@ function TaskForm({
   async function save(event: FormEvent) {
     event.preventDefault();
     const next: Partial<Record<keyof FormValues, string>> = {};
-    for (const key of ["title", "client_id", "service_id"] as const) {
+    for (const key of ["title", "client_id", "service_id", "estimate_minutes"] as const) {
       const message = validateField(key, values[key]);
       if (message) next[key] = message;
     }
@@ -895,6 +903,7 @@ function TaskForm({
             description: values.description.trim(),
             priority: values.priority,
             due_date: values.due_date || null,
+            estimate_minutes: estimate,
           },
         });
         onSaved(task.id, "Task details updated.");
@@ -909,6 +918,7 @@ function TaskForm({
           description: values.description.trim(),
           priority: values.priority,
           due_date: values.due_date || null,
+          estimate_minutes: estimate,
           recorded: values.recording_status === "recorded",
           client_price: values.client_price,
           client_price_reason: values.client_price_reason.trim(),
@@ -1032,6 +1042,26 @@ function TaskForm({
               clearable={editing}
             />
           </Field>
+          <Field
+            label="Estimated effort (minutes)"
+            error={errors.estimate_minutes}
+            hint="Defaults to 1 hour for scheduling."
+            wide
+          >
+            <span className="management-input">
+              <Clock3 aria-hidden="true" />
+              <input
+                type="number"
+                min="15"
+                max="4800"
+                step="1"
+                value={values.estimate_minutes}
+                onChange={(event) => update("estimate_minutes", event.target.value)}
+                aria-invalid={Boolean(errors.estimate_minutes)}
+                placeholder="60"
+              />
+            </span>
+          </Field>
           {!editing && (
             <>
               <Field label="Recording status (required)" error={errors.recording_status} wide>
@@ -1070,6 +1100,14 @@ function TaskForm({
                   )}
                 />
               </Field>
+              {assignee && (
+                <AssigneeWorkload
+                  key={assignee.id}
+                  userId={assignee.id}
+                  dueDate={values.due_date}
+                  estimate={errors.estimate_minutes ? null : estimate}
+                />
+              )}
               <div className="production-section-title">
                 <span>Price</span>
                 <small>Saved on this task. Later rate changes never alter it.</small>
@@ -1425,6 +1463,16 @@ function TaskDetail({
         }}
       />
       <StatusProgress status={task.status} />
+      <TaskBlockerEditor
+        blocker={task.blocker}
+        canEdit={!CLOSED_STATUSES.includes(task.status)}
+        endpoint={`/api/company/tasks/${task.id}/blocker`}
+        onSaved={(message) => {
+          onNotice(message);
+          onChanged();
+          void load();
+        }}
+      />
 
       {/* The brief and the finished video come first, the same for everyone (owner request
           2026-12-03: the Admin must see the description, reference link and finished link). */}
@@ -1438,11 +1486,17 @@ function TaskDetail({
         />
       </Panel>
       <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
-        <FinishedVideoFacts url={task.submission_url} status={task.status} />
+        <FinishedVideoFacts
+          url={task.submission_url}
+          status={task.status}
+          versions={task.submission_versions}
+          handoff={task.assets}
+        />
       </Panel>
       {/* Changes asked by the client or the team (owner request 2026-12-08). */}
       <ChangesPanel<AdminTaskDetail>
         changes={task.changes ?? []}
+        submissionVersion={task.submission_version}
         fileBase={`/api/company/tasks/${task.id}/changes`}
         postUrl={task.can_request_changes ? `/api/company/tasks/${task.id}/changes` : null}
         description={
@@ -1466,6 +1520,10 @@ function TaskDetail({
             <div>
               <dt>Due date</dt>
               <dd>{formatDate(task.due_date)}</dd>
+            </div>
+            <div>
+              <dt>Estimated effort</dt>
+              <dd>{task.estimate_minutes != null ? effortLabel(task.estimate_minutes) : "1h default"}</dd>
             </div>
             <div>
               <dt>Assigned to</dt>
@@ -1569,6 +1627,7 @@ function StatusPanel({
         json: {
           status: target,
           note: note.trim(),
+          expected_submission_version: task.submission_version,
           ...(target === "SUBMITTED" ? { submission_url: link.trim() } : {}),
         },
       });
@@ -1921,6 +1980,15 @@ function AssignmentPanel({
             disabled={closed}
           />
         </Field>
+        {!closed && assignee && (
+          <AssigneeWorkload
+            key={assignee}
+            userId={assignee}
+            dueDate={task.due_date ?? ""}
+            estimate={task.estimate_minutes ?? null}
+            taskId={task.id}
+          />
+        )}
         <Field label="Monitor" wide>
           <LooplessSelect
             value={monitor}

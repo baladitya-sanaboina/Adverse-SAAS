@@ -1,6 +1,19 @@
 import type { ReactNode } from "react";
 import { FileSearch } from "lucide-react";
 
+export const applicationStageLabels = {
+  NEW: "New",
+  SHORTLISTED: "Shortlisted",
+  INTERVIEW: "Interview",
+  HIRED: "Hired",
+  REJECTED: "Rejected",
+} as const;
+export type ApplicationStage = keyof typeof applicationStageLabels;
+export const applicationStageOptions = Object.entries(applicationStageLabels).map(([value, label]) => ({
+  value,
+  label,
+}));
+
 type ApplicationContact = {
   id: string;
   reference: string;
@@ -11,6 +24,8 @@ type ApplicationContact = {
   email: string;
   phone: string;
   city: string;
+  stage: ApplicationStage;
+  stage_changed_at: string | null;
 };
 
 type VideoEditorApplication = ApplicationContact & {

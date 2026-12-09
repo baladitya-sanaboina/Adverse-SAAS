@@ -297,8 +297,12 @@ class TaskEvents:
             day = f"{datetime.now(timezone.utc):%d %b %Y}"
             link = _video_link(row)
             review = review_url(row.id)
-            again = row.change_round > 0
-            stamp = f"{(row.submitted_at or datetime.now(timezone.utc)).timestamp():.0f}"
+            again = row.submission_version > 1 or row.change_round > 0
+            stamp = (
+                f"v{row.submission_version}"
+                if row.submission_version
+                else f"{(row.submitted_at or datetime.now(timezone.utc)).timestamp():.0f}"
+            )
             if reminder:
                 subject = f"Reminder: your video is waiting for your review: {row.title}"
                 title = "Your video is waiting for you"
@@ -353,7 +357,10 @@ class TaskEvents:
                 client_user,
                 "video_review_reminder" if reminder else "video_ready_review",
                 [row.client_name, row.title, link or "the link is in your portal", review],
-                buttons=[f"APPROVE:{row.id}", f"CHANGES:{row.id}"],
+                buttons=[
+                    f"APPROVE:{row.id}:{row.submission_version}",
+                    f"CHANGES:{row.id}:{row.submission_version}",
+                ],
                 once_key=f"wa-review:{row.id}:{stamp}:{int(reminder)}",
             )
         except Exception:  # noqa: BLE001 - never block the submission

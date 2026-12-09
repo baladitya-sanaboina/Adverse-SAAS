@@ -8,27 +8,40 @@
  * WhatsApp and mail links open this page with ?task=<id>.
  */
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCheck, ClipboardCheck, ExternalLink, RefreshCw, Undo2 } from "lucide-react";
 import { DashLoading, Panel, PanelHead } from "@/components/dashboard/role-dashboard-ui";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { useLiveRefresh } from "@/lib/realtime";
+import { useMyAccess } from "@/lib/use-my-access";
 import { ChangeRequestForm, ChangeRounds, api, errorText, type TaskChange } from "./changes-panel";
+import { DeliveryLink, WeeklyDeliveryPanel } from "./weekly-delivery-panel";
 import "@/styles/client-portal.css";
 import "@/styles/production.css";
 import "@/styles/reviews.css";
 
+type ReviewVersion = { version: number; url: string | null; approved_at: string | null };
 type ReviewItem = {
   id: string;
   code: string;
   title: string;
   service_name: string;
-  status: "SUBMITTED" | "REVIEW";
+  status: "SUBMITTED" | "REVIEW" | "APPROVED" | "COMPLETED";
   submission_url: string | null;
+  submission_version?: number;
+  submission_versions?: ReviewVersion[];
   submitted_at: string | null;
   change_round: number;
   changes_open: boolean;
   changes: TaskChange[];
+  handoff?: {
+    entry_id: string;
+    caption: string;
+    thumbnail_url: string;
+    instagram_post_url: string;
+    youtube_post_url: string;
+  } | null;
 };
 type ReviewList = { items: ReviewItem[] };
 
@@ -37,6 +50,32 @@ const BASE = "/api/client-portal/reviews";
 function videoLink(url: string | null): string | null {
   const link = (url ?? "").trim();
   return /^https?:\/\//i.test(link) ? link : null;
+}
+
+function ReviewVersions({ item }: { item: ReviewItem }) {
+  if (!item.submission_versions?.length) return null;
+  return (
+    <details className="client-review-versions">
+      <summary>Version history</summary>
+      <ul className="production-list">
+        {item.submission_versions.map((version) => (
+          <li key={version.version}>
+            <div>
+              <strong>
+                V{version.version}
+                {version.approved_at ? " · Approved" : ""}
+              </strong>
+              {videoLink(version.url) ? (
+                <DeliveryLink href={version.url}>Watch this version</DeliveryLink>
+              ) : (
+                <p className="production-muted">No video link</p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 function ReviewsHeader() {
@@ -51,10 +90,13 @@ function ReviewsHeader() {
 }
 
 export function ReviewsPage() {
+  const access = useMyAccess();
+  const canEditPublishing =
+    access["feature.content_calendar"] === "CREATE" || access["feature.content_calendar"] === "EDIT";
   const [data, setData] = useState<ReviewList | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [asking, setAsking] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ id: string; version: number } | null>(null);
   const [approving, setApproving] = useState<ReviewItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
@@ -78,7 +120,7 @@ export function ReviewsPage() {
   }, [load]);
 
   // A new submission or a resubmission shows up without reloading.
-  useLiveRefresh(["task."], () => void load());
+  useLiveRefresh(["task.", "calendar."], () => void load());
 
   useEffect(() => {
     if (!focus || !data) return;
@@ -89,7 +131,13 @@ export function ReviewsPage() {
     setSaving(true);
     setError("");
     try {
-      setData(await api<ReviewList>(`${BASE}/${item.id}/approve`, { method: "POST" }));
+      setData(
+        await api<ReviewList>(`${BASE}/${item.id}/approve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expected_submission_version: item.submission_version ?? 0 }),
+        }),
+      );
       setNotice(`Thank you! “${item.title}” is approved.`);
     } catch (requestError) {
       setError(errorText(requestError, "Unable to approve the video."));
@@ -119,6 +167,8 @@ export function ReviewsPage() {
 
   const waiting = data.items.filter((item) => item.status === "SUBMITTED");
   const changing = data.items.filter((item) => item.status === "REVIEW");
+  const approved = data.items.filter((item) => item.status === "APPROVED" || item.status === "COMPLETED");
+  const startChanges = (item: ReviewItem) => setAsking({ id: item.id, version: item.submission_version ?? 0 });
 
   return (
     <div className="dash-content production-dashboard client-reviews">
@@ -152,6 +202,7 @@ export function ReviewsPage() {
                     <h3>{item.title}</h3>
                     <p>
                       {item.service_name}
+                      {item.submission_version ? ` · V${item.submission_version}` : ""}
                       {item.change_round > 0 ? ` · Updated after round ${item.change_round}` : ""}
                     </p>
                   </div>
@@ -168,7 +219,7 @@ export function ReviewsPage() {
                   <button
                     type="button"
                     className="production-upload"
-                    onClick={() => setAsking(asking === item.id ? null : item.id)}
+                    onClick={() => (asking?.id === item.id ? setAsking(null) : startChanges(item))}
                     disabled={saving}
                   >
                     <Undo2 /> Request changes
@@ -183,12 +234,14 @@ export function ReviewsPage() {
                     Approve
                   </button>
                 </div>
+                <ReviewVersions item={item} />
                 {item.changes.length > 0 && (
                   <ChangeRounds changes={item.changes} fileBase={`${BASE}/${item.id}/changes`} />
                 )}
-                {asking === item.id && (
+                {asking?.id === item.id && (
                   <ChangeRequestForm<ReviewList>
                     postUrl={`${BASE}/${item.id}/changes`}
+                    submissionVersion={asking.version}
                     onCancel={() => setAsking(null)}
                     onSaved={(next) => {
                       setData(next);
@@ -219,10 +272,12 @@ export function ReviewsPage() {
                 </div>
                 <em className="client-review-state changing">Round {item.change_round || 1}</em>
               </div>
+              <ReviewVersions item={item} />
               <ChangeRounds changes={item.changes} fileBase={`${BASE}/${item.id}/changes`} />
-              {asking === item.id ? (
+              {asking?.id === item.id ? (
                 <ChangeRequestForm<ReviewList>
                   postUrl={`${BASE}/${item.id}/changes`}
+                  submissionVersion={asking.version}
                   submitLabel="Add to these changes"
                   onCancel={() => setAsking(null)}
                   onSaved={(next) => {
@@ -233,7 +288,7 @@ export function ReviewsPage() {
                 />
               ) : (
                 <div className="production-inline-actions">
-                  <button type="button" className="production-upload" onClick={() => setAsking(item.id)}>
+                  <button type="button" className="production-upload" onClick={() => startChanges(item)}>
                     <Undo2 /> Add more changes
                   </button>
                 </div>
@@ -243,10 +298,52 @@ export function ReviewsPage() {
         </Panel>
       )}
 
+      <WeeklyDeliveryPanel />
+
+      {approved.length > 0 && (
+        <Panel>
+          <PanelHead eyebrow="FINAL VIDEOS" title="Recently approved" />
+          {approved.map((item) => (
+            <article key={item.id} id={`review-${item.id}`} className="client-review">
+              <div className="client-review-head">
+                <div>
+                  <h3>{item.title}</h3>
+                  <p>
+                    {item.service_name}
+                    {item.submission_version ? ` · V${item.submission_version}` : ""}
+                  </p>
+                </div>
+                <em className="client-review-state">Approved</em>
+              </div>
+              <div className="production-inline-actions">
+                <DeliveryLink href={item.submission_url}>Final video</DeliveryLink>
+                <DeliveryLink href={item.handoff?.thumbnail_url}>Thumbnail</DeliveryLink>
+                <DeliveryLink href={item.handoff?.instagram_post_url}>Instagram post</DeliveryLink>
+                <DeliveryLink href={item.handoff?.youtube_post_url}>YouTube post</DeliveryLink>
+                {item.handoff && canEditPublishing && (
+                  <Link href={`/calendar?entry=${item.handoff.entry_id}`} className="production-upload">
+                    <ExternalLink /> Publishing details
+                  </Link>
+                )}
+              </div>
+              {item.handoff?.caption && <p className="client-review-caption">{item.handoff.caption}</p>}
+              <ReviewVersions item={item} />
+              {item.changes.length > 0 && (
+                <ChangeRounds changes={item.changes} fileBase={`${BASE}/${item.id}/changes`} />
+              )}
+            </article>
+          ))}
+        </Panel>
+      )}
+
       <ConfirmationDialog
         open={approving !== null}
         title="Approve this video?"
-        description={approving ? `“${approving.title}” will be marked as approved and delivered.` : ""}
+        description={
+          approving
+            ? `“${approving.title}”${approving.submission_version ? ` V${approving.submission_version}` : ""} will be marked as approved and delivered.`
+            : ""
+        }
         confirmLabel="Approve"
         loading={saving}
         onCancel={() => setApproving(null)}

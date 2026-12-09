@@ -77,6 +77,21 @@
   list-style: none;
 }
 
+.today-focus-followups {
+  display: block;
+  width: max-content;
+  margin: 0 0 8px auto;
+  color: var(--primary);
+  font-size: 0.65rem;
+  font-weight: 650;
+}
+
+.today-focus-main .today-focus-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
 .today-focus-list a {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr) auto;

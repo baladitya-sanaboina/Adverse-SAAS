@@ -31,6 +31,7 @@ import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog"
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { useLiveRefresh } from "@/lib/realtime";
 import { CalendarSheet, RECORDING_OPTIONS } from "./calendar-sheet";
+import { CalendarPlanDialog } from "@loopless-shared/calendar/calendar-plan-dialog";
 import { MeetingCard, localDay, meetingTime, useMeetings } from "./meetings";
 import { useMyAccess } from "@/lib/use-my-access";
 import "@/styles/content-calendar.css";
@@ -66,6 +67,10 @@ export type CalendarEntry = {
   script_ready: boolean;
   posted_instagram: boolean;
   posted_youtube: boolean;
+  caption?: string;
+  thumbnail_url?: string;
+  instagram_post_url?: string;
+  youtube_post_url?: string;
   edited: boolean;
   edited_manual: boolean;
   script: { file_name: string; size_bytes: number } | null;
@@ -240,6 +245,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
   const recordingWrites = useRef(Promise.resolve());
   const recordingNeedsRefresh = useRef(false);
   const [editor, setEditor] = useState<{ entry: CalendarEntry | null; date: string } | null>(null);
+  const [showPlan, setShowPlan] = useState(false);
 
   const grid = useMemo(() => monthGrid(month), [month]);
   const start = iso(grid[0]);
@@ -308,7 +314,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
 
   // ?entry=<id> (from a notification) opens that entry once it is loaded.
   useEffect(() => {
-    if (!entries) return;
+    if (!entries || !mayEdit || role === "STAFF") return;
     const wanted = new URLSearchParams(window.location.search).get("entry");
     if (!wanted) return;
     const found = entries.find((item) => item.id === wanted);
@@ -319,7 +325,7 @@ export function ContentCalendarPage({ role }: { role: Role }) {
       }, 0);
       return () => window.clearTimeout(timer);
     }
-  }, [entries]);
+  }, [entries, mayEdit, role]);
 
   const shown = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -603,6 +609,11 @@ export function ContentCalendarPage({ role }: { role: Role }) {
                   <CalendarDays /> Month
                 </button>
               </div>
+              {canCreate && view === "sheet" && (
+                <button type="button" className="cal-btn" onClick={() => setShowPlan(true)}>
+                  <ClipboardPlus /> Bulk plan
+                </button>
+              )}
               {canCreate && (
                 <button
                   type="button"
@@ -859,6 +870,22 @@ export function ContentCalendarPage({ role }: { role: Role }) {
         </section>
       </div>
 
+      {showPlan && (
+        <CalendarPlanDialog
+          role={role}
+          base={base}
+          clients={staff ? clients.filter((item) => createClients.has(item.id)) : clients}
+          defaultClient={!staff || createClients.has(clientFilter) ? clientFilter : ""}
+          initialDate={selectedDay}
+          send={send}
+          onClose={() => setShowPlan(false)}
+          onSaved={(count) => {
+            setShowPlan(false);
+            setNotice(`${count} ${count === 1 ? "video" : "videos"} added to the calendar with linked tasks.`);
+            void load();
+          }}
+        />
+      )}
       {editor && (
         <EntryDialog
           role={role}
@@ -1018,6 +1045,16 @@ function EntryCard({
             <FileText /> PDF
           </a>
         )}
+        {entry.instagram_post_url && (
+          <a href={entry.instagram_post_url} target="_blank" rel="noreferrer">
+            <ExternalLink /> Instagram post
+          </a>
+        )}
+        {entry.youtube_post_url && (
+          <a href={entry.youtube_post_url} target="_blank" rel="noreferrer">
+            <ExternalLink /> YouTube post
+          </a>
+        )}
         {entry.task ? (
           <TaskBadge task={entry.task} role={role} />
         ) : role === "ADMIN" && !entry.no_post ? (
@@ -1063,6 +1100,10 @@ function EntryDialog({
     script_url: entry?.script_url ?? "",
     pdf_url: entry?.pdf_url ?? "",
     notes: entry?.notes ?? "",
+    caption: entry?.caption ?? "",
+    thumbnail_url: entry?.thumbnail_url ?? "",
+    instagram_post_url: entry?.instagram_post_url ?? "",
+    youtube_post_url: entry?.youtube_post_url ?? "",
     no_post: entry?.no_post ?? false,
     recordingStatus: "",
     priority: "",
@@ -1095,6 +1136,7 @@ function EntryDialog({
   // A client can remove a video until it is delivered (owner rule 2026-11-28); its task is
   // cancelled with it.
   const delivered = entry?.task != null && ["APPROVED", "COMPLETED"].includes(entry.task.status);
+  const approvedUrl = delivered ? entry.task?.delivered_url : null;
   const canDelete = allowDelete && (role === "CLIENT" ? !delivered : !locked);
 
   useEffect(() => {
@@ -1124,10 +1166,15 @@ function EntryDialog({
       };
       if (entry) {
         const serviceChanged = !form.no_post && form.service_id && form.service_id !== entry.service?.id;
+        const publishing = Object.fromEntries(
+          (["caption", "thumbnail_url", "instagram_post_url", "youtube_post_url"] as const)
+            .filter((key) => form[key].trim() !== (entry[key] ?? ""))
+            .map((key) => [key, form[key].trim()]),
+        );
         onSaved(
           await send<CalendarEntry>(
             `${base}/${entry.id}`,
-            json("PATCH", { ...payload, ...(serviceChanged ? { service_id: form.service_id } : {}) }),
+            json("PATCH", { ...payload, ...publishing, ...(serviceChanged ? { service_id: form.service_id } : {}) }),
           ),
           "Entry saved.",
         );
@@ -1377,6 +1424,45 @@ function EntryDialog({
                 )}
               </div>
             </div>
+          )}
+
+          {entry && !form.no_post && (
+            <>
+              <div className="cal-field wide">
+                <strong>Publishing handoff</strong>
+                {approvedUrl && /^https?:\/\//i.test(approvedUrl) && (
+                  <a href={approvedUrl} target="_blank" rel="noreferrer" className="cal-ref">
+                    <ExternalLink /> Open approved video
+                  </a>
+                )}
+              </div>
+              <label className="cal-field wide">
+                <span>Caption</span>
+                <textarea
+                  rows={3}
+                  maxLength={2200}
+                  value={form.caption}
+                  onChange={(event) => setForm((current) => ({ ...current, caption: event.target.value }))}
+                />
+              </label>
+              {(
+                [
+                  ["thumbnail_url", "Thumbnail link"],
+                  ["instagram_post_url", "Instagram post URL"],
+                  ["youtube_post_url", "YouTube post URL"],
+                ] as const
+              ).map(([key, label]) => (
+                <label className="cal-field" key={key}>
+                  <span>{label}</span>
+                  <input
+                    type="url"
+                    maxLength={1000}
+                    value={form[key]}
+                    onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))}
+                  />
+                </label>
+              ))}
+            </>
           )}
 
           <footer>

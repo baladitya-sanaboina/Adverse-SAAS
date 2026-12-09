@@ -4,8 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, FileSearch, RefreshCw } from "lucide-react";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
-import { ApplicationDetails, formatApplicationDate, type Application } from "./application-details";
+import {
+  ApplicationDetails,
+  applicationStageLabels,
+  formatApplicationDate,
+  type Application,
+} from "./application-details";
 import { ApplicationFilters, emptyApplicationFilters, type ApplicationFilter } from "./application-filters";
+import { ApplicationWorkflow } from "./application-workflow";
 import "@/styles/employee-directory.css";
 import "../styles/applications.css";
 import { Toast } from "../feedback/toast";
@@ -223,6 +229,33 @@ export function ApplicationsPage({
               )}
             </div>
             <div className="application-page-body">
+              <ApplicationWorkflow
+                key={openApplication.id}
+                application={openApplication}
+                apiBase={apiBase}
+                canManage={canDelete}
+                canInvite={apiBase === "/api/company/applications"}
+                onSaved={(saved) => {
+                  setNotice(`Hiring stage updated to ${applicationStageLabels[saved.stage]}.`);
+                  if (filters.stage && filters.stage !== saved.stage) {
+                    if (data && data.items.length === 1 && page > 1) changePage(page - 1);
+                    else setExpandedId(null);
+                    refresh();
+                    return;
+                  }
+                  setResult((previous) =>
+                    previous?.key === resultKey && previous.data
+                      ? {
+                          ...previous,
+                          data: {
+                            ...previous.data,
+                            items: previous.data.items.map((item) => (item.id === saved.id ? saved : item)),
+                          },
+                        }
+                      : previous,
+                  );
+                }}
+              />
               <ApplicationDetails application={openApplication} />
             </div>
           </section>
@@ -333,6 +366,9 @@ export function ApplicationsPage({
                                 <strong title={application.name}>{application.name}</strong>
                                 <small title={application.email}>{application.email}</small>
                                 <small>{application.phone}</small>
+                                <small className="application-stage-label">
+                                  {applicationStageLabels[application.stage]}
+                                </small>
                                 {!opening && <small>{application.opening_title}</small>}
                               </span>
                             </div>

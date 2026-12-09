@@ -13,6 +13,25 @@
   font-size: 0.7rem;
   font-weight: 700;
 }
+.client-review-versions {
+  color: var(--foreground);
+  padding: 8px 0;
+  font-size: 0.75rem;
+}
+.client-review-versions summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.client-review-versions ul {
+  margin-top: 8px;
+}
+.client-review-caption {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.client-reviews .production-upload[aria-pressed="true"] {
+  border-color: var(--primary);
+}
 .client-reviews .management-field > .production-hint {
   color: var(--muted);
   font-size: 0.61rem;

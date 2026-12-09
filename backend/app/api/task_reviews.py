@@ -7,17 +7,19 @@ Each note: text, where in the video, a voice note and a screenshot (multipart fo
 note and screenshot are downloaded from .../changes/{change id}/voice|image.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Body, File, Form, UploadFile
 from fastapi.responses import FileResponse
 
 from app.middleware.authentication import AuthenticatedContext
 from app.schemas.authentication import AuthContext
 from app.schemas.production import (
     AdminTaskDetailResponse,
+    ClientReviewApproval,
     ClientReviewListResponse,
+    ClientWeeklyDelivery,
     WorkerTaskDetailResponse,
 )
 from app.schemas.registration import ErrorResponse
@@ -45,11 +47,12 @@ def _change(
     voice: UploadFile | None,
     seconds: int | None,
     image: UploadFile | None,
+    submission_version: int | None,
 ) -> ChangeInput:
     # Browsers send an empty file part when nothing was chosen.
     voice = voice if voice is not None and voice.filename else None
     image = image if image is not None and image.filename else None
-    return ChangeInput(body, video_timestamp or None, voice, seconds, image)
+    return ChangeInput(body, video_timestamp or None, voice, seconds, image, submission_version)
 
 
 def _file(context: AuthContext, task_id: UUID, change_id: UUID, kind: str) -> FileResponse:
@@ -76,8 +79,9 @@ def admin_request_changes(
     voice_seconds: int | None = Form(None),
     voice: UploadFile | None = File(None),
     image: UploadFile | None = File(None),
+    submission_version: Annotated[int | None, Form(ge=0)] = None,
 ) -> AdminTaskDetailResponse:
-    change = _change(body, video_timestamp, voice, voice_seconds, image)
+    change = _change(body, video_timestamp, voice, voice_seconds, image, submission_version)
     task_review_service.request_changes_admin(context, task_id, change)
     return task_service.get_task(context, task_id)
 
@@ -105,8 +109,9 @@ def staff_request_changes(
     voice_seconds: int | None = Form(None),
     voice: UploadFile | None = File(None),
     image: UploadFile | None = File(None),
+    submission_version: Annotated[int | None, Form(ge=0)] = None,
 ) -> WorkerTaskDetailResponse:
-    change = _change(body, video_timestamp, voice, voice_seconds, image)
+    change = _change(body, video_timestamp, voice, voice_seconds, image, submission_version)
     task_review_service.request_changes_worker(context, task_id, change)
     return task_service.get_worker_task(context, task_id)
 
@@ -130,14 +135,32 @@ def client_reviews(context: AuthenticatedContext) -> ClientReviewListResponse:
     return task_review_service.client_reviews(context)
 
 
+@client_router.get(
+    "/weekly",
+    response_model=ClientWeeklyDelivery,
+    summary="My weekly delivery and publication summary",
+    responses=ERRORS,
+)
+def client_weekly_delivery(
+    context: AuthenticatedContext, previous: bool = False
+) -> ClientWeeklyDelivery:
+    return task_review_service.weekly_delivery(context, previous)
+
+
 @client_router.post(
     "/{task_id}/approve",
     response_model=ClientReviewListResponse,
     summary="Approve my video",
     responses=ERRORS,
 )
-def client_approve(task_id: UUID, context: AuthenticatedContext) -> ClientReviewListResponse:
-    task_review_service.approve_client(context, task_id)
+def client_approve(
+    task_id: UUID,
+    context: AuthenticatedContext,
+    approval: Annotated[ClientReviewApproval | None, Body()] = None,
+) -> ClientReviewListResponse:
+    task_review_service.approve_client(
+        context, task_id, approval.expected_submission_version if approval else None
+    )
     return task_review_service.client_reviews(context)
 
 
@@ -155,8 +178,9 @@ def client_request_changes(
     voice_seconds: int | None = Form(None),
     voice: UploadFile | None = File(None),
     image: UploadFile | None = File(None),
+    submission_version: Annotated[int | None, Form(ge=0)] = None,
 ) -> ClientReviewListResponse:
-    change = _change(body, video_timestamp, voice, voice_seconds, image)
+    change = _change(body, video_timestamp, voice, voice_seconds, image, submission_version)
     task_review_service.request_changes_client(context, task_id, change)
     return task_review_service.client_reviews(context)
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { agendaReturnPath } from "@loopless-shared/agenda/interview-link";
+
 import { CallManager } from "@loopless-shared/chat/call-manager";
 import { TopbarStatus } from "@loopless-shared/chat/topbar-status";
 import { ChatLauncher } from "@loopless-shared/chat/chat-launcher";
@@ -355,7 +357,10 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
         if (active) setCurrentUser(user);
       })
       .catch(() => {
-        if (active) router.replace("/login");
+        if (!active) return;
+        const { pathname, searchParams } = new URL(window.location.href);
+        const next = agendaReturnPath(pathname, searchParams);
+        router.replace(next ? `/login?${new URLSearchParams({ next })}` : "/login");
       })
       .finally(() => {
         if (active) setAuthLoading(false);

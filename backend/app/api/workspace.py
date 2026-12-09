@@ -16,6 +16,7 @@ from app.schemas.production import (
     ClientWorkspaceSummaryResponse,
     EmployeeSalaryResponse,
     ManagerEarningsResponse,
+    TaskBlockerUpdate,
     TaskCommentRequest,
     TaskCommentResponse,
     TaskFileResponse,
@@ -62,6 +63,14 @@ def dashboard(context: AuthenticatedContext) -> WorkspaceDashboardResponse:
 )
 def performance(context: AuthenticatedContext) -> MyPerformanceResponse:
     return dashboard_insights_service.my_performance(context)
+
+
+@router.patch("/tasks/{task_id}/blocker", status_code=204, responses=ERRORS)
+def set_my_task_blocker(
+    task_id: UUID, request: TaskBlockerUpdate, context: AuthenticatedContext
+) -> Response:
+    task_service.set_blocker(context, task_id, request, admin=False)
+    return Response(status_code=204)
 
 
 @router.get(

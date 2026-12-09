@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { applicationReturnPath } from "@/lib/application-link";
+import { adminWorkflowReturnPath } from "@/lib/application-link";
 
 export function proxy(request: NextRequest) {
   if (!request.cookies.get("loopless_admin_access")?.value) {
     const login = new URL("/login", request.url);
     const { pathname, searchParams } = request.nextUrl;
-    login.searchParams.set("next", applicationReturnPath(pathname, searchParams.get("search")) ?? pathname);
+    login.searchParams.set("next", adminWorkflowReturnPath(pathname, searchParams) ?? pathname);
     return NextResponse.redirect(login);
   }
   return NextResponse.next();

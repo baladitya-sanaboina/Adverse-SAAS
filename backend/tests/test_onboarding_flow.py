@@ -162,22 +162,22 @@ class OnboardingMailTemplateTest(unittest.TestCase):
         self.assertIn("Asha Admin", html)
         self.assertIn("adverse-email-logo-white.png", html)
 
-    def test_welcome_mail_shows_the_password_only_when_given(self) -> None:
-        common: dict[str, Any] = {
-            "name": "Ravi Kumar",
-            "audience": "MANAGER",
-            "company": "Adverse",
-            "login_url": "https://manager.adverseindia.com/login",
-            "username": "ravi@adverseindia.com",
-            "signer_name": "Asha Admin",
-            "signer_title": "Admin",
-        }
-        with_password = render_welcome_mail(password="Str0ng!Passw0rd", **common)
-        self.assertIn("Str0ng!Passw0rd", with_password)
-        self.assertIn("https://manager.adverseindia.com/login", with_password)
-        without = render_welcome_mail(password=None, **common)
-        self.assertNotIn("Str0ng!Passw0rd", without)
-        self.assertIn("never shown here", without)
+    def test_welcome_mail_shows_sign_in_and_recovery_details(self) -> None:
+        html = render_welcome_mail(
+            name="Ravi Kumar",
+            audience="MANAGER",
+            company="Adverse",
+            login_url="https://manager.adverseindia.com/login",
+            username="ravi@adverseindia.com",
+            signer_name="Asha Admin",
+            signer_title="Admin",
+            has_attachments=True,
+        )
+        self.assertIn("https://manager.adverseindia.com/login", html)
+        self.assertIn("ravi@adverseindia.com", html)
+        self.assertIn("Forgot password", html)
+        self.assertIn("signed documents are attached", html)
+        self.assertNotIn(">Password<", html)
 
 
 @patch.object(OnboardingService, "_send_onboarding", lambda *args, **kwargs: None)

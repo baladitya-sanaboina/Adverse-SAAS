@@ -1,0 +1,17 @@
+[Unit]
+Description=Encrypted off-server backup of Adverse files and PostgreSQL
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=adverse
+Group=adverse
+UMask=0077
+StateDirectory=adverse-offsite-backup
+StateDirectoryMode=0700
+CacheDirectory=adverse-offsite-backup
+CacheDirectoryMode=0700
+Environment=RESTIC_CACHE_DIR=/var/cache/adverse-offsite-backup
+EnvironmentFile=/etc/adverse/offsite-backup.env
+ExecStart=/bin/bash /opt/adverse/current/scripts/production/backup_offsite.sh

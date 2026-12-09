@@ -37,6 +37,7 @@ class DraftValues(BaseModel):
     priority: str = "MEDIUM"
     due_date: str = ""
     recording_status: Literal["", "recorded", "unrecorded"] = ""
+    estimate_minutes: str = Field(default="", max_length=12)
     assignee_user_id: str = ""
     monitor_user_id: str = ""
     client_price: str = ""

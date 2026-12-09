@@ -339,13 +339,9 @@ class EmailService:
         company_name: str,
         login_email: str,
         login_url: str,
-        password: str | None = None,
         gmail_login: str | None = None,
     ) -> None:
-        """The welcome mail to their Gmail once the account is set up (owner request
-        2026-11-19): the internal login the admin gave them and, when given, the password they
-        chose, so they can sign in straight away. gmail_login: clients also sign in with their
-        Gmail, so it is shown as the login and the internal address as their Adverse ID."""
+        """Confirm account setup with the sign-in link and the user's login address."""
         message = EmailMessage()
         message["Subject"] = f"Welcome to {company_name}: your Adverse login"
         message["From"] = settings.smtp_from_email or settings.smtp_username
@@ -355,29 +351,29 @@ class EmailService:
             lines += [f"Login: {gmail_login} (or your Adverse ID)", f"Adverse ID: {login_email}"]
         else:
             lines.append(f"Login: {login_email}")
-        if password:
-            lines.append(f"Password: {password}")
         lines += [
             "",
             f"Sign in at {login_url}",
             "",
-            "Keep this mail private. You can change your password anytime from your profile;"
-            " if you forget it, use Forgot password and the code comes to this Gmail.",
+            "Use the password you chose during setup. "
+            "Choose Forgot password on the sign-in page if you need to reset it.",
         ]
         message.set_content("\n".join(lines))
         details = (
             [("Login", gmail_login), ("Adverse ID", login_email)]
             if gmail_login
             else [("Login", login_email)]
-        ) + ([("Password", password)] if password else [])
+        )
         message.add_alternative(
             branded_email_html(
                 eyebrow="Welcome",
                 title=f"Welcome to {company_name}",
                 description=(
-                    "Your account is ready. Sign in with your Gmail or your Adverse ID."
+                    "Your account is ready. Sign in with your Gmail or your Adverse ID. "
+                    "Choose Forgot password on the sign-in page if you need to reset it."
                     if gmail_login
-                    else "Your account is ready. Sign in with the details below."
+                    else "Your account is ready. Sign in with the password you chose during setup. "
+                    "Choose Forgot password on the sign-in page if you need to reset it."
                 ),
                 action_label="Sign in to Adverse",
                 action_url=login_url,

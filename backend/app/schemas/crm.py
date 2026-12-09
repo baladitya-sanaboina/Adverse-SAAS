@@ -11,7 +11,17 @@ OpportunityStage = Literal["NEW", "QUALIFIED", "PROPOSAL", "NEGOTIATION", "WON",
 OpportunityStatus = Literal["OPEN", "CLOSED"]
 
 
-class LeadCreate(BaseModel):
+class FollowUpFields(BaseModel):
+    next_action: str | None = Field(default=None, max_length=240)
+    follow_up_on: date | None = None
+
+    @field_validator("next_action")
+    @classmethod
+    def normalize_next_action(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+
+class LeadCreate(FollowUpFields):
     name: str = Field(min_length=2, max_length=160)
     company_name: str = Field(default="", max_length=160)
     email: EmailStr | None = None
@@ -42,7 +52,7 @@ class LeadCreate(BaseModel):
         return str(value).lower() if value is not None else None
 
 
-class LeadUpdate(BaseModel):
+class LeadUpdate(FollowUpFields):
     name: str | None = Field(default=None, min_length=2, max_length=160)
     company_name: str | None = Field(default=None, max_length=160)
     email: EmailStr | None = None
@@ -83,7 +93,7 @@ class LeadUpdate(BaseModel):
         return self
 
 
-class LeadResponse(BaseModel):
+class LeadResponse(FollowUpFields):
     id: UUID
     company_id: UUID
     client_id: UUID | None
@@ -105,6 +115,7 @@ class LeadListFilters(BaseModel):
     status: LeadStatus | None = None
     source: LeadSource | None = None
     owner_id: UUID | None = None
+    follow_up_due: bool = False
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
 
@@ -117,7 +128,7 @@ class LeadListResponse(BaseModel):
     total_pages: int
 
 
-class OpportunityCreate(BaseModel):
+class OpportunityCreate(FollowUpFields):
     name: str = Field(min_length=2, max_length=180)
     description: str = Field(default="", max_length=3000)
     value: Decimal = Field(default=Decimal("0"), ge=0, max_digits=18, decimal_places=2)
@@ -148,7 +159,7 @@ class OpportunityCreate(BaseModel):
         return value.upper()
 
 
-class OpportunityUpdate(BaseModel):
+class OpportunityUpdate(FollowUpFields):
     name: str | None = Field(default=None, min_length=2, max_length=180)
     description: str | None = Field(default=None, max_length=3000)
     value: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)
@@ -191,7 +202,7 @@ class OpportunityUpdate(BaseModel):
         return self
 
 
-class OpportunityResponse(BaseModel):
+class OpportunityResponse(FollowUpFields):
     id: UUID
     company_id: UUID
     client_id: UUID
@@ -217,6 +228,7 @@ class OpportunityListFilters(BaseModel):
     owner_id: UUID | None = None
     client_id: UUID | None = None
     lead_id: UUID | None = None
+    follow_up_due: bool = False
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
 

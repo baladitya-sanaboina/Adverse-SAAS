@@ -68,7 +68,7 @@ type Department = { id: string; name: string; status: string };
 const roleLabel = (roleCode: InvitationRoleCode) =>
   roleOptions.find((option) => option.value === roleCode)?.label ?? "User";
 
-export function InvitationsPage() {
+export function InvitationsPage({ candidateId }: { candidateId?: string }) {
   const [items, setItems] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -90,6 +90,7 @@ export function InvitationsPage() {
   const staffRole = roleCode !== "COMPANY_CLIENT";
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [candidateError, setCandidateError] = useState("");
   const [action, setAction] = useState<{ item: Invitation; type: "resend" | "revoke" } | null>(null);
 
   const load = useCallback(async () => {
@@ -111,6 +112,45 @@ export function InvitationsPage() {
     const timer = window.setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!candidateId || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(candidateId)) return;
+    const controller = new AbortController();
+    const endpoint = `/api/company/applications/${encodeURIComponent(candidateId)}`;
+    async function prefillCandidate() {
+      try {
+        const response = await fetch(endpoint, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("This hiring application is unavailable.");
+        const candidate = (await response.json()) as {
+          stage: string;
+          name: string;
+          email: string;
+          phone: string;
+          opening_title: string;
+        };
+        if (candidate.stage !== "HIRED")
+          throw new Error("Move this application to Hired in Careers before preparing its invitation.");
+        if (controller.signal.aborted) return;
+        setCandidateError("");
+        setRoleCode("COMPANY_EMPLOYEE");
+        setName(candidate.name);
+        setEmail(suggestLogin(candidate.name));
+        setNotificationEmail(candidate.email);
+        setPhone(candidate.phone);
+        setDesignation(candidate.opening_title);
+        setOpen(true);
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setCandidateError(reason instanceof Error ? reason.message : "Unable to load the hiring application.");
+        }
+      }
+    }
+    void prefillCandidate();
+    return () => controller.abort();
+  }, [candidateId]);
 
   // Departments for the invite form (employees and managers).
   useEffect(() => {
@@ -246,6 +286,11 @@ export function InvitationsPage() {
           </header>
           <Toast message={notice} onClose={() => setNotice("")} />
           {error && <div className="invite-error">{error}</div>}
+          {candidateError && (
+            <div className="invite-error" role="alert">
+              {candidateError}
+            </div>
+          )}
           {loading ? (
             <div className="invite-state">
               <i className="registration-spinner" /> Loading invitations…

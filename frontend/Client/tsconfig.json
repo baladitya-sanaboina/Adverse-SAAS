@@ -25,7 +25,8 @@
     "paths": {
       "@/*": [
         "./*"
-      ]
+      ],
+      "@loopless-shared/*": ["../shared/*", "./_shared/*"]
     }
   },
   "include": [

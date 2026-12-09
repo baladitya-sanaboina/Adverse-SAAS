@@ -190,7 +190,7 @@ class Claimed:
 
 # The handler for the client's Approve / Request changes buttons, set by the review service so
 # this module does not import task code. Arguments: phone, action, task id.
-ButtonHandler = Callable[[str, str, UUID], str | None]
+ButtonHandler = Callable[[str, str, UUID, int | None], str | None]
 
 
 class WhatsAppService:
@@ -613,14 +613,16 @@ class WhatsAppService:
         elif message.get("type") == "interactive":
             reply = (message.get("interactive") or {}).get("button_reply") or {}
             payload = str(reply.get("id") or "")
-        action, _, task = payload.partition(":")
+        action, _, task_and_version = payload.partition(":")
         if action not in ("APPROVE", "CHANGES") or self.button_handler is None:
             return
+        task, separator, version = task_and_version.partition(":")
         try:
             task_id = UUID(task)
+            submission_version = int(version) if separator else None
         except ValueError:
             return
-        reply_text = self.button_handler(phone, action, task_id)
+        reply_text = self.button_handler(phone, action, task_id, submission_version)
         if reply_text:
             self.send_text(phone, reply_text)
 

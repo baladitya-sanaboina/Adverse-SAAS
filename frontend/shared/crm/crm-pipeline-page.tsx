@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BadgeIndianRupee,
   BriefcaseBusiness,
   Building2,
+  CalendarClock,
   CircleDollarSign,
   Columns3,
   ContactRound,
@@ -30,6 +32,7 @@ import { LooplessSelect } from "@/components/foundation/loopless-select";
 import type { CurrentUser } from "@/lib/auth/types";
 import type {
   CrmInitialEntity,
+  CrmFollowUp,
   CrmOptions,
   Lead,
   LeadSource,
@@ -41,7 +44,7 @@ import type {
 import "@loopless-shared/styles/crm-pipeline.css";
 import { PhoneInput } from "../forms/phone-input";
 
-type WorkspaceView = "pipeline" | "leads" | "opportunities";
+type WorkspaceView = "pipeline" | "leads" | "opportunities" | "follow_ups";
 type PipelineLayout = "board" | "list";
 type PipelineColumnKey = "NEW" | "CONTACTED" | "QUALIFIED" | "PROPOSAL" | "NEGOTIATION" | "WON" | "LOST";
 type DraggedPipelineRecord = { kind: "lead"; id: string } | { kind: "opportunity"; id: string };
@@ -53,7 +56,8 @@ type EditorMode =
   | "opportunity-create"
   | "opportunity-view"
   | "opportunity-edit";
-type LeadForm = {
+type FollowUpForm = { next_action: string; follow_up_on: string };
+type LeadForm = FollowUpForm & {
   name: string;
   company_name: string;
   email: string;
@@ -64,7 +68,7 @@ type LeadForm = {
   client_id: string;
   notes: string;
 };
-type OpportunityForm = {
+type OpportunityForm = FollowUpForm & {
   name: string;
   description: string;
   value: string;
@@ -99,6 +103,8 @@ const emptyLead: LeadForm = {
   owner_id: "",
   client_id: "",
   notes: "",
+  next_action: "",
+  follow_up_on: "",
 };
 const emptyOpportunity: OpportunityForm = {
   name: "",
@@ -110,7 +116,12 @@ const emptyOpportunity: OpportunityForm = {
   client_id: "",
   lead_id: "",
   expected_close_date: "",
+  next_action: "",
+  follow_up_on: "",
 };
+
+const followUpDate = (value: string | null) =>
+  value ? new Date(`${value}T00:00:00`).toLocaleDateString("en-IN", { dateStyle: "medium" }) : "No follow-up date";
 
 function titleCase(value: string) {
   return value
@@ -177,9 +188,15 @@ function PermissionDenied({ message }: { message: string }) {
   );
 }
 
-export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialEntity }) {
+export function CrmPipelinePage({
+  initialEntity,
+  showFollowUps = false,
+}: {
+  initialEntity?: CrmInitialEntity;
+  showFollowUps?: boolean;
+}) {
   const router = useRouter();
-  const [view, setView] = useState<WorkspaceView>("pipeline");
+  const [view, setView] = useState<WorkspaceView>(showFollowUps ? "follow_ups" : "pipeline");
   const [pipelineLayout, setPipelineLayout] = useState<PipelineLayout>("board");
   const [mode, setMode] = useState<EditorMode>(
     initialEntity?.type === "lead"
@@ -231,8 +248,9 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
     const params = new URLSearchParams({ page: String(view === "pipeline" ? 1 : leadPage), page_size: String(size) });
     if (search.trim()) params.set("search", search.trim());
     if (owner) params.set("owner_id", owner);
-    if (leadSource) params.set("source", leadSource);
+    if (leadSource && view !== "follow_ups") params.set("source", leadSource);
     if (leadStatus) params.set("status", leadStatus);
+    if (view === "follow_ups") params.set("follow_up_due", "true");
     return params.toString();
   }, [leadPage, leadSource, leadStatus, owner, search, view]);
   const buildOpportunityQuery = useCallback(() => {
@@ -245,6 +263,7 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
     if (owner) params.set("owner_id", owner);
     if (opportunityStage) params.set("stage", opportunityStage);
     if (opportunityStatus) params.set("status", opportunityStatus);
+    if (view === "follow_ups") params.set("follow_up_due", "true");
     return params.toString();
   }, [opportunityPage, opportunityStage, opportunityStatus, owner, search, view]);
 
@@ -325,6 +344,8 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
       owner_id: record.owner_id,
       client_id: record.client_id ?? "",
       notes: record.notes,
+      next_action: record.next_action ?? "",
+      follow_up_on: record.follow_up_on ?? "",
     };
   }
 
@@ -339,6 +360,8 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
       client_id: record.client_id,
       lead_id: record.lead_id ?? "",
       expected_close_date: record.expected_close_date ?? "",
+      next_action: record.next_action ?? "",
+      follow_up_on: record.follow_up_on ?? "",
     };
   }
 
@@ -374,6 +397,8 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
       client_id: lead?.client_id ?? "",
       lead_id: lead?.id ?? "",
       stage: preferredStage,
+      next_action: lead?.next_action ?? "",
+      follow_up_on: lead?.follow_up_on ?? "",
     });
     setSelectedOpportunity(null);
     setFieldErrors({});
@@ -384,7 +409,7 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
 
   function openLead(record: Lead, edit = false) {
     if (!edit) {
-      router.push(`/crm/leads/${record.id}`);
+      router.push(`/crm/leads/${record.id}${view === "follow_ups" ? "?view=follow-ups" : ""}`);
       return;
     }
     setSelectedLead(record);
@@ -396,7 +421,7 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
 
   function openOpportunity(record: Opportunity, edit = false) {
     if (!edit) {
-      router.push(`/crm/opportunities/${record.id}`);
+      router.push(`/crm/opportunities/${record.id}${view === "follow_ups" ? "?view=follow-ups" : ""}`);
       return;
     }
     setSelectedOpportunity(record);
@@ -408,7 +433,7 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
 
   function backToPipeline() {
     if (initialEntity) {
-      router.push("/crm");
+      router.push(showFollowUps ? "/crm?view=follow-ups" : "/crm");
       return;
     }
     setMode("browse");
@@ -484,6 +509,8 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
           owner_id: leadForm.owner_id,
           client_id: leadForm.client_id || null,
           notes: leadForm.notes.trim(),
+          next_action: leadForm.next_action.trim() || null,
+          follow_up_on: leadForm.follow_up_on || null,
         }),
       });
       setNotice(`Lead ${editing ? "updated" : "created"} successfully.`);
@@ -526,6 +553,8 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
             client_id: opportunityForm.client_id,
             lead_id: opportunityForm.lead_id || null,
             expected_close_date: opportunityForm.expected_close_date || null,
+            next_action: opportunityForm.next_action.trim() || null,
+            follow_up_on: opportunityForm.follow_up_on || null,
           }),
         },
       );
@@ -683,6 +712,7 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
             <OpportunityDetail
               opportunity={selectedOpportunity}
               canEdit={canEdit}
+              canOnboard={currentUser?.role.code === "COMPANY_ADMIN"}
               onEdit={() => setMode("opportunity-edit")}
             />
           ) : (
@@ -716,37 +746,42 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
       <div className="dash-content crm-page">
         {notice && <div className="crm-banner success">{notice}</div>}
         {error && <div className="crm-banner error">{error}</div>}
-        <section className="crm-summary">
-          <article>
-            <ContactRound />
-            <span>Open leads</span>
-            <strong>
-              {(leads?.items ?? []).filter((item) => !["LOST", "CONVERTED"].includes(item.status)).length}
-            </strong>
-          </article>
-          <article>
-            <BriefcaseBusiness />
-            <span>Open opportunities</span>
-            <strong>{(opportunities?.items ?? []).filter((item) => item.status === "OPEN").length}</strong>
-          </article>
-          <article>
-            <BadgeIndianRupee />
-            <span>Pipeline value</span>
-            <strong>
-              {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(
-                pipelineValue,
-              )}
-            </strong>
-          </article>
-        </section>
+        {view !== "follow_ups" && (
+          <section className="crm-summary">
+            <article>
+              <ContactRound />
+              <span>Open leads</span>
+              <strong>
+                {(leads?.items ?? []).filter((item) => !["LOST", "CONVERTED"].includes(item.status)).length}
+              </strong>
+            </article>
+            <article>
+              <BriefcaseBusiness />
+              <span>Open opportunities</span>
+              <strong>{(opportunities?.items ?? []).filter((item) => item.status === "OPEN").length}</strong>
+            </article>
+            <article>
+              <BadgeIndianRupee />
+              <span>Pipeline value</span>
+              <strong>
+                {new Intl.NumberFormat("en-IN", {
+                  style: "currency",
+                  currency: "INR",
+                  maximumFractionDigits: 0,
+                }).format(pipelineValue)}
+              </strong>
+            </article>
+          </section>
+        )}
 
         <section className="crm-workspace">
           <header className="crm-toolbar">
             <div className="crm-view-tabs" aria-label="CRM views">
-              {(["pipeline", "leads", "opportunities"] as WorkspaceView[]).map((item) => (
+              {(["pipeline", "leads", "opportunities", "follow_ups"] as WorkspaceView[]).map((item) => (
                 <button
                   type="button"
                   className={view === item ? "active" : ""}
+                  aria-pressed={view === item}
                   onClick={() => switchView(item)}
                   key={item}
                 >
@@ -813,7 +848,7 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
               }}
               ariaLabel="Filter by owner"
             />
-            {view !== "opportunities" && (
+            {(view === "pipeline" || view === "leads") && (
               <LooplessSelect
                 value={leadSource}
                 options={[
@@ -887,6 +922,17 @@ export function CrmPipelinePage({ initialEntity }: { initialEntity?: CrmInitialE
             </div>
           ) : currentUser && !canView ? (
             <PermissionDenied message="CRM VIEW permission is required." />
+          ) : view === "follow_ups" ? (
+            <div className="crm-followup-queue">
+              <FollowUpList label="Leads" records={leads} canEdit={canEdit} onOpen={openLead} setPage={setLeadPage} />
+              <FollowUpList
+                label="Opportunities"
+                records={opportunities}
+                canEdit={canEdit}
+                onOpen={openOpportunity}
+                setPage={setOpportunityPage}
+              />
+            </div>
           ) : view === "pipeline" && pipelineLayout === "board" ? (
             <PipelineBoard
               leads={leads?.items ?? []}
@@ -1415,6 +1461,67 @@ function OpportunityList({
   );
 }
 
+function FollowUpList<T extends Lead | Opportunity>({
+  label,
+  records,
+  canEdit,
+  onOpen,
+  setPage,
+}: {
+  label: string;
+  records: Paged<T> | null;
+  canEdit: boolean;
+  onOpen: (item: T, edit?: boolean) => void;
+  setPage: (page: number) => void;
+}) {
+  return (
+    <section aria-label={`${label} due for follow-up`}>
+      <h2>{label}</h2>
+      {records?.items.length ? (
+        <>
+          <div className="crm-table crm-followup-table" role="table" aria-label={`${label} follow-ups`}>
+            <header role="row">
+              <span role="columnheader">Name</span>
+              <span role="columnheader">Next action</span>
+              <span role="columnheader">Owner</span>
+              <span role="columnheader">Due</span>
+              <span role="columnheader">Actions</span>
+            </header>
+            {records.items.map((item) => (
+              <article key={item.id} role="row">
+                <div role="cell">
+                  <strong>{item.name}</strong>
+                </div>
+                <span role="cell">{item.next_action ?? "Follow up"}</span>
+                <span role="cell">{item.owner_name}</span>
+                <span role="cell">{followUpDate(item.follow_up_on)}</span>
+                <div role="cell">
+                  <CrudActionButtons
+                    view={{ label: `Open ${item.name}`, onClick: () => onOpen(item) }}
+                    edit={canEdit ? { label: `Edit ${item.name}`, onClick: () => onOpen(item, true) } : undefined}
+                  />
+                </div>
+              </article>
+            ))}
+          </div>
+          <Pagination
+            page={records.page}
+            totalPages={records.total_pages}
+            total={records.total}
+            label={label.toLowerCase()}
+            setPage={setPage}
+          />
+        </>
+      ) : (
+        <div className="crm-state crm-empty">
+          <CalendarClock />
+          <strong>No {label.toLowerCase()} due for follow-up</strong>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Pagination({
   page,
   totalPages,
@@ -1442,6 +1549,50 @@ function Pagination({
         </button>
       </div>
     </div>
+  );
+}
+
+function FollowUpFields({
+  form,
+  onChange,
+}: {
+  form: FollowUpForm;
+  onChange: (key: keyof FollowUpForm, value: string) => void;
+}) {
+  return (
+    <>
+      <Field label="Next action">
+        <InputShell icon={<MoveRight />}>
+          <input
+            value={form.next_action}
+            maxLength={240}
+            onChange={(event) => onChange("next_action", event.target.value)}
+          />
+        </InputShell>
+      </Field>
+      <Field label="Follow-up date">
+        <LooplessDate
+          value={form.follow_up_on}
+          onValueChange={(value) => onChange("follow_up_on", value)}
+          ariaLabel="Follow-up date"
+        />
+      </Field>
+    </>
+  );
+}
+
+function FollowUpDetails({ record }: { record: CrmFollowUp }) {
+  return (
+    <>
+      <article>
+        <span>Next action</span>
+        <strong>{record.next_action ?? "Follow up"}</strong>
+      </article>
+      <article>
+        <span>Follow-up date</span>
+        <strong>{followUpDate(record.follow_up_on)}</strong>
+      </article>
+    </>
   );
 }
 
@@ -1553,6 +1704,7 @@ function LeadEditor({
             ariaLabel="Linked client"
           />
         </Field>
+        <FollowUpFields form={form} onChange={onChange} />
         <Field label="Notes" wide error={errors.notes}>
           <InputShell icon={<Filter />}>
             <textarea
@@ -1706,6 +1858,7 @@ function OpportunityEditor({
             ariaLabel="Expected close"
           />
         </Field>
+        <FollowUpFields form={form} onChange={onChange} />
         <Field label="Description" wide error={errors.description}>
           <InputShell icon={<Filter />}>
             <textarea
@@ -1800,6 +1953,7 @@ function LeadDetail({
           <span>Updated</span>
           <strong>{new Date(lead.updated_at).toLocaleString("en-IN")}</strong>
         </article>
+        <FollowUpDetails record={lead} />
         <article className="wide">
           <span>Notes</span>
           <strong>{lead.notes || "No notes supplied."}</strong>
@@ -1812,10 +1966,12 @@ function LeadDetail({
 function OpportunityDetail({
   opportunity,
   canEdit,
+  canOnboard,
   onEdit,
 }: {
   opportunity: Opportunity;
   canEdit: boolean;
+  canOnboard: boolean;
   onEdit: () => void;
 }) {
   return (
@@ -1829,11 +1985,21 @@ function OpportunityDetail({
           <h2>{opportunity.name}</h2>
           <p>{opportunity.client_name}</p>
         </div>
-        {canEdit && (
+        {(canEdit || (canOnboard && opportunity.stage === "WON")) && (
           <div className="crm-detail-actions">
-            <button type="button" className="management-primary-action" onClick={onEdit}>
-              Edit opportunity
-            </button>
+            {canOnboard && opportunity.stage === "WON" && (
+              <Link
+                className="management-secondary-action"
+                href={`/documents?client=${encodeURIComponent(opportunity.client_id)}`}
+              >
+                <MoveRight /> Client onboarding
+              </Link>
+            )}
+            {canEdit && (
+              <button type="button" className="management-primary-action" onClick={onEdit}>
+                Edit opportunity
+              </button>
+            )}
           </div>
         )}
       </header>
@@ -1874,6 +2040,7 @@ function OpportunityDetail({
           <span>Originating lead</span>
           <strong>{opportunity.lead_id ? "Linked" : "Not linked"}</strong>
         </article>
+        <FollowUpDetails record={opportunity} />
         <article className="wide">
           <span>Description</span>
           <strong>{opportunity.description || "No description supplied."}</strong>

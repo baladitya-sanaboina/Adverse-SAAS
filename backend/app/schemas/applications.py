@@ -162,10 +162,22 @@ class ApplicationReceipt(BaseModel):
     submitted_at: datetime
 
 
+ApplicationStage = Literal["NEW", "SHORTLISTED", "INTERVIEW", "HIRED", "REJECTED"]
+
+
+class ApplicationStageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage: ApplicationStage
+    expected_stage: ApplicationStage
+
+
 class ApplicationRecord(ApplicationReceipt):
     id: UUID
     opening_id: UUID
     opening_title: str
+    stage: ApplicationStage = "NEW"
+    stage_changed_at: datetime | None = None
 
 
 class VideoEditorApplication(VideoEditorAnswers, ApplicationRecord):
@@ -177,11 +189,15 @@ class CareerApplication(CareerApplicationAnswers, ApplicationRecord):
     application_form: Literal["standard"] = "standard"
 
 
+HiringApplication = VideoEditorApplication | CareerApplication
+
+
 class ApplicationFilters(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     search: str = Field(default="", max_length=160)
     opening_id: UUID | None = None
+    stage: ApplicationStage | None = None
     level: ExperienceLevel | None = None
     start: StartAvailability | None = None
     turn: Turnaround | None = None
@@ -217,7 +233,7 @@ class ApplicationFilters(BaseModel):
 
 
 class ApplicationList(BaseModel):
-    items: list[VideoEditorApplication | CareerApplication]
+    items: list[HiringApplication]
     total: int
     page: int
     page_size: int

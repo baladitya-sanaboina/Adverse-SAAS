@@ -26,6 +26,29 @@ The dev site runs on the same VPS but is fully separate: `/opt/adverse-dev`, `/e
 - **Nightly**, at 03:00 IST, `/usr/local/sbin/adverse-backup` saves the database and uploaded files to `/var/backups/adverse` (14 days kept).
 - To restore a backup into an empty database: `gunzip -c <file> | psql "$DATABASE_URL"`.
 
+### Off-server backup
+
+The Restic job takes a single encrypted snapshot of a PostgreSQL dump, public uploads, and private uploads. Configure an approved repository outside the VPS and keep its password in a separate credentials store for recovery. Install `restic` on the VPS, create the repository, and put `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE` in `/etc/adverse/offsite-backup.env`. Supply any repository access credentials required by the destination. In the same environment file, set `PGSERVICE` and `PGSERVICEFILE` to select a protected libpq service definition for the production database. Use a service definition or a `PGPASSFILE` for the database password. The `adverse` user needs access to both sets of credentials and write access to the backup repository. Restrict access to the configuration and credentials.
+
+From the deployed release, install and start the units as root. The timer runs at 04:00 IST.
+
+```sh
+install -m 0644 ops/systemd/adverse-offsite-backup.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl start adverse-offsite-backup.service
+systemctl enable --now adverse-offsite-backup.timer
+```
+
+Use `journalctl -u adverse-offsite-backup.service` to check the job. For a restore drill, use the same repository credentials on a separate machine or test environment. Restore a completed snapshot into an empty, private directory and load its `database.dump` into an empty test database. Verify representative rows and files from both upload directories before removing the test copy.
+
+```sh
+restore_dir=$(mktemp -d)
+restic restore latest --tag adverse-offsite,complete --target "$restore_dir"
+dump=$(find "$restore_dir" -path '*/adverse-offsite.*/database.dump' -print -quit)
+test -n "$dump"
+pg_restore --exit-on-error --no-owner --no-privileges --dbname "$RESTORE_TEST_DATABASE_URL" "$dump"
+```
+
 ## One-time VPS setup
 
 The VPS runs Node.js 22, Python 3, PostgreSQL, Redis, Caddy, and five systemd services. Docker is not used. Copy a trusted checkout or release archive to the VPS for this one-time setup, then run as root:

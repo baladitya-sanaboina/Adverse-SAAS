@@ -492,14 +492,12 @@ def render_welcome_mail(
     company: str,
     login_url: str,
     username: str,
-    password: str | None,
     signer_name: str,
     signer_title: str | None,
     phone: str | None = None,
     has_attachments: bool = False,
 ) -> str:
-    """After onboarding (owner request 2026-11-27): their login link, username and the password
-    they chose. `password=None` leaves it out (the copy in their own Adverse mailbox)."""
+    """Welcome someone to Adverse after they finish onboarding."""
     if audience == "CLIENT":
         intro = (
             f"Thank you for choosing Adverse. We are excited to be part of {company}'s growth "
@@ -511,8 +509,6 @@ def render_welcome_mail(
             "are below; your tasks, mail and documents are all inside."
         )
     rows = [("Login link", login_url), ("Username", username)]
-    if password:
-        rows.append(("Password", password))
     fields = "".join(
         _field(label, value, link=value if label == "Login link" else None) for label, value in rows
     )
@@ -522,11 +518,8 @@ def render_welcome_mail(
         + fields
         + "</table>"
         + _p(
-            (
-                "For your security, please do not share these login details with anyone."
-                if password
-                else "Your password is the one you chose during onboarding; it is never shown here."
-            ),
+            "Use the password you chose during onboarding. "
+            "Choose Forgot password on the sign-in page if you need to reset it.",
             size=13,
             line=20,
             color=MUTED,

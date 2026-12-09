@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from uuid import UUID, uuid4
+from typing import Any
+from uuid import UUID
 
 from app.database.connectivity import database_pool
 
@@ -28,6 +29,7 @@ class ChangeRow:
     image_name: str | None
     created_at: datetime
     resolved_at: datetime | None
+    submission_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class NewChange:
     image_path: str | None = None
     image_mime: str | None = None
     image_name: str | None = None
+    submission_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ class ReminderRow:
 _COLUMNS = (
     "r.id, r.task_id, r.round, r.requested_by_id, u.name, r.requested_by_role, r.body, "
     "r.video_timestamp, r.voice_path, r.voice_mime, r.voice_seconds, r.voice_transcript, "
-    "r.image_path, r.image_mime, r.image_name, r.created_at, r.resolved_at"
+    "r.image_path, r.image_mime, r.image_name, r.created_at, r.resolved_at, r.submission_version"
 )
 
 
@@ -80,44 +83,44 @@ class TaskChangeRepository:
             row = cursor.fetchone()
             return ChangeRow(*row) if row else None
 
-    def add(self, company_id: UUID, task_id: UUID, change: NewChange) -> UUID:
-        change_id = uuid4()
-        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                """
-                INSERT INTO task_change_requests (id, company_id, task_id, round, requested_by_id,
-                  requested_by_role, body, video_timestamp, voice_path, voice_mime, voice_seconds,
-                  image_path, image_mime, image_name, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
-                """,
-                (
-                    change_id,
-                    company_id,
-                    task_id,
-                    change.round,
-                    change.requested_by_id,
-                    change.requested_by_role,
-                    change.body,
-                    change.video_timestamp,
-                    change.voice_path,
-                    change.voice_mime,
-                    change.voice_seconds,
-                    change.image_path,
-                    change.image_mime,
-                    change.image_name,
-                ),
-            )
-        return change_id
+    @staticmethod
+    def insert_change(
+        cursor: Any, company_id: UUID, task_id: UUID, change_id: UUID, change: NewChange
+    ) -> None:
+        cursor.execute(
+            """
+            INSERT INTO task_change_requests (id, company_id, task_id, round, requested_by_id,
+              requested_by_role, body, video_timestamp, voice_path, voice_mime, voice_seconds,
+              image_path, image_mime, image_name, submission_version, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            """,
+            (
+                change_id,
+                company_id,
+                task_id,
+                change.round,
+                change.requested_by_id,
+                change.requested_by_role,
+                change.body,
+                change.video_timestamp,
+                change.voice_path,
+                change.voice_mime,
+                change.voice_seconds,
+                change.image_path,
+                change.image_mime,
+                change.image_name,
+                change.submission_version,
+            ),
+        )
 
-    def resolve_open(self, company_id: UUID, task_id: UUID) -> int:
-        """The assignee resubmitted (or the work was approved): the open round is done."""
-        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE task_change_requests SET resolved_at = NOW() "
-                "WHERE company_id = %s AND task_id = %s AND resolved_at IS NULL",
-                (company_id, task_id),
-            )
-            return int(cursor.rowcount or 0)
+    @staticmethod
+    def resolve_open(cursor: Any, company_id: UUID, task_id: UUID) -> None:
+        """Close the round in the same transaction as the resubmission or approval."""
+        cursor.execute(
+            "UPDATE task_change_requests SET resolved_at = NOW() "
+            "WHERE company_id = %s AND task_id = %s AND resolved_at IS NULL",
+            (company_id, task_id),
+        )
 
     def user_name(self, user_id: UUID) -> str | None:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
@@ -149,13 +152,24 @@ class TaskChangeRepository:
             return [ReminderRow(row[0], row[1]) for row in cursor.fetchall()]
 
     def client_review_task_ids(self, company_id: UUID, client_id: UUID) -> list[UUID]:
-        """The client's videos waiting for them or being changed (Submitted, Review)."""
+        """All active reviews, plus the latest twenty delivered videos."""
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "SELECT t.id FROM tasks t WHERE t.company_id = %s AND t.client_id = %s "
-                "AND t.status IN ('SUBMITTED','REVIEW') "
-                "ORDER BY t.status DESC, t.submitted_at DESC NULLS LAST",
-                (company_id, client_id),
+                """
+                WITH active AS (
+                  SELECT id, submitted_at AS sort_date, 0 AS group_order
+                  FROM tasks WHERE company_id = %(company)s AND client_id = %(client)s
+                    AND status IN ('SUBMITTED', 'REVIEW')
+                ), latest AS (
+                  SELECT id, COALESCE(approved_at, completed_at) AS sort_date, 1 AS group_order
+                  FROM tasks WHERE company_id = %(company)s AND client_id = %(client)s
+                    AND status IN ('APPROVED', 'COMPLETED') AND submission_version > 0
+                  ORDER BY sort_date DESC NULLS LAST, id LIMIT 20
+                )
+                SELECT id FROM (SELECT * FROM active UNION ALL SELECT * FROM latest) v
+                ORDER BY group_order, sort_date DESC NULLS LAST, id
+                """,
+                {"company": company_id, "client": client_id},
             )
             return [row[0] for row in cursor.fetchall()]
 

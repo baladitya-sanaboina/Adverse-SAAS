@@ -1,5 +1,7 @@
 "use client";
 
+import { agendaInterviewReference } from "./interview-link";
+
 /*
  * Calendar (owner request 2026-11-15) for the admin, managers and employees, next to (not
  * instead of) the Content / Work calendars. Month, Week, Day and List views of events, meetings
@@ -377,7 +379,11 @@ export function AgendaPage({ role }: { role: Role }) {
           })
           .catch((reason) => setNotice(reason instanceof Error ? reason.message : "That event was not found."));
       }
-      if (params.get("new")) setDraft(newDraft(new Date()));
+      if (params.get("new")) {
+        const interview = agendaInterviewReference(params);
+        const draft = newDraft(new Date());
+        setDraft(interview ? { ...draft, title: `Interview · ${interview}` } : draft);
+      }
     }, 0);
     const tick = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => {

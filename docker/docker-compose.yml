@@ -81,6 +81,7 @@ services:
       - "3003:3003"
     volumes:
       - ../frontend/Client:/app
+      - ../frontend/shared:/app/_shared
       - client_node_modules:/app/node_modules
       - client_next:/app/.next
     depends_on:

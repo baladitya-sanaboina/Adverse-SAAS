@@ -166,6 +166,9 @@ class FakeTaskRepository:
     def get_task(self, company_id: UUID, task_id: UUID) -> TaskRow | None:
         return self.task if task_id == self.task.id else None
 
+    def submission_versions(self, company_id: UUID, task_id: UUID) -> list[Any]:
+        return []
+
     def mutate_task(self, company_id: UUID, task_id: UUID, actor_id: UUID, plan: Any) -> None:
         self.applied = plan(self.task)
         self.task = replace(self.task, **self.applied.updates)

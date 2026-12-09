@@ -9,7 +9,7 @@ import { adverseBrand, getBrandLogo } from "@/lib/branding";
 import { ThemeLoader } from "@/components/loader/theme-loader";
 import { AuthApiError, login as authenticate } from "@/lib/auth/client";
 import { authConfig } from "@/lib/auth/config";
-import { isApplicationReturnPath } from "@/lib/application-link";
+import { isAdminWorkflowReturnPath } from "@/lib/application-link";
 import "@/styles/auth/base.css";
 import "@/styles/auth/user-login.css";
 import "@/styles/auth/auth-theme.css";
@@ -38,10 +38,10 @@ function validateEmail(value: string): string {
   return "";
 }
 
-// Accept the local return paths generated for meeting and hiring links.
+// Accept the local return paths generated for meetings and workflow links.
 function afterLogin(): string {
   const next = new URLSearchParams(window.location.search).get("next") ?? "";
-  return isApplicationReturnPath(next) || /^\/call\/[a-z-]{3,16}(\?kind=(AUDIO|VIDEO))?$/i.test(next)
+  return isAdminWorkflowReturnPath(next) || /^\/call\/[a-z-]{3,16}(\?kind=(AUDIO|VIDEO))?$/i.test(next)
     ? next
     : "/dashboard";
 }

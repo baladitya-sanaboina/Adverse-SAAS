@@ -2,10 +2,12 @@ import { useRef, useState } from "react";
 import { RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { LooplessDate } from "@/components/foundation/loopless-date";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
+import { applicationStageLabels, applicationStageOptions, type ApplicationStage } from "./application-details";
 
 export const emptyApplicationFilters = {
   search: "",
   sort: "",
+  stage: "",
   level: "",
   tool: "",
   video_type: "",
@@ -26,6 +28,7 @@ export type ApplicationFilter = keyof ApplicationFilterValues;
 type Facet = Exclude<ApplicationFilter, "search" | "sort">;
 
 const facetLabels: Record<Facet, string> = {
+  stage: "Hiring stage",
   level: "Experience",
   tool: "Software",
   video_type: "Video type",
@@ -185,11 +188,18 @@ export function ApplicationFilters({
           <RotateCcw aria-hidden="true" /> Reset filters
         </button>
       </div>
-      {showEditorFields && (
-        <div className="applications-quick-filters" role="group" aria-label="Quick filters">
-          {quickFilters.map(renderSelect)}
+      <div className="applications-quick-filters" role="group" aria-label="Quick filters">
+        <div className="management-field">
+          <span aria-hidden="true">Hiring stage</span>
+          <LooplessSelect
+            value={filters.stage}
+            onValueChange={(value) => onChange("stage", value)}
+            ariaLabel="Filter by hiring stage"
+            options={[{ value: "", label: "All stages" }, ...applicationStageOptions]}
+          />
         </div>
-      )}
+        {showEditorFields && quickFilters.map(renderSelect)}
+      </div>
       <div id="application-filters" className="applications-filter-panel management-form" hidden={!expanded}>
         {showEditorFields && moreFilters.map(renderSelect)}
         {(showEditorFields ? (["city", "lang"] as const) : (["city"] as const)).map((key) => (
@@ -239,7 +249,11 @@ export function ApplicationFilters({
         <ul className="application-active-filters" aria-label="Active filters">
           {activeFacets.map((key) => {
             const value =
-              key === "salary_min" || key === "salary_max" ? rupees.format(Number(filters[key])) : filters[key];
+              key === "salary_min" || key === "salary_max"
+                ? rupees.format(Number(filters[key]))
+                : key === "stage"
+                  ? applicationStageLabels[filters.stage as ApplicationStage]
+                  : filters[key];
             return (
               <li key={key}>
                 <button

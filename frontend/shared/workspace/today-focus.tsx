@@ -9,7 +9,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { AlarmClock, CalendarCheck, CalendarRange, ClipboardCheck, UserPlus } from "lucide-react";
+import { AlarmClock, CalendarCheck, CalendarRange, ClipboardCheck, Flag, UserPlus } from "lucide-react";
 import { PanelHead } from "../dashboard/role-dashboard-ui";
 import { PRIORITY_LABELS, STATUS_LABELS, api, errorText } from "../production/client";
 import type { TaskPriority, TaskStatus } from "../production/types";
@@ -30,6 +30,9 @@ type FocusTask = {
   assignee_name: string | null;
   monitor_name: string | null;
   my_role: "ASSIGNEE" | "MONITOR" | null;
+  reason?: string;
+  next_owner?: string;
+  waiting_since?: string;
 };
 type Focus = {
   today: string;
@@ -38,10 +41,12 @@ type Focus = {
   this_week: FocusTask[];
   to_review: FocusTask[];
   to_assign?: FocusTask[];
+  needs_action?: FocusTask[];
 };
-type Tab = "overdue" | "to_assign" | "due_today" | "this_week" | "to_review";
+type Tab = "needs_action" | "overdue" | "to_assign" | "due_today" | "this_week" | "to_review";
 
 const TABS: { key: Tab; label: string; icon: typeof AlarmClock; empty: string }[] = [
+  { key: "needs_action", label: "Needs action", icon: Flag, empty: "Nothing needs attention right now." },
   { key: "overdue", label: "Overdue", icon: AlarmClock, empty: "Nothing overdue. Well done." },
   // Admin only: Pending with nobody assigned, e.g. new items from a client's calendar.
   { key: "to_assign", label: "To assign", icon: UserPlus, empty: "Every task has someone on it." },
@@ -59,10 +64,17 @@ function dueText(task: FocusTask): string {
   return `Due ${date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}`;
 }
 
+function waitingText(since: string, now: number): string {
+  const hours = Math.max(0, Math.floor((now - Date.parse(since)) / 3_600_000));
+  if (hours >= 24) return `${Math.floor(hours / 24)}d waiting`;
+  return hours > 0 ? `${hours}h waiting` : "Under 1h";
+}
+
 export function TodayFocus({ endpoint, scope }: { endpoint: string; scope: "ADMIN" | "WORKER" }) {
   const [focus, setFocus] = useState<Focus | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab | null>(null);
+  const [now, setNow] = useState(Date.now);
 
   const load = useCallback(async () => {
     try {
@@ -77,7 +89,11 @@ export function TodayFocus({ endpoint, scope }: { endpoint: string; scope: "ADMI
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
-  useLiveRefresh(["task."], () => void load());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useLiveRefresh(["task.", "calendar."], () => void load());
 
   const tabs = TABS.filter((item) => item.key !== "to_assign" || scope === "ADMIN");
   const listOf = (key: Tab): FocusTask[] => (focus ? (focus[key] ?? []) : []);
@@ -120,6 +136,11 @@ export function TodayFocus({ endpoint, scope }: { endpoint: string; scope: "ADMI
         })}
       </div>
       <div className="production-dash-panel-body">
+        {active === "needs_action" && scope === "ADMIN" && (
+          <Link className="today-focus-followups" href="/crm?view=follow-ups">
+            CRM follow-ups
+          </Link>
+        )}
         {error ? (
           <p className="today-focus-empty">{error}</p>
         ) : !focus ? (
@@ -143,15 +164,20 @@ export function TodayFocus({ endpoint, scope }: { endpoint: string; scope: "ADMI
                     </strong>
                     <small>
                       {task.client_name} · {task.service_name}
-                      {scope === "ADMIN" || task.my_role === "MONITOR"
-                        ? ` · ${task.assignee_name ?? "Not assigned"}`
-                        : ""}
-                      {task.my_role === "MONITOR" ? " (you monitor)" : ""}
+                      {task.next_owner
+                        ? ` · Next: ${task.next_owner}`
+                        : scope === "ADMIN" || task.my_role === "MONITOR"
+                          ? ` · ${task.assignee_name ?? "Not assigned"}`
+                          : ""}
+                      {!task.next_owner && task.my_role === "MONITOR" ? " (you monitor)" : ""}
                     </small>
+                    {task.reason && <small className="today-focus-reason">{task.reason}</small>}
                   </span>
                   <span className="today-focus-meta">
                     <span className="today-focus-due">{dueText(task)}</span>
-                    <small>{STATUS_LABELS[task.status]}</small>
+                    <small>
+                      {task.waiting_since ? waitingText(task.waiting_since, now) : STATUS_LABELS[task.status]}
+                    </small>
                   </span>
                 </Link>
               </li>

@@ -25,8 +25,11 @@ export type PersonRef = { id: string; name: string; role: AssigneeRole; image_ur
 export type Paged<T> = { items: T[]; page: number; page_size: number; total: number; total_pages: number };
 
 export type AdminTask = {
+  blocker?: import("@loopless-shared/production/task-blocker-editor").TaskBlocker | null;
+  estimate_minutes?: number | null;
   /** Link to the finished video, or "N/A", given at submission (2026-12-02). */
   submission_url?: string | null;
+  submission_version?: number;
   id: string;
   code: string;
   title: string;
@@ -117,6 +120,7 @@ export type AdminTaskDetail = AdminTask & {
   /** What came with the video from the content calendar (2026-12-03). */
   assets?: import("@loopless-shared/production/task-board-ui").TaskAssets | null;
   changes?: import("@loopless-shared/production/types").TaskChange[];
+  submission_versions?: import("@loopless-shared/production/types").TaskSubmissionVersion[];
   can_request_changes?: boolean;
 };
 

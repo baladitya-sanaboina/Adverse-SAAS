@@ -174,9 +174,9 @@ class WebhookTest(unittest.TestCase):
     def test_statuses_and_button_presses_are_handled(self) -> None:
         service = WhatsAppService(FakeGraph())  # type: ignore[arg-type]
         task = uuid4()
-        pressed: list[tuple[str, str, Any]] = []
-        service.button_handler = lambda phone, action, task_id: (
-            pressed.append((phone, action, task_id)) or "Thank you!"
+        pressed: list[tuple[str, str, Any, int | None]] = []
+        service.button_handler = lambda phone, action, task_id, version: (
+            pressed.append((phone, action, task_id, version)) or "Thank you!"
         )
         payload = {
             "entry": [
@@ -189,7 +189,10 @@ class WebhookTest(unittest.TestCase):
                                     {
                                         "from": "919392513422",
                                         "type": "button",
-                                        "button": {"payload": f"APPROVE:{task}", "text": "Approve"},
+                                        "button": {
+                                            "payload": f"APPROVE:{task}:2",
+                                            "text": "Approve",
+                                        },
                                     }
                                 ],
                             }
@@ -205,7 +208,7 @@ class WebhookTest(unittest.TestCase):
         ):
             service.handle_webhook(payload)
         status.assert_called_once()
-        self.assertEqual(pressed, [("919392513422", "APPROVE", task)])
+        self.assertEqual(pressed, [("919392513422", "APPROVE", task, 2)])
         reply.assert_called_once_with("919392513422", "Thank you!")
 
 

@@ -14,18 +14,22 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import UploadFile
 
+from app.repositories.client_delivery_repository import ClientDeliveryRepository
 from app.repositories.task_change_repository import NewChange, TaskChangeRepository
 from app.repositories.task_repository import TaskMutation, TaskRow
 from app.schemas.authentication import AuthContext
 from app.schemas.production import (
     ClientReviewItem,
     ClientReviewListResponse,
+    ClientWeeklyDelivery,
+    PublishingHandoff,
     TaskStatusChangeRequest,
 )
 from app.services.authentication_service import AuthenticationError
@@ -49,6 +53,7 @@ class ChangeInput:
     voice: UploadFile | None = None
     voice_seconds: int | None = None
     image: UploadFile | None = None
+    submission_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -152,48 +157,55 @@ class TaskReviewService:
             )
         _check_upload(change.voice, "audio", MAX_VOICE_BYTES)
         _check_upload(change.image, "image", MAX_IMAGE_BYTES)
-        voice = self.tasks.storage.save(company_id, task_id, change.voice) if change.voice else None
-        image = self.tasks.storage.save(company_id, task_id, change.image) if change.image else None
-        state: dict[str, int] = {}
+        change_id = uuid4()
+        voice = image = None
 
         def plan(row: TaskRow) -> TaskMutation:
+            if (kind == "CLIENT" or change.submission_version is not None) and (
+                (change.submission_version or 0) != row.submission_version
+            ):
+                raise AuthenticationError(
+                    409,
+                    "SUBMISSION_CHANGED",
+                    "A newer version is available. Refresh and review it first.",
+                )
             if row.status not in REVIEWABLE:
                 raise AuthenticationError(
                     409, "NOT_WAITING_FOR_REVIEW", "Changes can be asked only on submitted work."
                 )
             # Notes added while a round is still open join it; otherwise a new round starts.
             open_round = row.status == "REVIEW" and row.changes_open
-            state["round"] = row.change_round if open_round else row.change_round + 1
+            round_number = row.change_round if open_round else row.change_round + 1
+            details = NewChange(
+                round=round_number,
+                requested_by_id=actor_id,
+                requested_by_role=kind,
+                body=body,
+                video_timestamp=stamp,
+                voice_path=voice.storage_path if voice else None,
+                voice_mime=voice.mime_type if voice else None,
+                voice_seconds=change.voice_seconds,
+                image_path=image.storage_path if image else None,
+                image_mime=image.mime_type if image else None,
+                image_name=image.file_name if image else None,
+                submission_version=row.submission_version or None,
+            )
+            mutation = TaskMutation(change_request=(change_id, details))
             if row.status == "SUBMITTED":
-                return TaskMutation(
-                    updates={"status": "REVIEW"},
-                    status_change=(
-                        "SUBMITTED",
-                        "REVIEW",
-                        f"Changes requested (round {state['round']})",
-                    ),
+                mutation.updates["status"] = "REVIEW"
+                mutation.status_change = (
+                    "SUBMITTED",
+                    "REVIEW",
+                    f"Changes requested (round {round_number})",
                 )
-            return TaskMutation()
+            return mutation
 
         try:
+            if change.voice is not None:
+                voice = self.tasks.storage.save(company_id, task_id, change.voice)
+            if change.image is not None:
+                image = self.tasks.storage.save(company_id, task_id, change.image)
             self.tasks._mutate(company_id, task_id, actor_id, plan)
-            change_id = self.changes.add(
-                company_id,
-                task_id,
-                NewChange(
-                    round=state["round"],
-                    requested_by_id=actor_id,
-                    requested_by_role=kind,
-                    body=body,
-                    video_timestamp=stamp,
-                    voice_path=voice.storage_path if voice else None,
-                    voice_mime=voice.mime_type if voice else None,
-                    voice_seconds=change.voice_seconds,
-                    image_path=image.storage_path if image else None,
-                    image_mime=image.mime_type if image else None,
-                    image_name=image.file_name if image else None,
-                ),
-            )
         except BaseException:
             for stored in (voice, image):
                 if stored is not None:
@@ -212,11 +224,20 @@ class TaskReviewService:
 
     # -- the client approves -----------------------------------------------------------------
 
-    def approve_client(self, context: AuthContext, task_id: UUID) -> None:
+    def approve_client(
+        self, context: AuthContext, task_id: UUID, submission_version: int | None = None
+    ) -> None:
         company_id, client_id = self._client(context)
-        self._approve(company_id, client_id, context.user_id, task_id)
+        self._approve(company_id, client_id, context.user_id, task_id, submission_version)
 
-    def _approve(self, company_id: UUID, client_id: UUID, user_id: UUID, task_id: UUID) -> None:
+    def _approve(
+        self,
+        company_id: UUID,
+        client_id: UUID,
+        user_id: UUID,
+        task_id: UUID,
+        submission_version: int | None,
+    ) -> None:
         previous: dict[str, str] = {}
 
         def plan(row: TaskRow) -> TaskMutation:
@@ -227,7 +248,11 @@ class TaskReviewService:
                     409, "NOT_WAITING_FOR_REVIEW", "This video is not waiting for your approval."
                 )
             previous["status"] = row.status
-            request = TaskStatusChangeRequest(status="APPROVED", note="Approved by the client")
+            request = TaskStatusChangeRequest(
+                status="APPROVED",
+                note="Approved by the client",
+                expected_submission_version=submission_version or 0,
+            )
             try:
                 mutation = self.tasks._status_plan(row, "ADMIN", request)
             except AuthenticationError as error:
@@ -242,7 +267,6 @@ class TaskReviewService:
             return mutation
 
         self.tasks._mutate(company_id, task_id, user_id, plan)
-        self.tasks._close_changes(company_id, task_id, previous.get("status"), "APPROVED")
         self.tasks.events.status_changed(
             company_id, task_id, user_id, previous.get("status"), by_admin=False, by_client=True
         )
@@ -254,8 +278,17 @@ class TaskReviewService:
         items = []
         for task_id in self.changes.client_review_task_ids(company_id, client_id):
             row = self.tasks.repository.get_task(company_id, task_id)
-            if row is None:
+            if (
+                row is None
+                or row.client_id != client_id
+                or row.status not in ("SUBMITTED", "REVIEW", "APPROVED", "COMPLETED")
+            ):
                 continue
+            assets = (
+                self.tasks._assets(company_id, task_id)
+                if row.status in ("APPROVED", "COMPLETED")
+                else None
+            )
             items.append(
                 ClientReviewItem(
                     id=row.id,
@@ -264,13 +297,45 @@ class TaskReviewService:
                     service_name=row.service_name,
                     status=row.status,
                     submission_url=row.submission_url,
+                    submission_version=row.submission_version,
+                    submission_versions=self.tasks._submission_versions(company_id, row),
                     submitted_at=row.submitted_at,
                     change_round=row.change_round,
                     changes_open=row.changes_open,
                     changes=self.tasks._change_responses(row.id, client_view=True),
+                    handoff=(
+                        PublishingHandoff.model_validate(assets.model_dump()) if assets else None
+                    ),
                 )
             )
         return ClientReviewListResponse(items=items)
+
+    def weekly_delivery(self, context: AuthContext, previous: bool) -> ClientWeeklyDelivery:
+        company_id, client_id = self._client(context)
+        zone = self.tasks.finance.company_timezone(company_id)
+        today = datetime.now(ZoneInfo(zone)).date()
+        start = today - timedelta(days=today.weekday() + (7 if previous else 0))
+        end = start + timedelta(days=6)
+        items, pending = ClientDeliveryRepository().weekly(company_id, client_id, zone, start, end)
+        package = self.tasks.packages.active_on(company_id, client_id, today)
+        remaining = None
+        if package is not None:
+            month_start = today.replace(day=1)
+            month_end = (month_start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+            remaining = max(
+                0,
+                package.videos_included
+                - self.tasks.packages.covered_in_month(package.id, zone, month_start, month_end),
+            )
+        return ClientWeeklyDelivery(
+            start=start,
+            end=end,
+            delivered=sum(item.delivered_on is not None for item in items),
+            published=sum(item.published_on is not None for item in items),
+            pending_approvals=pending,
+            package_remaining=remaining,
+            items=items,
+        )
 
     # -- voice notes and screenshots ---------------------------------------------------------
 
@@ -311,7 +376,9 @@ class TaskReviewService:
 
     # -- WhatsApp buttons and the reminder ---------------------------------------------------
 
-    def whatsapp_button(self, phone: str, action: str, task_id: UUID) -> str | None:
+    def whatsapp_button(
+        self, phone: str, action: str, task_id: UUID, submission_version: int | None = None
+    ) -> str | None:
         """The client tapped Approve or Request changes in WhatsApp. Only the task's own
         client (matched by phone number) can act. Returns the reply to send them."""
         found = self.changes.task_for_client_phone(task_id, phone)
@@ -327,10 +394,12 @@ class TaskReviewService:
         if client is None:
             return None
         try:
-            self._approve(company_id, client.id, user_id, task_id)
+            self._approve(company_id, client.id, user_id, task_id, submission_version)
         except AuthenticationError as error:
             if error.code == "NOT_WAITING_FOR_REVIEW":
                 return "This video has already been approved or is being changed. Thank you!"
+            if error.code == "SUBMISSION_CHANGED":
+                return f"Open the current version before approving: {review_url(task_id)}"
             return error.detail
         return "Thank you! Your video is approved. ✅"
 

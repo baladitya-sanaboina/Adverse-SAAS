@@ -300,13 +300,11 @@ class InvitationService:
             )
         login_email, notification_email, company_name, role_code, *created = accepted
         try:
-            # Welcome mail to their Gmail with the login and password (never the internal address).
             email_service.send_account_ready(
                 notification_email,
                 company_name=company_name,
                 login_email=login_email,
                 login_url=self._login_url(role_code),
-                password=request.password.get_secret_value(),
                 gmail_login=notification_email if role_code == "COMPANY_CLIENT" else None,
             )
         except Exception:

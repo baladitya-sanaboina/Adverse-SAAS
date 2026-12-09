@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from app.database.connectivity import database_pool
 from app.repositories.package_repository import package_charges_sql
+from app.repositories.task_change_repository import NewChange, TaskChangeRepository
 from app.schemas.production import TaskListFilters, WorkerTaskFilters
 
 PricingScope = Literal["CLIENT", "MANAGER"]
@@ -38,7 +39,8 @@ _TASK_COLUMNS = """
     t.package_id, t.submission_url, a.profile_image_url,
     (SELECT COALESCE(MAX(r.round), 0) FROM task_change_requests r WHERE r.task_id = t.id)::int,
     EXISTS (SELECT 1 FROM task_change_requests r WHERE r.task_id = t.id AND r.resolved_at IS NULL),
-    t.client_reminded_at
+    t.client_reminded_at, t.submission_version, t.estimate_minutes, t.blocked_reason,
+    t.blocked_by, t.blocked_at
 """
 _TASK_FROM = """
     FROM tasks t
@@ -56,6 +58,10 @@ _UPDATABLE_COLUMNS = frozenset(
         "priority",
         "status",
         "due_date",
+        "estimate_minutes",
+        "blocked_reason",
+        "blocked_by",
+        "blocked_at",
         "assignee_user_id",
         "assignee_type",
         "monitor_user_id",
@@ -75,6 +81,7 @@ _UPDATABLE_COLUMNS = frozenset(
         "completed_at",
         "cancelled_at",
         "submission_url",
+        "submission_version",
         "client_reminded_at",
     }
 )
@@ -98,6 +105,10 @@ class TaskAssetsRow:
     script_file_name: str | None
     recorded: bool
     from_client: bool
+    caption: str = ""
+    thumbnail_url: str = ""
+    instagram_post_url: str = ""
+    youtube_post_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -145,6 +156,14 @@ class TaskRow:
     change_round: int = 0  # how many rounds of changes were asked (2026-12-08)
     changes_open: bool = False  # in Review with changes asked and not yet resubmitted
     client_reminded_at: datetime | None = None  # the one reminder for this submission
+    submission_version: int = 0
+    estimate_minutes: int | None = None
+    blocked_reason: str | None = None
+    blocked_by: str | None = None
+    blocked_at: datetime | None = None
+    calendar_recorded: bool | None = None
+    calendar_posted: bool | None = None
+    calendar_date: date | None = None
 
     @property
     def code(self) -> str:
@@ -237,9 +256,26 @@ class TaskMutation:
     price_changes: list[tuple[str, Decimal | None, Decimal | None, str]] = field(
         default_factory=list
     )  # (field, old, new, reason)
+    change_request: tuple[UUID, NewChange] | None = None
 
 
 class TaskNotFound(Exception):
+    pass
+
+
+class DuplicateSubmissionLink(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class SubmissionVersionRow:
+    version: int
+    url: str | None
+    submitted_at: datetime
+    approved_at: datetime | None
+
+
+class CalendarPlanConflict(Exception):
     pass
 
 
@@ -373,6 +409,47 @@ class TaskRepository:
             row = cursor.fetchone()
             return PersonRow(*row) if row else None
 
+    def assignee_workload(
+        self,
+        company_id: UUID,
+        user_id: UUID,
+        week_end: date,
+        exclude_task_id: UUID | None,
+    ) -> tuple[int, int, int] | None:
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT u.weekly_capacity_minutes,
+                       COALESCE(SUM(COALESCE(t.estimate_minutes, 60)) FILTER (WHERE t.id IS NOT NULL), 0),
+                       COUNT(t.id)
+                FROM users u
+                LEFT JOIN tasks t ON t.company_id = u.company_id AND t.assignee_user_id = u.id
+                    AND (t.due_date IS NULL OR t.due_date <= %(week_end)s)
+                    AND t.id IS DISTINCT FROM %(exclude)s::uuid
+                    AND (t.status IN ('ASSIGNED', 'IN_PROGRESS') OR (t.status = 'REVIEW' AND EXISTS (
+                        SELECT 1 FROM task_change_requests r WHERE r.task_id=t.id AND r.resolved_at IS NULL
+                    )))
+                WHERE u.company_id = %(company)s AND u.id = %(user)s
+                GROUP BY u.id
+                """,
+                {
+                    "company": company_id,
+                    "user": user_id,
+                    "week_end": week_end,
+                    "exclude": exclude_task_id,
+                },
+            )
+            row = cursor.fetchone()
+            return (int(row[0]), int(row[1]), int(row[2])) if row else None
+
+    def set_assignee_capacity(self, company_id: UUID, user_id: UUID, capacity: int) -> bool:
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE users SET weekly_capacity_minutes=%s, updated_at=NOW() WHERE company_id=%s AND id=%s",
+                (capacity, company_id, user_id),
+            )
+            return cursor.rowcount == 1
+
     def get_person_any_status(self, company_id: UUID, user_id: UUID) -> PersonRow | None:
         """A Manager or Employee of the company, including deactivated people (for history)."""
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
@@ -399,7 +476,8 @@ class TaskRepository:
                 """
                 SELECT e.id, NULLIF(e.reference_url, ''), NULLIF(e.script_url, ''),
                        NULLIF(e.pdf_url, ''), NULLIF(e.notes, ''), e.script_file_name,
-                       e.recorded, (c.user_id IS NOT NULL AND e.created_by_id = c.user_id)
+                       e.recorded, (c.user_id IS NOT NULL AND e.created_by_id = c.user_id),
+                       e.caption, e.thumbnail_url, e.instagram_post_url, e.youtube_post_url
                 FROM content_calendar_entries e JOIN clients c ON c.id = e.client_id
                 WHERE e.company_id=%s AND e.task_id=%s
                 ORDER BY e.created_at LIMIT 1
@@ -481,6 +559,16 @@ class TaskRepository:
 
     # -- reads -----------------------------------------------------------------------------
 
+    def submission_versions(self, company_id: UUID, task_id: UUID) -> list[SubmissionVersionRow]:
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT v.version, v.url, v.submitted_at, v.approved_at "
+                "FROM task_submission_versions v JOIN tasks t ON t.id = v.task_id "
+                "WHERE t.company_id = %s AND t.id = %s ORDER BY v.version DESC",
+                (company_id, task_id),
+            )
+            return [SubmissionVersionRow(*row) for row in cursor.fetchall()]
+
     def get_task(self, company_id: UUID, task_id: UUID) -> TaskRow | None:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
@@ -559,9 +647,11 @@ class TaskRepository:
         the tasks this person is assigned to or monitors."""
         clauses = [
             "t.company_id = %(company)s",
-            "t.status NOT IN ('APPROVED','COMPLETED','CANCELLED')",
-            "(t.due_date <= %(until)s OR t.status IN ('SUBMITTED','REVIEW') "
-            "OR (t.status = 'PENDING' AND t.assignee_user_id IS NULL))",
+            "((t.status NOT IN ('APPROVED','COMPLETED','CANCELLED') "
+            "AND (t.due_date <= %(until)s OR t.status IN ('SUBMITTED','REVIEW') "
+            "OR (t.status = 'PENDING' AND t.assignee_user_id IS NULL) OR t.blocked_at IS NOT NULL)) "
+            "OR (t.status IN ('APPROVED','COMPLETED') AND calendar.posted = FALSE "
+            "AND calendar.entry_date <= (%(until)s::date - 7)))",
         ]
         params: dict[str, Any] = {"company": company_id, "until": until, "user": user_id}
         if user_id is not None:
@@ -570,8 +660,17 @@ class TaskRepository:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
                 f"""
-                SELECT {_TASK_COLUMNS} {_TASK_FROM} WHERE {where}
+                SELECT {_TASK_COLUMNS}, calendar.recorded, calendar.posted, calendar.entry_date
+                {_TASK_FROM}
+                LEFT JOIN LATERAL (
+                    SELECT e.recorded, (e.posted_instagram OR e.posted_youtube) AS posted, e.entry_date
+                    FROM content_calendar_entries e
+                    WHERE e.company_id=t.company_id AND e.task_id=t.id AND NOT e.no_post
+                    ORDER BY e.entry_date, e.id LIMIT 1
+                ) calendar ON TRUE
+                WHERE {where}
                 ORDER BY
+                  CASE WHEN t.status IN ('APPROVED','COMPLETED') THEN 1 ELSE 0 END,
                   CASE t.priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1
                     WHEN 'MEDIUM' THEN 2 ELSE 3 END,
                   t.due_date ASC NULLS LAST, t.number
@@ -664,79 +763,136 @@ class TaskRepository:
     ) -> UUID:
         """Insert a task with the next per-company number, its first status entry and any
         manual price changes, all in one transaction."""
-        task_id = uuid4()
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
-            # Serialize numbering per company so two tasks never get the same number.
+            self._lock_numbering(cursor, company_id)
+            return self._insert_task(cursor, company_id, actor_id, values, price_changes)
+
+    @staticmethod
+    def _lock_numbering(cursor: Any, company_id: UUID) -> None:
+        # Serialize numbering per company so two tasks never get the same number.
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext('tasks:' || %s::text))", (company_id,)
+        )
+
+    def create_calendar_plan(
+        self,
+        company_id: UUID,
+        actor_id: UUID,
+        client_id: UUID,
+        request_id: UUID,
+        fingerprint: str,
+        rows: list[dict[str, Any]],
+    ) -> tuple[int, list[UUID]]:
+        """Create a linked batch once. The client can retry the same request after a timeout."""
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            self._lock_numbering(cursor, company_id)
             cursor.execute(
-                "SELECT pg_advisory_xact_lock(hashtext('tasks:' || %s::text))", (company_id,)
+                "SELECT fingerprint, item_count FROM calendar_plan_batches "
+                "WHERE company_id=%s AND actor_id=%s AND request_id=%s",
+                (company_id, actor_id, request_id),
             )
+            previous = cursor.fetchone()
+            if previous:
+                if previous[0] != fingerprint:
+                    raise CalendarPlanConflict("This batch ID already belongs to a different plan.")
+                return int(previous[1]), []
+            task_ids = []
+            for row in rows:
+                cursor.execute(
+                    "SELECT 1 FROM content_calendar_entries "
+                    "WHERE company_id=%s AND client_id=%s AND entry_date=%s AND NOT no_post "
+                    "AND LOWER(BTRIM(title)) = LOWER(%s)",
+                    (company_id, client_id, row["due_date"], row["title"]),
+                )
+                if cursor.fetchone():
+                    raise CalendarPlanConflict(
+                        f'“{row["title"]}” is already planned for {row["due_date"]:%d %b %Y}.'
+                    )
+                task_ids.append(self._insert_task(cursor, company_id, actor_id, row, []))
             cursor.execute(
-                "SELECT COALESCE(MAX(number),0)+1 FROM tasks WHERE company_id=%s", (company_id,)
+                "INSERT INTO calendar_plan_batches (company_id, actor_id, request_id, fingerprint, item_count) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (company_id, actor_id, request_id, fingerprint, len(task_ids)),
             )
-            number = int(_one(cursor)[0])
-            currency = self._company_currency(cursor, company_id)
+            return len(task_ids), task_ids
+
+    def _insert_task(
+        self,
+        cursor: Any,
+        company_id: UUID,
+        actor_id: UUID,
+        values: dict[str, Any],
+        price_changes: list[tuple[str, Decimal | None, Decimal | None, str]],
+    ) -> UUID:
+        task_id = uuid4()
+        cursor.execute(
+            "SELECT COALESCE(MAX(number),0)+1 FROM tasks WHERE company_id=%s", (company_id,)
+        )
+        number = int(_one(cursor)[0])
+        currency = self._company_currency(cursor, company_id)
+        cursor.execute(
+            """
+            INSERT INTO tasks(
+                id, company_id, number, client_id, service_id, title, description,
+                priority, status, assignee_user_id, assignee_type, monitor_user_id, due_date,
+                currency, client_pricing_model, client_price_default, client_price_final,
+                client_price_reason, commission_default, commission_final, commission_reason,
+                created_by_id, assigned_at, source, estimate_minutes, created_at, updated_at
+            ) VALUES (
+                %(id)s, %(company)s, %(number)s, %(client_id)s, %(service_id)s, %(title)s,
+                %(description)s, %(priority)s::"TaskPriority", %(status)s::"TaskStatus",
+                %(assignee_user_id)s, %(assignee_type)s::"TaskAssigneeType",
+                %(monitor_user_id)s, %(due_date)s, %(currency)s,
+                %(client_pricing_model)s::"ServicePricingModel", %(client_price_default)s,
+                %(client_price_final)s, %(client_price_reason)s, %(commission_default)s,
+                %(commission_final)s, %(commission_reason)s, %(actor)s, %(assigned_at)s,
+                %(source)s, %(estimate_minutes)s, NOW(), NOW()
+            )
+            """,
+            {
+                **values,
+                "source": values.get("source", "TASKS_PAGE"),
+                "estimate_minutes": values.get("estimate_minutes"),
+                "id": task_id,
+                "company": company_id,
+                "number": number,
+                "currency": currency,
+                "actor": actor_id,
+            },
+        )
+        self._insert_history(
+            cursor, company_id, task_id, actor_id, None, str(values["status"]), "Task created"
+        )
+        for change in price_changes:
+            self._insert_price_change(cursor, company_id, task_id, actor_id, change)
+        if "recorded" in values:
+            # Tasks-page creates store progress in the linked calendar row in this transaction.
+            # Reuse the draft/source entry when it still belongs to this client and is unlinked.
             cursor.execute(
                 """
-                INSERT INTO tasks(
-                    id, company_id, number, client_id, service_id, title, description,
-                    priority, status, assignee_user_id, assignee_type, monitor_user_id, due_date,
-                    currency, client_pricing_model, client_price_default, client_price_final,
-                    client_price_reason, commission_default, commission_final, commission_reason,
-                    created_by_id, assigned_at, source, created_at, updated_at
-                ) VALUES (
-                    %(id)s, %(company)s, %(number)s, %(client_id)s, %(service_id)s, %(title)s,
-                    %(description)s, %(priority)s::"TaskPriority", %(status)s::"TaskStatus",
-                    %(assignee_user_id)s, %(assignee_type)s::"TaskAssigneeType",
-                    %(monitor_user_id)s, %(due_date)s, %(currency)s,
-                    %(client_pricing_model)s::"ServicePricingModel", %(client_price_default)s,
-                    %(client_price_final)s, %(client_price_reason)s, %(commission_default)s,
-                    %(commission_final)s, %(commission_reason)s, %(actor)s, %(assigned_at)s,
-                    %(source)s, NOW(), NOW()
+                WITH linked AS (
+                    UPDATE content_calendar_entries
+                    SET task_id = %(task)s, title = %(title)s, service_id = %(service_id)s,
+                        entry_date = %(due_date)s, recorded = %(recorded)s, updated_at = NOW()
+                    WHERE id = %(calendar_entry_id)s AND company_id = %(company)s
+                      AND client_id = %(client_id)s AND task_id IS NULL AND NOT no_post
+                    RETURNING id
                 )
+                INSERT INTO content_calendar_entries
+                    (id, company_id, client_id, created_by_id, service_id, entry_date,
+                     title, recorded, task_id, updated_at)
+                SELECT %(entry)s, %(company)s, %(client_id)s, %(actor)s, %(service_id)s,
+                       %(due_date)s, %(title)s, %(recorded)s, %(task)s, NOW()
+                WHERE NOT EXISTS (SELECT 1 FROM linked)
                 """,
                 {
                     **values,
-                    "source": values.get("source", "TASKS_PAGE"),
-                    "id": task_id,
+                    "entry": uuid4(),
+                    "task": task_id,
                     "company": company_id,
-                    "number": number,
-                    "currency": currency,
                     "actor": actor_id,
                 },
             )
-            self._insert_history(
-                cursor, company_id, task_id, actor_id, None, str(values["status"]), "Task created"
-            )
-            for change in price_changes:
-                self._insert_price_change(cursor, company_id, task_id, actor_id, change)
-            if "recorded" in values:
-                # Tasks-page creates store progress in the linked calendar row in this transaction.
-                # Reuse the draft/source entry when it still belongs to this client and is unlinked.
-                cursor.execute(
-                    """
-                    WITH linked AS (
-                        UPDATE content_calendar_entries
-                        SET task_id = %(task)s, title = %(title)s, service_id = %(service_id)s,
-                            entry_date = %(due_date)s, recorded = %(recorded)s, updated_at = NOW()
-                        WHERE id = %(calendar_entry_id)s AND company_id = %(company)s
-                          AND client_id = %(client_id)s AND task_id IS NULL AND NOT no_post
-                        RETURNING id
-                    )
-                    INSERT INTO content_calendar_entries
-                        (id, company_id, client_id, created_by_id, service_id, entry_date,
-                         title, recorded, task_id, updated_at)
-                    SELECT %(entry)s, %(company)s, %(client_id)s, %(actor)s, %(service_id)s,
-                           %(due_date)s, %(title)s, %(recorded)s, %(task)s, NOW()
-                    WHERE NOT EXISTS (SELECT 1 FROM linked)
-                    """,
-                    {
-                        **values,
-                        "entry": uuid4(),
-                        "task": task_id,
-                        "company": company_id,
-                        "actor": actor_id,
-                    },
-                )
         return task_id
 
     def task_source(self, company_id: UUID, task_id: UUID) -> str | None:
@@ -794,7 +950,8 @@ class TaskRepository:
             row = cursor.fetchone()
             if row is None:
                 raise TaskNotFound()
-            mutation = plan(self._task(row))
+            task = self._task(row)
+            mutation = plan(task)
             if mutation.updates:
                 unknown = set(mutation.updates) - _UPDATABLE_COLUMNS
                 if unknown:
@@ -813,8 +970,41 @@ class TaskRepository:
                 self._insert_history(
                     cursor, company_id, task_id, actor_id, from_status, to_status, note
                 )
+                if to_status == "SUBMITTED" and "submission_version" in mutation.updates:
+                    url = mutation.updates["submission_url"]
+                    if url != "N/A":
+                        cursor.execute(
+                            "SELECT 1 FROM task_submission_versions WHERE task_id = %s AND url = %s",
+                            (task_id, url),
+                        )
+                        if cursor.fetchone() is not None:
+                            raise DuplicateSubmissionLink()
+                    cursor.execute(
+                        "INSERT INTO task_submission_versions (task_id, version, url, submitted_at) "
+                        "VALUES (%s, %s, %s, %s)",
+                        (
+                            task_id,
+                            mutation.updates["submission_version"],
+                            url,
+                            mutation.updates["submitted_at"],
+                        ),
+                    )
+                if to_status in ("APPROVED", "COMPLETED") and task.submission_version:
+                    cursor.execute(
+                        "UPDATE task_submission_versions SET approved_at = COALESCE(approved_at, NOW()) "
+                        "WHERE task_id = %s AND version = %s",
+                        (task_id, task.submission_version),
+                    )
+                if (from_status == "REVIEW" and to_status == "SUBMITTED") or to_status in (
+                    "APPROVED",
+                    "COMPLETED",
+                ):
+                    TaskChangeRepository.resolve_open(cursor, company_id, task_id)
             for change in mutation.price_changes:
                 self._insert_price_change(cursor, company_id, task_id, actor_id, change)
+            if mutation.change_request is not None:
+                change_id, details = mutation.change_request
+                TaskChangeRepository.insert_change(cursor, company_id, task_id, change_id, details)
 
     def add_comment(self, company_id: UUID, task_id: UUID, author_id: UUID, content: str) -> None:
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:

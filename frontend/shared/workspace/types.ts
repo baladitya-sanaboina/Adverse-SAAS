@@ -8,11 +8,14 @@ import type {
   TaskFile,
   TaskPriority,
   TaskStatus,
+  TaskSubmissionVersion,
 } from "../production/types";
 
 export type WorkerTask = {
+  blocker?: import("../production/task-blocker-editor").TaskBlocker | null;
   /** Link to the finished video, or "N/A", given at submission (2026-12-02). */
   submission_url?: string | null;
+  submission_version?: number;
   id: string;
   code: string;
   title: string;
@@ -48,6 +51,7 @@ export type WorkerTaskDetail = WorkerTask & {
   comments: TaskComment[];
   files: TaskFile[];
   changes?: TaskChange[];
+  submission_versions?: TaskSubmissionVersion[];
   can_request_changes?: boolean;
   /** What came with the video from the content calendar (2026-12-03). */
   assets?: import("../production/task-board-ui").TaskAssets | null;

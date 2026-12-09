@@ -1,5 +1,7 @@
 "use client";
 
+import { isAgendaReturnPath } from "@loopless-shared/agenda/interview-link";
+
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -37,11 +39,10 @@ function validateEmail(value: string): string {
   return "";
 }
 
-// After signing in from a meet link, go back to that call. Only /call/<code> paths are
-// followed, so the login page cannot be used to send people to another site.
+// Return only to supported local call and interview paths after sign-in.
 function afterLogin(): string {
   const next = new URLSearchParams(window.location.search).get("next") ?? "";
-  return /^\/call\/[a-z-]{3,16}(\?kind=(AUDIO|VIDEO))?$/i.test(next) ? next : "/dashboard";
+  return isAgendaReturnPath(next) || /^\/call\/[a-z-]{3,16}(\?kind=(AUDIO|VIDEO))?$/i.test(next) ? next : "/dashboard";
 }
 
 export function AuthCursor() {

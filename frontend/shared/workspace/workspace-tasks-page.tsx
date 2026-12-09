@@ -17,6 +17,7 @@ import {
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { Field, Panel, TableSkeleton } from "../production/production-ui";
+import { TaskBlockerEditor } from "../production/task-blocker-editor";
 import { ChangesBadge, ChangesPanel } from "../production/changes-panel";
 import {
   PRIORITY_LABELS,
@@ -186,7 +187,7 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
     try {
       const updated = await api<WorkerTaskDetail>(`/api/workspace/tasks/${task.id}/status`, {
         method: "POST",
-        json: { status: target, note: "" },
+        json: { status: target, note: "", expected_submission_version: task.submission_version },
       });
       setItems((current) =>
         current
@@ -507,15 +508,31 @@ function TaskDetail({
         }
       />
       <StatusProgress status={task.status} />
+      <TaskBlockerEditor
+        blocker={task.blocker}
+        canEdit={task.can_comment && !CLOSED.includes(task.status)}
+        endpoint={`/api/workspace/tasks/${task.id}/blocker`}
+        onSaved={(message) => {
+          onNotice(message);
+          onChanged();
+          void load();
+        }}
+      />
 
       <Panel icon={<Paperclip />} eyebrow="BRIEF" title="What to make">
         <TaskAssetsFacts description={task.description} assets={task.assets} />
       </Panel>
       <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
-        <FinishedVideoFacts url={task.submission_url} status={task.status} />
+        <FinishedVideoFacts
+          url={task.submission_url}
+          status={task.status}
+          versions={task.submission_versions}
+          handoff={task.assets}
+        />
       </Panel>
       <ChangesPanel<WorkerTaskDetail>
         changes={task.changes ?? []}
+        submissionVersion={task.submission_version}
         fileBase={`/api/workspace/tasks/${task.id}/changes`}
         postUrl={task.can_request_changes ? `/api/workspace/tasks/${task.id}/changes` : null}
         description={
@@ -668,6 +685,7 @@ function StatusPanel({
         json: {
           status: target,
           note: note.trim(),
+          expected_submission_version: task.submission_version,
           ...(target === "SUBMITTED" ? { submission_url: link.trim() } : {}),
         },
       });

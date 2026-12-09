@@ -126,6 +126,7 @@ model Company {
   documentTemplates   DocumentTemplate[]
   onboardingPackets   OnboardingPacket[]
   calendarEntries     ContentCalendarEntry[]
+  calendarPlanBatches CalendarPlanBatch[]
   clientAccess        ClientAccess[]
   accessSettings      AccessSetting[]
   campaigns           Campaign[]
@@ -174,6 +175,8 @@ model VideoEditorApplication {
   reference            String    @unique @db.VarChar(20)
   answers              Json
   salaryAmount         Int?      @map("salary_amount")
+  stage                String    @default("NEW") @db.VarChar(16)
+  stageChangedAt       DateTime? @map("stage_changed_at") @db.Timestamptz(3)
   submittedAt          DateTime  @default(now()) @map("submitted_at") @db.Timestamptz(3)
   deletedAt            DateTime? @map("deleted_at") @db.Timestamptz(3)
   careersEmailDueAt    DateTime? @map("careers_email_due_at") @db.Timestamptz(3)
@@ -184,6 +187,7 @@ model VideoEditorApplication {
 
   @@unique([companyId, submissionId])
   @@index([companyId, submittedAt, id])
+  @@index([companyId, stage], map: "video_editor_applications_company_id_stage_idx")
   @@index([companyId, openingId, submittedAt, id], map: "video_editor_applications_opening_submitted_idx")
   @@index([careersEmailDueAt])
   @@map("video_editor_applications")
@@ -673,6 +677,7 @@ model User {
   timezone                String                   @default("UTC")
   language                String                   @default("en")
   themePreference         String                   @default("system") @map("theme_preference")
+  weeklyCapacityMinutes   Int                      @default(2400) @map("weekly_capacity_minutes")
   emailNotifications      Boolean                  @default(true) @map("email_notifications")
   /// WhatsApp messages on or off for this person (owner request 2026-12-08).
   whatsappNotifications   Boolean                  @default(true) @map("whatsapp_notifications")
@@ -729,6 +734,7 @@ model User {
   onboardingPackets       OnboardingPacket[]       @relation("PacketRecipient")
   onboardingSent          OnboardingPacket[]       @relation("PacketSender")
   calendarEntriesCreated  ContentCalendarEntry[]   @relation("CalendarEntryCreator")
+  calendarPlanBatches     CalendarPlanBatch[]
   clientAccess            ClientAccess[]           @relation("ClientAccessUser")
   clientAccessGranted     ClientAccess[]           @relation("ClientAccessGranter")
   accessSettings          AccessSetting[]          @relation("AccessSettingUser")
@@ -996,6 +1002,8 @@ model Lead {
   source        LeadSource    @default(OTHER)
   status        LeadStatus    @default(NEW)
   notes         String        @default("")
+  nextAction    String?       @map("next_action") @db.VarChar(240)
+  followUpOn    DateTime?     @map("follow_up_on") @db.Date
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
   company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -1007,6 +1015,7 @@ model Lead {
   @@index([companyId, status])
   @@index([companyId, ownerId])
   @@index([companyId, source])
+  @@index([companyId, followUpOn])
   @@index([clientId])
   @@map("leads")
 }
@@ -1024,6 +1033,8 @@ model Opportunity {
   stage             OpportunityStage  @default(NEW)
   status            OpportunityStatus @default(OPEN)
   expectedCloseDate DateTime?         @map("expected_close_date") @db.Date
+  nextAction        String?           @map("next_action") @db.VarChar(240)
+  followUpOn        DateTime?         @map("follow_up_on") @db.Date
   createdAt         DateTime          @default(now()) @map("created_at")
   updatedAt         DateTime          @updatedAt @map("updated_at")
   company           Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -1034,6 +1045,7 @@ model Opportunity {
   @@index([companyId, stage])
   @@index([companyId, status])
   @@index([companyId, ownerId])
+  @@index([companyId, followUpOn])
   @@index([clientId])
   @@index([leadId])
   @@map("opportunities")
@@ -1457,6 +1469,10 @@ model Task {
   assigneeType       TaskAssigneeType?      @map("assignee_type")
   monitorUserId      String?                @map("monitor_user_id") @db.Uuid
   dueDate            DateTime?              @map("due_date") @db.Date
+  estimateMinutes    Int?                   @map("estimate_minutes")
+  blockedReason      String?                @map("blocked_reason") @db.VarChar(500)
+  blockedBy          String?                @map("blocked_by") @db.VarChar(12)
+  blockedAt          DateTime?              @map("blocked_at")
   currency           String                 @default("INR") @db.VarChar(3)
   clientPricingModel ServicePricingModel    @map("client_pricing_model")
   clientPriceDefault Decimal?               @map("client_price_default") @db.Decimal(12, 2)
@@ -1470,6 +1486,8 @@ model Task {
   source             String                 @default("TASKS_PAGE") @db.VarChar(12)
   /// Link to the finished video, or "N/A", given when the task is submitted (2026-12-02).
   submissionUrl      String?                @map("submission_url") @db.VarChar(1000)
+  submissionVersion  Int                    @default(0) @map("submission_version")
+  submissionVersions TaskSubmissionVersion[]
   assignedAt         DateTime?              @map("assigned_at")
   startedAt          DateTime?              @map("started_at")
   submittedAt        DateTime?              @map("submitted_at")
@@ -1505,6 +1523,18 @@ model Task {
   @@index([companyId, approvedAt])
   @@index([packageId])
   @@map("tasks")
+}
+
+model TaskSubmissionVersion {
+  taskId      String    @map("task_id") @db.Uuid
+  version     Int
+  url         String?   @db.VarChar(1000)
+  submittedAt DateTime  @map("submitted_at")
+  approvedAt  DateTime? @map("approved_at")
+  task        Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, version])
+  @@map("task_submission_versions")
 }
 
 /// Monthly package (owner request 2026-11-15): a fixed monthly price covers some videos;
@@ -1590,6 +1620,7 @@ model TaskChangeRequest {
   companyId       String    @map("company_id") @db.Uuid
   taskId          String    @map("task_id") @db.Uuid
   round           Int
+  submissionVersion Int?   @map("submission_version")
   requestedById   String    @map("requested_by_id") @db.Uuid
   /// CLIENT, ADMIN or MANAGER. Only CLIENT notes are shown back to the client.
   requestedByRole String    @map("requested_by_role") @db.VarChar(12)
@@ -1885,6 +1916,12 @@ model ContentCalendarEntry {
   scriptReady       Boolean         @default(false) @map("script_ready")
   postedInstagram   Boolean         @default(false) @map("posted_instagram")
   postedYoutube     Boolean         @default(false) @map("posted_youtube")
+  caption           String          @default("")
+  thumbnailUrl      String          @default("") @map("thumbnail_url") @db.VarChar(1000)
+  instagramPostUrl  String          @default("") @map("instagram_post_url") @db.VarChar(1000)
+  youtubePostUrl    String          @default("") @map("youtube_post_url") @db.VarChar(1000)
+  instagramPostedAt DateTime?       @map("instagram_posted_at")
+  youtubePostedAt   DateTime?       @map("youtube_posted_at")
   editedManual      Boolean         @default(false) @map("edited_manual")
   scriptFileName    String?         @map("script_file_name") @db.VarChar(200)
   scriptStoragePath String?         @map("script_storage_path") @db.VarChar(500)
@@ -1907,6 +1944,20 @@ model ContentCalendarEntry {
   @@index([companyId, clientId, entryDate])
   @@index([taskId])
   @@map("content_calendar_entries")
+}
+
+model CalendarPlanBatch {
+  companyId   String  @map("company_id") @db.Uuid
+  actorId     String  @map("actor_id") @db.Uuid
+  requestId   String  @map("request_id") @db.Uuid
+  fingerprint String  @db.VarChar(64)
+  itemCount   Int     @map("item_count")
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actor       User    @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, actorId, requestId])
+  @@index([actorId])
+  @@map("calendar_plan_batches")
 }
 
 enum ChatConversationType {

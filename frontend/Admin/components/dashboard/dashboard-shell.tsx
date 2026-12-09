@@ -13,7 +13,7 @@ import { getBrandLogo } from "@/lib/branding";
 import { DashboardContentLoader } from "@/components/loader/dashboard-content-loader";
 import { AppFooter, ErrorState, ShellActions } from "@/components/foundation/ui-foundation";
 import { navigationItems } from "@/lib/navigation";
-import { applicationReturnPath } from "@/lib/application-link";
+import { adminWorkflowReturnPath } from "@/lib/application-link";
 import { MAIL_WINDOW, openMail } from "@loopless-shared/mail/mail-types";
 import { loadCurrentUser, logout } from "@/lib/auth/client";
 import type { CurrentUser } from "@/lib/auth/types";
@@ -346,7 +346,7 @@ export function DashboardShell({ children, roleLabel }: { children: ReactNode; r
       .catch(() => {
         if (!active) return;
         const { pathname, searchParams } = new URL(window.location.href);
-        const next = applicationReturnPath(pathname, searchParams.get("search"));
+        const next = adminWorkflowReturnPath(pathname, searchParams);
         router.replace(next ? `/login?${new URLSearchParams({ next })}` : "/login");
       })
       .finally(() => {
