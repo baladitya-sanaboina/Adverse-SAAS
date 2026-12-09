@@ -1,11 +1,10 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Flame } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flame, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, formatDate, formatMonth, query } from "../production/client";
 import { subscribeRealtime } from "../realtime/realtime";
-import { Panel } from "./role-dashboard-ui";
 import "../styles/work-activity.css";
 
 type ActivityTask = { id: string | null; title: string | null; actions: string[] };
@@ -122,22 +121,19 @@ function dayDescription(day: ActivityDay) {
 function WeeklyWorkActivity({ week, today }: { week: ActivityWeek; today: string }) {
   const peak = Math.max(1, ...week.days.map(({ task_count }) => task_count));
   return (
-    <section className="work-activity-weekly" aria-label="This week's work activity">
-      <div className="work-activity-section-heading">
-        <h3>This week</h3>
-        <span>
-          {SHORT_DATE.format(new Date(week.start))} – {SHORT_DATE.format(new Date(week.end))}
-        </span>
-      </div>
+    <div>
       <div className="work-activity-weekly-totals">
         <span>
-          <b>{week.task_count}</b> tasks worked on
+          <b>{week.task_count}</b> {week.task_count === 1 ? "task" : "tasks"} this week
         </span>
         <span>
           <b>{week.active_days}</b> active {week.active_days === 1 ? "day" : "days"}
         </span>
       </div>
-      <ol className="work-activity-weekly-bars">
+      <ol
+        className="work-activity-weekly-bars"
+        aria-label={`Daily task activity, ${SHORT_DATE.format(new Date(week.start))} to ${SHORT_DATE.format(new Date(week.end))}`}
+      >
         {week.days.map(({ day, kind, task_count: count }) => {
           const label = count === 1 ? "1 task" : `${count} tasks`;
           const description = kind === "FUTURE" ? "Upcoming" : label;
@@ -147,16 +143,17 @@ function WeeklyWorkActivity({ week, today }: { week: ActivityWeek; today: string
               <span className="work-activity-bar-track" aria-hidden="true">
                 <i data-empty={count === 0} style={{ height: count ? `${(count / peak) * 100}%` : undefined }} />
               </span>
-              <small aria-hidden="true">{SHORT_WEEKDAY.format(new Date(day))}</small>
+              <small aria-hidden="true">{SHORT_WEEKDAY.format(new Date(day)).slice(0, 2)}</small>
             </li>
           );
         })}
       </ol>
-    </section>
+    </div>
   );
 }
 
-export function WorkActivityPanel({ endpoint }: { endpoint: string }) {
+export function WorkActivityCard({ endpoint }: { endpoint: string }) {
+  const history = useRef<HTMLDialogElement>(null);
   const [month, setMonth] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
   const { activity, error, retry } = useActivity(endpoint, month);
@@ -177,42 +174,83 @@ export function WorkActivityPanel({ endpoint }: { endpoint: string }) {
   }
 
   return (
-    <section id="work-activity" className="work-activity">
-      <Panel>
-        <header className="work-activity-heading">
-          <h2>Work streak</h2>
-        </header>
-        <div className="production-dash-panel-body" aria-busy={loadingMonth || (!activity && !error)}>
-          {error ? (
-            <p className="production-dash-footnote" role="alert">
-              {error}{" "}
-              <button type="button" className="work-activity-retry" onClick={retry}>
-                Retry
-              </button>
-            </p>
-          ) : !activity ? (
-            <p className="production-dash-footnote" role="status">
-              Loading work activity…
-            </p>
-          ) : (
-            <>
-              <div className="work-activity-overview">
-                <div className="work-activity-streak-summary">
-                  <div className="work-activity-streak-symbol">
-                    <StreakFlame active={activity.active} />
-                  </div>
-                  <div>
-                    <strong>{activity.streak}</strong>
-                    <p>Consecutive {activity.streak === 1 ? "workday" : "workdays"}</p>
-                  </div>
-                </div>
-                {activity.week && <WeeklyWorkActivity week={activity.week} today={activity.today} />}
-              </div>
-              <div className="work-activity-section-heading work-activity-history-heading">
-                <h3>Activity history</h3>
+    <article
+      id="work-activity"
+      className="company-dashboard-panel production-dash-panel work-activity"
+      aria-labelledby="work-activity-title"
+      aria-busy={!activity && !error}
+    >
+      <div className="work-activity-card-heading">
+        <h2 id="work-activity-title">Work streak</h2>
+        {activity && (
+          <button
+            type="button"
+            className="work-activity-link"
+            aria-haspopup="dialog"
+            onClick={() => history.current?.showModal()}
+          >
+            History
+          </button>
+        )}
+      </div>
+      {activity ? (
+        <>
+          <p className="work-activity-streak">
+            <StreakFlame active={activity.active} />
+            <strong>{activity.streak}</strong>
+            <span>consecutive {activity.streak === 1 ? "workday" : "workdays"}</span>
+          </p>
+          {activity.week && <WeeklyWorkActivity week={activity.week} today={activity.today} />}
+        </>
+      ) : error ? (
+        <p className="production-dash-footnote" role="alert">
+          {error}{" "}
+          <button type="button" className="work-activity-link" onClick={retry}>
+            Retry
+          </button>
+        </p>
+      ) : (
+        <p className="production-dash-footnote" role="status">
+          Loading work activity…
+        </p>
+      )}
+
+      <dialog
+        ref={history}
+        className="work-activity-history"
+        aria-labelledby="work-activity-history-title"
+        onClose={() => {
+          setSelectedDay("");
+          setMonth("");
+        }}
+      >
+        <div className="work-activity-history-heading">
+          <h2 id="work-activity-history-title">Activity history</h2>
+          <button
+            type="button"
+            className="work-activity-icon-button"
+            aria-label="Close activity history"
+            onClick={() => history.current?.close()}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        {error ? (
+          <p className="production-dash-footnote" role="alert">
+            {error}{" "}
+            <button type="button" className="work-activity-link" onClick={retry}>
+              Retry
+            </button>
+          </p>
+        ) : (
+          activity && (
+            <div aria-busy={loadingMonth}>
+              <div className="work-activity-history-toolbar">
+                <h3>Daily task activity</h3>
                 <div className="work-activity-month">
                   <button
                     type="button"
+                    className="work-activity-icon-button"
                     aria-label="Previous month"
                     disabled={loadingMonth}
                     onClick={() => navigate(-1)}
@@ -222,6 +260,7 @@ export function WorkActivityPanel({ endpoint }: { endpoint: string }) {
                   <span>{monthName}</span>
                   <button
                     type="button"
+                    className="work-activity-icon-button"
                     aria-label="Next month"
                     disabled={loadingMonth || activity.month.slice(0, 7) >= activity.today.slice(0, 7)}
                     onClick={() => navigate(1)}
@@ -247,7 +286,7 @@ export function WorkActivityPanel({ endpoint }: { endpoint: string }) {
                           aria-label={label}
                           aria-pressed={day.day === selectedDay}
                           title={label}
-                          disabled={day.kind === "FUTURE"}
+                          disabled={loadingMonth || day.kind === "FUTURE"}
                           onClick={() => setSelectedDay(day.day === selectedDay ? "" : day.day)}
                         />
                       );
@@ -255,7 +294,7 @@ export function WorkActivityPanel({ endpoint }: { endpoint: string }) {
                   </div>
                 ))}
               </div>
-              <div className="work-activity-legend" aria-label="Darker squares mean more tasks">
+              <div className="work-activity-legend" aria-label="Color intensity shows more tasks">
                 <span>Less</span>
                 {[0, 1, 2, 3, 4].map((level) => (
                   <i key={level} className="work-activity-day" data-level={level} aria-hidden="true" />
@@ -278,10 +317,10 @@ export function WorkActivityPanel({ endpoint }: { endpoint: string }) {
                   )}
                 </div>
               )}
-            </>
-          )}
-        </div>
-      </Panel>
-    </section>
+            </div>
+          )
+        )}
+      </dialog>
+    </article>
   );
 }

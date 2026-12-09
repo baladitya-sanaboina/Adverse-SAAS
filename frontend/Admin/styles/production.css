@@ -1636,6 +1636,12 @@
   align-content: start;
 }
 
+@media (min-width: 1101px) {
+  .admin-dashboard-overview > .production-dash-stack {
+    grid-area: 1 / 2;
+  }
+}
+
 .production-dash-grid2,
 .production-dash-grid3 {
   display: grid;
