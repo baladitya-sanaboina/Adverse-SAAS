@@ -5,22 +5,35 @@
  * compact header, quick filter chips, richer board cards, a slide-in task sheet and a status
  * progress bar. Colours and type come from the existing theme tokens only.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { LooplessSelect } from "@/components/foundation/loopless-select";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
 import { photoSrc } from "../chat/chat-types";
 import {
+  Archive,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronRight,
   List,
+  Link2,
   MessageSquare,
   Paperclip,
+  Play,
   Search,
   SquareKanban,
   X,
 } from "lucide-react";
-import { formatDateTime, PRIORITY_LABELS, STATUS_LABELS } from "./client";
+import { api, errorText, formatDateTime, PRIORITY_LABELS, STATUS_LABELS } from "./client";
+import { Field } from "./production-ui";
 import type { TaskPriority, TaskStatus, TaskSubmissionVersion } from "./types";
 import "../styles/task-board.css";
 
@@ -221,9 +234,6 @@ export function TaskCard({
   onDragStart,
   onDragEnd,
   changesRound,
-  allowedStatuses,
-  onMove,
-  moving,
 }: {
   code: string;
   service: string;
@@ -247,14 +257,10 @@ export function TaskCard({
   onDragEnd: () => void;
   /** Open round of changes asked on this work (2026-12-08); shown as "Changes · R2". */
   changesRound?: number | null;
-  allowedStatuses: TaskStatus[];
-  onMove: (target: TaskStatus) => void;
-  moving: boolean;
 }) {
   const flagged = priority === "URGENT" || priority === "HIGH";
-  const canMove = allowedStatuses.length > 0;
   return (
-    <div className={`production-task-card-wrap${canMove ? " can-move" : ""}`}>
+    <div className="production-task-card-wrap">
       <button
         type="button"
         className={`production-board-card production-task-card${dragging ? " dragging" : ""}`}
@@ -312,23 +318,6 @@ export function TaskCard({
           </span>
         </footer>
       </button>
-      {canMove && (
-        <div className="production-task-card-move">
-          <LooplessSelect
-            ariaLabel={`Move ${code} to another status`}
-            value=""
-            disabled={moving}
-            options={[
-              { value: "", label: "Move" },
-              ...allowedStatuses.map((value) => ({ value, label: STATUS_LABELS[value] })),
-            ]}
-            onValueChange={(value) => {
-              const target = allowedStatuses.find((status) => status === value);
-              if (target) onMove(target);
-            }}
-          />
-        </div>
-      )}
     </div>
   );
 }
@@ -730,7 +719,8 @@ const SUBMITTED_OR_LATER: TaskStatus[] = ["SUBMITTED", "REVIEW", "APPROVED", "CO
 
 /** Title for the "Finished video" panel, the same for the Admin, managers and employees
  *  (owner request 2026-12-03: the Admin must see the link as soon as the task opens). */
-export function finishedVideoTitle(url: string | null | undefined, status: TaskStatus): string {
+export function finishedVideoTitle(url: string | null | undefined, status: TaskStatus, changesOpen = false): string {
+  if (changesOpen) return "New video link needed";
   const link = (url ?? "").trim();
   if (/^https?:\/\//i.test(link)) return "Link added";
   if (link.toUpperCase() === "N/A") return "No link (N/A)";
@@ -750,6 +740,13 @@ export function FinishedVideoFacts({
   handoff?: TaskAssets | null;
 }) {
   const link = (url ?? "").trim();
+  const watchVideo = /^https?:\/\//i.test(link) ? (
+    <div>
+      <a className="management-primary-action" href={link} target="_blank" rel="noreferrer">
+        <Play aria-hidden="true" /> Watch Video
+      </a>
+    </div>
+  ) : null;
   if (versions.length > 0) {
     const published = status === "APPROVED" || status === "COMPLETED";
     const links: [string, string | undefined][] = [
@@ -759,6 +756,7 @@ export function FinishedVideoFacts({
     ];
     return (
       <div className="production-panel-body">
+        {watchVideo}
         <dl className="production-facts">
           {versions.map((item) => (
             <div key={item.version}>
@@ -767,9 +765,11 @@ export function FinishedVideoFacts({
                 {item.approved_at ? " · Approved" : ""}
               </dt>
               <dd>
-                {item.url && /^https?:\/\//i.test(item.url) ? (
+                {watchVideo && item.url === link ? (
+                  "Current video"
+                ) : item.url && /^https?:\/\//i.test(item.url) ? (
                   <a href={item.url} target="_blank" rel="noreferrer">
-                    Watch video
+                    Watch V{item.version}
                   </a>
                 ) : (
                   "No video link"
@@ -801,20 +801,7 @@ export function FinishedVideoFacts({
       </div>
     );
   }
-  if (/^https?:\/\//i.test(link)) {
-    return (
-      <div className="production-panel-body">
-        <dl className="production-facts">
-          <div>
-            <dt>Video link</dt>
-            <dd>
-              <LinkedText text={link} />
-            </dd>
-          </div>
-        </dl>
-      </div>
-    );
-  }
+  if (watchVideo) return <div className="production-panel-body">{watchVideo}</div>;
   return (
     <div className="production-panel-body">
       <p className="production-muted">
@@ -824,6 +811,150 @@ export function FinishedVideoFacts({
             ? "This task was submitted before links were asked for, so there is no link."
             : "The link is added when the work is submitted."}
       </p>
+    </div>
+  );
+}
+
+export function TaskBrandLibraryLink({ clientId }: { clientId: string }) {
+  return (
+    <div className="production-panel-body">
+      <Link className="production-upload" href={`/brand-library?client=${encodeURIComponent(clientId)}`}>
+        <Archive /> Client Brand Library
+      </Link>
+    </div>
+  );
+}
+
+type DraftVideoTask = {
+  draft_video_url?: string | null;
+  submission_version?: number;
+  can_edit_video_link?: boolean;
+  changes_open?: boolean;
+};
+
+export function DraftVideoLink<T extends DraftVideoTask>({
+  endpoint,
+  task,
+  onSaved,
+}: {
+  endpoint: string;
+  task: T;
+  onSaved: (task: T, message: string) => void;
+}) {
+  const url = task.draft_video_url ?? null;
+  const [editor, setEditor] = useState<{ value: string; prior: string | null; version: number } | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  if (!url && !task.can_edit_video_link) return null;
+
+  async function save(clear: boolean) {
+    if (!editor || saving) return;
+    const next = clear ? null : editor.value.trim();
+    if (!clear) {
+      try {
+        const parsed = new URL(next ?? "");
+        if (!["http:", "https:"].includes(parsed.protocol)) throw new Error();
+      } catch {
+        setError("Enter a valid HTTP or HTTPS video link.");
+        return;
+      }
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await api<T>(endpoint, {
+        method: "PATCH",
+        json: { url: next, expected_url: editor.prior, expected_submission_version: editor.version },
+      });
+      setEditor(null);
+      onSaved(updated, next ? "Draft video link saved." : "Draft video link removed.");
+    } catch (problem) {
+      setError(errorText(problem, "Could not save the video link."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="production-panel-body">
+      {url && (
+        <dl className="production-facts">
+          <div>
+            <dt>Draft video link</dt>
+            <dd>
+              <a href={url} target="_blank" rel="noreferrer">
+                Open draft video
+              </a>
+            </dd>
+          </div>
+        </dl>
+      )}
+      {task.can_edit_video_link &&
+        (editor ? (
+          <form
+            className="management-form"
+            noValidate
+            onSubmit={(event: FormEvent) => {
+              event.preventDefault();
+              void save(false);
+            }}
+          >
+            <Field
+              label="Draft video link"
+              hint="The client sees this link after you submit the task."
+              error={error}
+              wide
+            >
+              <input
+                type="url"
+                className="management-input"
+                aria-invalid={Boolean(error)}
+                value={editor.value}
+                maxLength={1000}
+                placeholder="https://"
+                disabled={saving}
+                onChange={(event) => {
+                  setEditor({ ...editor, value: event.target.value });
+                  setError("");
+                }}
+              />
+            </Field>
+            <div className="production-inline-actions wide">
+              <button type="submit" className="management-primary-action" disabled={saving}>
+                {saving ? "Saving…" : "Save draft link"}
+              </button>
+              <button
+                type="button"
+                className="management-secondary-action"
+                disabled={saving}
+                onClick={() => setEditor(null)}
+              >
+                Cancel
+              </button>
+              {editor.prior && (
+                <button
+                  type="button"
+                  className="management-secondary-action"
+                  disabled={saving}
+                  onClick={() => void save(true)}
+                >
+                  Remove draft link
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className={task.changes_open && !url ? "management-primary-action" : "management-secondary-action"}
+            onClick={() => {
+              setError("");
+              setEditor({ value: url ?? "", prior: url, version: task.submission_version ?? 0 });
+            }}
+          >
+            <Link2 /> {url ? "Edit Video Link" : "Add Video Link"}
+          </button>
+        ))}
     </div>
   );
 }

@@ -41,13 +41,14 @@ import { usePrivateMoney } from "../production/privacy";
 import type { EmployeeSalary, ManagerEarnings, Paged, TaskStatus } from "../production/types";
 import type { WorkerTask, WorkspaceDashboard } from "./types";
 import { useLiveRefresh } from "../realtime/realtime";
+import { WorkActivityPanel } from "../dashboard/work-activity";
 import { TodayFocus } from "./today-focus";
 import { PaymentsByDatePanel, monthRange, type DatedPayment } from "../dashboard/payments-by-date";
 import { EarningsPanel, isoDay, type EarningItem } from "../dashboard/earnings-panel";
 import { methodLabel } from "../production/client";
 
 type Role = "MANAGER" | "EMPLOYEE";
-type Me = { user: { name: string }; company: { name: string } | null };
+type Me = { user: { name: string }; company: { name: string } | null; access?: Record<string, string> };
 type Numbers = {
   delivered: number;
   with_due: number;
@@ -338,6 +339,10 @@ function WorkspaceDashboardContent({ role }: { role: Role }) {
                 : "Tasks with a due date, this month"}
             </Tile>
           </section>
+
+          {me && !["OFF", "NONE"].includes(me.access?.["feature.tasks"] ?? "") && (
+            <WorkActivityPanel endpoint="/api/workspace/tasks/work-activity" />
+          )}
 
           <section className="company-dashboard-grid production-dash-grid">
             <TodayFocus endpoint="/api/workspace/tasks/focus" scope="WORKER" />

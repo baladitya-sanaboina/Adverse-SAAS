@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from app.schemas.service_pricing import PricingModel
-from app.services.production_rules import ReportPeriod, TaskStatus
+from app.services.production_rules import ReportPeriod, TaskStatus, valid_video_url
 
 TaskPriority = Literal["LOW", "MEDIUM", "HIGH", "URGENT"]
 # ADMIN: the Admin can take a task too (owner request 2026-11-28); no commission or salary.
@@ -252,6 +252,22 @@ class TaskCommentRequest(_Strict):
         return value
 
 
+class TaskVideoLinkUpdate(_Strict):
+    url: str | None = Field(max_length=1000)
+    expected_url: str | None = Field(max_length=1000)
+    expected_submission_version: int = Field(ge=0)
+
+    @field_validator("url")
+    @classmethod
+    def valid_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not valid_video_url(value):
+            raise ValueError("Enter a valid video link beginning with https://.")
+        return value
+
+
 class TaskListFilters(BaseModel):
     search: str = Field(default="", max_length=100)
     status: TaskStatus | None = None
@@ -377,6 +393,8 @@ class AdminTaskDetailResponse(AdminTaskResponse):
     changes: list[TaskChangeResponse] = []
     submission_versions: list[TaskSubmissionVersion] = []
     can_request_changes: bool = False
+    draft_video_url: str | None = None
+    can_edit_video_link: bool = False
 
 
 class TaskDeleteCodeResponse(BaseModel):
@@ -476,6 +494,7 @@ class ClientReviewItem(BaseModel):
     submitted_at: datetime | None = None
     change_round: int = 0
     changes_open: bool = False
+    can_approve: bool = False
     # Only the client's own notes; the team's internal changes are never shown to the client.
     changes: list[TaskChangeResponse] = []
     handoff: PublishingHandoff | None = None
@@ -548,6 +567,7 @@ class MyClientAccessResponse(BaseModel):
 
 
 class WorkerTaskDetailResponse(WorkerTaskResponse):
+    client_id: UUID | None = None
     status_history: list[StatusHistoryResponse]
     comments: list[TaskCommentResponse]
     files: list[TaskFileResponse]
@@ -555,6 +575,8 @@ class WorkerTaskDetailResponse(WorkerTaskResponse):
     changes: list[TaskChangeResponse] = []
     submission_versions: list[TaskSubmissionVersion] = []
     can_request_changes: bool = False
+    draft_video_url: str | None = None
+    can_edit_video_link: bool = False
 
 
 class WorkerTaskListResponse(BaseModel):

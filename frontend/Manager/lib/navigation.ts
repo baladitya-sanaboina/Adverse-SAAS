@@ -1,5 +1,7 @@
 import {
   CalendarClock,
+  CalendarCheck,
+  FolderOpen,
   CalendarDays,
   CalendarRange,
   ChartNoAxesCombined,
@@ -24,6 +26,14 @@ export const navigationItems = [
   { href: "/calendar", label: "Work Calendar", icon: CalendarDays, access: "page.work_calendar" },
   // Content calendars of the clients the admin gave access to (owner request 2026-11-26).
   { href: "/content-calendar", label: "Content Calendar", icon: CalendarRange, access: "feature.content_calendar" },
+  { href: "/leave", label: "Leave & Team Availability", icon: CalendarCheck, access: "page.leave", accessOff: true },
+  {
+    href: "/brand-library",
+    label: "Client Brand Library",
+    icon: FolderOpen,
+    access: "page.brand_library",
+    accessOff: true,
+  },
   { href: "/chat", label: "Chat", icon: MessagesSquare, access: "page.chat" },
   // Mail opens in its own tab (owner request 2026-11-15).
   { href: "/mail", label: "Mail", icon: Mail, access: "page.mail", newTab: true },

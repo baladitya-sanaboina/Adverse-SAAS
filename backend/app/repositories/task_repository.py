@@ -40,7 +40,7 @@ _TASK_COLUMNS = """
     (SELECT COALESCE(MAX(r.round), 0) FROM task_change_requests r WHERE r.task_id = t.id)::int,
     EXISTS (SELECT 1 FROM task_change_requests r WHERE r.task_id = t.id AND r.resolved_at IS NULL),
     t.client_reminded_at, t.submission_version, t.estimate_minutes, t.blocked_reason,
-    t.blocked_by, t.blocked_at
+    t.blocked_by, t.blocked_at, t.draft_video_url, v.url
 """
 _TASK_FROM = """
     FROM tasks t
@@ -49,6 +49,7 @@ _TASK_FROM = """
     LEFT JOIN users a ON a.id = t.assignee_user_id
     LEFT JOIN users m ON m.id = t.monitor_user_id
     JOIN users cb ON cb.id = t.created_by_id
+    LEFT JOIN task_submission_versions v ON v.task_id = t.id AND v.version = t.submission_version
 """
 # Columns a task mutation may write. Anything else is rejected before SQL is built.
 _UPDATABLE_COLUMNS = frozenset(
@@ -81,6 +82,7 @@ _UPDATABLE_COLUMNS = frozenset(
         "completed_at",
         "cancelled_at",
         "submission_url",
+        "draft_video_url",
         "submission_version",
         "client_reminded_at",
     }
@@ -161,6 +163,8 @@ class TaskRow:
     blocked_reason: str | None = None
     blocked_by: str | None = None
     blocked_at: datetime | None = None
+    draft_video_url: str | None = None
+    versioned_submission_url: str | None = None
     calendar_recorded: bool | None = None
     calendar_posted: bool | None = None
     calendar_date: date | None = None
@@ -943,8 +947,15 @@ class TaskRepository:
         """
         with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT {_TASK_COLUMNS} {_TASK_FROM} "
-                "WHERE t.company_id=%s AND t.id=%s FOR UPDATE OF t",
+                "SELECT 1 FROM tasks WHERE company_id = %s AND id = %s FOR UPDATE",
+                (company_id, task_id),
+            )
+            if cursor.fetchone() is None:
+                raise TaskNotFound()
+            # Read the submission and changes rows after acquiring the lock so both reflect
+            # any earlier revision transaction that committed while we waited.
+            cursor.execute(
+                f"SELECT {_TASK_COLUMNS} {_TASK_FROM} " "WHERE t.company_id=%s AND t.id=%s",
                 (company_id, task_id),
             )
             row = cursor.fetchone()
@@ -952,6 +963,16 @@ class TaskRepository:
                 raise TaskNotFound()
             task = self._task(row)
             mutation = plan(task)
+            video_link = mutation.updates.get(
+                "submission_url" if "submission_version" in mutation.updates else "draft_video_url"
+            )
+            if video_link and video_link != "N/A":
+                cursor.execute(
+                    "SELECT 1 FROM task_submission_versions WHERE task_id = %s AND url = %s",
+                    (task_id, video_link),
+                )
+                if cursor.fetchone() is not None:
+                    raise DuplicateSubmissionLink()
             if mutation.updates:
                 unknown = set(mutation.updates) - _UPDATABLE_COLUMNS
                 if unknown:
@@ -971,35 +992,23 @@ class TaskRepository:
                     cursor, company_id, task_id, actor_id, from_status, to_status, note
                 )
                 if to_status == "SUBMITTED" and "submission_version" in mutation.updates:
-                    url = mutation.updates["submission_url"]
-                    if url != "N/A":
-                        cursor.execute(
-                            "SELECT 1 FROM task_submission_versions WHERE task_id = %s AND url = %s",
-                            (task_id, url),
-                        )
-                        if cursor.fetchone() is not None:
-                            raise DuplicateSubmissionLink()
                     cursor.execute(
                         "INSERT INTO task_submission_versions (task_id, version, url, submitted_at) "
                         "VALUES (%s, %s, %s, %s)",
                         (
                             task_id,
                             mutation.updates["submission_version"],
-                            url,
+                            video_link,
                             mutation.updates["submitted_at"],
                         ),
                     )
+                    TaskChangeRepository.resolve_open(cursor, company_id, task_id)
                 if to_status in ("APPROVED", "COMPLETED") and task.submission_version:
                     cursor.execute(
                         "UPDATE task_submission_versions SET approved_at = COALESCE(approved_at, NOW()) "
                         "WHERE task_id = %s AND version = %s",
                         (task_id, task.submission_version),
                     )
-                if (from_status == "REVIEW" and to_status == "SUBMITTED") or to_status in (
-                    "APPROVED",
-                    "COMPLETED",
-                ):
-                    TaskChangeRepository.resolve_open(cursor, company_id, task_id)
             for change in mutation.price_changes:
                 self._insert_price_change(cursor, company_id, task_id, actor_id, change)
             if mutation.change_request is not None:

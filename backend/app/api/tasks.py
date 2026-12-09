@@ -31,11 +31,13 @@ from app.schemas.production import (
     TaskPriceChangeRequest,
     TaskStatusChangeRequest,
     TaskUpdateRequest,
+    TaskVideoLinkUpdate,
     TaskWriteResponse,
 )
 from app.schemas.registration import ErrorResponse
 from app.services.production_rules import TaskStatus
 from app.services.task_service import task_service
+from app.services.work_activity_service import WorkActivity, my_work_activity
 
 router = APIRouter(prefix="/company/tasks", tags=["tasks"])
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -111,6 +113,13 @@ def assignee_workload(
     return task_service.assignee_workload(context, user_id, due_date, exclude_task_id)
 
 
+@router.get("/work-activity", response_model=WorkActivity)
+def task_work_activity(
+    context: AuthenticatedContext, month: date | None = None, summary: bool = False
+) -> WorkActivity:
+    return my_work_activity(context, month, admin=True, summary=summary)
+
+
 @router.patch("/assignee-workload/{user_id}", status_code=204, responses=ERRORS)
 def set_assignee_capacity(
     user_id: UUID,
@@ -160,6 +169,14 @@ def task_focus(context: AuthenticatedContext) -> TaskFocusResponse:
     "/{task_id}", response_model=AdminTaskDetailResponse, summary="Get a task", responses=ERRORS
 )
 def get_task(task_id: UUID, context: AuthenticatedContext) -> AdminTaskDetailResponse:
+    return task_service.get_task(context, task_id)
+
+
+@router.patch("/{task_id}/video-link", response_model=AdminTaskDetailResponse, responses=ERRORS)
+def set_task_video_link(
+    task_id: UUID, request: TaskVideoLinkUpdate, context: AuthenticatedContext
+) -> AdminTaskDetailResponse:
+    task_service.set_video_link(context, task_id, request, admin=True)
     return task_service.get_task(context, task_id)
 
 

@@ -111,6 +111,8 @@ export type TaskDraft = {
 };
 
 export type AdminTaskDetail = AdminTask & {
+  draft_video_url?: string | null;
+  can_edit_video_link?: boolean;
   status_history: StatusHistory[];
   price_changes: PriceChange[];
   comments: TaskComment[];

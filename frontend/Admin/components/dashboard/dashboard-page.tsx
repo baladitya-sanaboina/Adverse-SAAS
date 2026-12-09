@@ -12,6 +12,7 @@
  * Everything follows live changes to work and money.
  */
 import Link from "next/link";
+import { WorkActivityPanel } from "@loopless-shared/dashboard/work-activity";
 import { TodayFocus } from "@loopless-shared/workspace/today-focus";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -525,6 +526,8 @@ function DashboardBody({
       </section>
 
       <SectionTitle number={2}>Work and team</SectionTitle>
+
+      <WorkActivityPanel endpoint="/api/company/tasks/work-activity" />
 
       <section className="company-dashboard-grid production-dash-grid">
         <TodayFocus endpoint="/api/company/tasks/focus" scope="ADMIN" />

@@ -143,6 +143,9 @@ model Company {
 
   @@index([status, createdAt])
   @@index([subscriptionPlan, status])
+  teamLeaveRequests TeamLeaveRequest[]
+  brandAssets ClientBrandAsset[]
+
   @@map("companies")
 }
 
@@ -768,6 +771,9 @@ model User {
   @@index([departmentId])
   @@index([branchId])
   @@index([roleId, status, createdAt])
+  teamLeaveRequests TeamLeaveRequest[] @relation("TeamLeaveRequester")
+  teamLeaveDecisions TeamLeaveRequest[] @relation("TeamLeaveDecider")
+
   @@map("users")
 }
 
@@ -866,6 +872,8 @@ model Client {
   @@index([companyId, status])
   @@index([companyId, name])
   @@index([companyId, email])
+  brandAssets ClientBrandAsset[]
+
   @@map("clients")
 }
 
@@ -1524,6 +1532,8 @@ model Task {
   @@index([companyId, monitorUserId, status])
   @@index([companyId, approvedAt])
   @@index([packageId])
+  draftVideoUrl String? @map("draft_video_url") @db.VarChar(1000)
+
   @@map("tasks")
 }
 
@@ -1577,6 +1587,8 @@ model TaskStatusHistory {
 
   @@index([taskId, createdAt])
   @@index([companyId, createdAt])
+  @@index([companyId, actorId, createdAt])
+
   @@map("task_status_history")
 }
 
@@ -2403,4 +2415,60 @@ model PushSubscription {
 
   @@index([userId])
   @@map("push_subscriptions")
+}
+
+
+enum TeamLeaveDuration {
+  FULL_DAY
+  FIRST_HALF
+  SECOND_HALF
+}
+
+enum TeamLeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model TeamLeaveRequest {
+  id           String           @id @default(uuid()) @db.Uuid
+  companyId    String           @map("company_id") @db.Uuid
+  userId       String           @map("user_id") @db.Uuid
+  startDate    DateTime         @map("start_date") @db.Date
+  endDate      DateTime         @map("end_date") @db.Date
+  duration     TeamLeaveDuration
+  status       TeamLeaveStatus  @default(PENDING)
+  reason       String           @default("")
+  decisionNote String           @default("") @map("decision_note")
+  decidedById  String?          @map("decided_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt    DateTime?        @map("decided_at") @db.Timestamptz(3)
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user         User             @relation("TeamLeaveRequester", fields: [userId], references: [id], onDelete: Restrict)
+  decidedBy    User?            @relation("TeamLeaveDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId, userId, startDate, endDate])
+  @@index([companyId, status, createdAt])
+  @@map("team_leave_requests")
+}
+
+model ClientBrandAsset {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @map("company_id") @db.Uuid
+  clientId         String    @map("client_id") @db.Uuid
+  name             String    @db.VarChar(160)
+  kind             String    @db.VarChar(30)
+  notes            String    @default("")
+  url              String?   @db.VarChar(2000)
+  storagePath      String?   @map("storage_path")
+  fileName         String?   @map("file_name") @db.VarChar(200)
+  sizeBytes        BigInt?   @map("size_bytes")
+  licenseExpiresOn DateTime? @map("license_expires_on") @db.Date
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @default(now()) @map("updated_at")
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client           Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, clientId, kind])
+  @@map("client_brand_assets")
 }

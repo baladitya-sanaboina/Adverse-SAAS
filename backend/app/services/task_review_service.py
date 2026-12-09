@@ -34,13 +34,13 @@ from app.schemas.production import (
 )
 from app.services.authentication_service import AuthenticationError
 from app.services.media_retention import expires_at
+from app.services.production_rules import REVIEWABLE_STATUSES
 from app.services.task_events import review_url
-from app.services.task_service import TaskService, _not_found, task_service
+from app.services.task_service import TaskService, _not_found, can_approve_submission, task_service
 from app.services.whatsapp_service import whatsapp_service
 
 logger = logging.getLogger(__name__)
 
-REVIEWABLE = ("SUBMITTED", "REVIEW")
 MAX_VOICE_BYTES = 25 * 1024 * 1024
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 REMINDER_MINUTES = 30
@@ -169,7 +169,7 @@ class TaskReviewService:
                     "SUBMISSION_CHANGED",
                     "A newer version is available. Refresh and review it first.",
                 )
-            if row.status not in REVIEWABLE:
+            if row.status not in REVIEWABLE_STATUSES:
                 raise AuthenticationError(
                     409, "NOT_WAITING_FOR_REVIEW", "Changes can be asked only on submitted work."
                 )
@@ -190,7 +190,12 @@ class TaskReviewService:
                 image_name=image.file_name if image else None,
                 submission_version=row.submission_version or None,
             )
-            mutation = TaskMutation(change_request=(change_id, details))
+            mutation = TaskMutation(
+                updates={"submission_url": None},
+                change_request=(change_id, details),
+            )
+            if not open_round:
+                mutation.updates["draft_video_url"] = None
             if row.status == "SUBMITTED":
                 mutation.updates["status"] = "REVIEW"
                 mutation.status_change = (
@@ -243,7 +248,7 @@ class TaskReviewService:
         def plan(row: TaskRow) -> TaskMutation:
             if row.client_id != client_id:
                 raise _not_found()
-            if row.status not in REVIEWABLE:
+            if row.status not in REVIEWABLE_STATUSES:
                 raise AuthenticationError(
                     409, "NOT_WAITING_FOR_REVIEW", "This video is not waiting for your approval."
                 )
@@ -302,6 +307,7 @@ class TaskReviewService:
                     submitted_at=row.submitted_at,
                     change_round=row.change_round,
                     changes_open=row.changes_open,
+                    can_approve=can_approve_submission(row),
                     changes=self.tasks._change_responses(row.id, client_view=True),
                     handoff=(
                         PublishingHandoff.model_validate(assets.model_dump()) if assets else None
@@ -400,6 +406,8 @@ class TaskReviewService:
                 return "This video has already been approved or is being changed. Thank you!"
             if error.code == "SUBMISSION_CHANGED":
                 return f"Open the current version before approving: {review_url(task_id)}"
+            if error.code == "CHANGES_OPEN":
+                return "The team is revising this video. You'll get a message when it's ready for review."
             return error.detail
         return "Thank you! Your video is approved. ✅"
 

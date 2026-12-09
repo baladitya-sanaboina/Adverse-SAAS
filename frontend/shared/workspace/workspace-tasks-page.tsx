@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
+import { useMyAccess } from "../access/use-my-access";
 import { Field, Panel, TableSkeleton } from "../production/production-ui";
 import { TaskBlockerEditor } from "../production/task-blocker-editor";
 import { ChangesBadge, ChangesPanel } from "../production/changes-panel";
@@ -40,6 +41,8 @@ import {
   BoardColumnGroups,
   TaskAssetsFacts,
   FinishedVideoFacts,
+  DraftVideoLink,
+  TaskBrandLibraryLink,
   finishedVideoTitle,
   SubmissionLinkField,
   checkSubmissionLink,
@@ -367,9 +370,6 @@ export function WorkspaceTasksPage({ canMonitor }: { canMonitor: boolean }) {
                             comments={task.comments_count}
                             dragging={dragging?.id === task.id}
                             draggable={!moving && task.allowed_statuses.length > 0}
-                            allowedStatuses={task.allowed_statuses}
-                            onMove={(target) => void move(task, target)}
-                            moving={moving}
                             onOpen={() => open(task.id)}
                             changesRound={task.changes_open ? task.change_round : null}
                             onDragStart={(event) => {
@@ -455,6 +455,7 @@ function TaskDetail({
   onNotice: (message: string) => void;
   onChanged: () => void;
 }) {
+  const access = useMyAccess();
   const [task, setTask] = useState<WorkerTaskDetail | null>(null);
   const [error, setError] = useState("");
 
@@ -522,13 +523,27 @@ function TaskDetail({
 
       <Panel icon={<Paperclip />} eyebrow="BRIEF" title="What to make">
         <TaskAssetsFacts description={task.description} assets={task.assets} />
+        {access["page.brand_library"] === "ON" && task.client_id && <TaskBrandLibraryLink clientId={task.client_id} />}
       </Panel>
-      <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
+      <Panel
+        icon={<Video />}
+        eyebrow="FINISHED VIDEO"
+        title={finishedVideoTitle(task.submission_url, task.status, task.changes_open)}
+      >
         <FinishedVideoFacts
           url={task.submission_url}
           status={task.status}
           versions={task.submission_versions}
           handoff={task.assets}
+        />
+        <DraftVideoLink
+          task={task}
+          endpoint={`/api/workspace/tasks/${task.id}/video-link`}
+          onSaved={(next, message) => {
+            setTask(next);
+            onNotice(message);
+            onChanged();
+          }}
         />
       </Panel>
       <ChangesPanel<WorkerTaskDetail>
@@ -666,7 +681,8 @@ function StatusPanel({
   const fixing = task.status === "REVIEW" && Boolean(task.changes_open) && canSubmit;
   const [target, setTarget] = useState((startSubmit || fixing) && canSubmit ? "SUBMITTED" : "");
   const resubmit = fixing && target === "SUBMITTED";
-  const [link, setLink] = useState("");
+  const [editedLink, setLink] = useState<string>();
+  const link = editedLink ?? task.draft_video_url ?? "";
   const [linkProblem, setLinkProblem] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);

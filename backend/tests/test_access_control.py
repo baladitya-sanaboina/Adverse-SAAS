@@ -99,6 +99,12 @@ class CatalogTests(unittest.TestCase):
         self.assertIsNotNone(
             access_catalog.refusal("EMPLOYEE", values, "POST", "/workspace/tasks/1/comments")
         )
+        self.assertIsNotNone(
+            access_catalog.refusal("EMPLOYEE", values, "POST", "/workspace/tasks/1/changes")
+        )
+        self.assertIsNone(
+            access_catalog.refusal("EMPLOYEE", values, "GET", "/workspace/tasks/1/changes/2/image")
+        )
 
     def test_client_calendar_levels(self) -> None:
         edit = {**access_catalog.defaults("CLIENT"), "feature.content_calendar": "EDIT"}

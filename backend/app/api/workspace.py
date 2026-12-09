@@ -4,6 +4,7 @@ Every response here uses the worker or client schemas, which have no fields for 
 margin, revenue or other people's pay.
 """
 
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -22,6 +23,7 @@ from app.schemas.production import (
     TaskFileResponse,
     TaskFocusResponse,
     TaskStatusChangeRequest,
+    TaskVideoLinkUpdate,
     WorkerTaskDetailResponse,
     WorkerTaskFilters,
     WorkerTaskListResponse,
@@ -33,6 +35,7 @@ from app.services.dashboard_insights_service import dashboard_insights_service
 from app.services.finance_service import finance_service
 from app.services.production_rules import TaskStatus
 from app.services.task_service import task_service
+from app.services.work_activity_service import WorkActivity, my_work_activity
 
 router = APIRouter(prefix="/workspace", tags=["team-workspace"])
 portal_router = APIRouter(prefix="/client-portal", tags=["client-portal"])
@@ -110,6 +113,13 @@ def my_task_focus(context: AuthenticatedContext) -> TaskFocusResponse:
     return task_service.focus_worker(context)
 
 
+@router.get("/tasks/work-activity", response_model=WorkActivity)
+def task_work_activity(
+    context: AuthenticatedContext, month: date | None = None, summary: bool = False
+) -> WorkActivity:
+    return my_work_activity(context, month, admin=False, summary=summary)
+
+
 @router.get(
     "/tasks/{task_id}",
     response_model=WorkerTaskDetailResponse,
@@ -117,6 +127,16 @@ def my_task_focus(context: AuthenticatedContext) -> TaskFocusResponse:
     responses=ERRORS,
 )
 def get_my_task(task_id: UUID, context: AuthenticatedContext) -> WorkerTaskDetailResponse:
+    return task_service.get_worker_task(context, task_id)
+
+
+@router.patch(
+    "/tasks/{task_id}/video-link", response_model=WorkerTaskDetailResponse, responses=ERRORS
+)
+def set_my_video_link(
+    task_id: UUID, request: TaskVideoLinkUpdate, context: AuthenticatedContext
+) -> WorkerTaskDetailResponse:
+    task_service.set_video_link(context, task_id, request, admin=False)
     return task_service.get_worker_task(context, task_id)
 
 

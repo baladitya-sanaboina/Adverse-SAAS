@@ -1,4 +1,6 @@
 import { ErrorState, FoundationPage } from "@/components/foundation/ui-foundation";
+import { BrandLibraryPage } from "@loopless-shared/brand-library/brand-library-page";
+import { MyLeavePage } from "@loopless-shared/leave/leave-page";
 import { AgendaPage } from "@loopless-shared/agenda/agenda-page";
 import { WorkCalendarPage } from "@loopless-shared/calendar/work-calendar";
 import { ContentCalendarPage } from "@loopless-shared/calendar/content-calendar";
@@ -18,7 +20,13 @@ const errors: Record<string, string> = {
   "500": "Server error",
 };
 
-export default async function SectionPage({ params }: { params: Promise<{ section: string }> }) {
+export default async function SectionPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ section: string }>;
+  searchParams: Promise<{ client?: string | string[] }>;
+}) {
   const { section } = await params;
   if (section === "404") return <AnimatedErrorPage />;
   if (section === "notifications") return <NotificationsPage />;
@@ -31,6 +39,11 @@ export default async function SectionPage({ params }: { params: Promise<{ sectio
   if (section === "settings") return <ProfilePage initialTab="settings" />;
   if (section === "clients") return <ClientManagementPage />;
   if (section === "crm") return <CrmPipelinePage />;
+  if (section === "leave") return <MyLeavePage />;
+  if (section === "brand-library") {
+    const { client } = await searchParams;
+    return <BrandLibraryPage clientId={typeof client === "string" ? client : undefined} />;
+  }
   if (section === "tasks") return <MyTasksPage />;
   if (section === "salary") return <EmployeeSalaryPage />;
   const item = navigationItems.find(({ href }) => href === `/${section}`);

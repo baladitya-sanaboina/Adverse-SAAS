@@ -1,0 +1,508 @@
+.leave-page,
+.leave-dialog {
+  --leave-accent: #0876ed;
+  --leave-positive: #168257;
+  --leave-half: #ad6900;
+  --leave-negative: #c2384c;
+  --leave-pending: #6849bb;
+  color: var(--foreground);
+  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+}
+
+.dark :is(.leave-page, .leave-dialog),
+[data-theme="dark"] :is(.leave-page, .leave-dialog) {
+  --leave-positive: #69cf9c;
+  --leave-half: #eeb750;
+  --leave-negative: #fb8c9b;
+  --leave-pending: #bda5ff;
+}
+
+.leave-page {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.leave-panel {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.leave-heading,
+.leave-actions,
+.leave-request-title,
+.leave-person-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.leave-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.leave-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.leave-heading h2 svg,
+.leave-button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.leave-heading p,
+.leave-request-summary p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.leave-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--foreground);
+  background: var(--surface);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.leave-button:not(:disabled):hover {
+  border-color: var(--leave-accent);
+}
+
+.leave-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.leave-button:focus-visible,
+.leave-day:focus-visible,
+.leave-calendar-scroll:focus-visible {
+  outline: 2px solid var(--leave-accent);
+  outline-offset: 2px;
+}
+
+.leave-icon {
+  width: 34px;
+  padding: 0;
+}
+
+.leave-primary {
+  color: #fff;
+  border-color: var(--leave-accent);
+  background: var(--leave-accent);
+}
+
+.leave-primary:not(:disabled):hover {
+  background: #075fc2;
+}
+
+.leave-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0 0 13px;
+  padding: 0;
+  list-style: none;
+}
+
+.leave-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.69rem;
+}
+
+.leave-swatch,
+.leave-day,
+.leave-status {
+  --leave-tone: var(--muted);
+  --leave-mix: 15%;
+  border: 1px solid color-mix(in srgb, var(--leave-tone) 22%, var(--border));
+  background: color-mix(in srgb, var(--leave-tone) var(--leave-mix), var(--surface));
+}
+
+[data-state="AVAILABLE"].leave-swatch,
+[data-state="AVAILABLE"].leave-day,
+[data-state="AVAILABLE"].leave-status,
+[data-state="APPROVED"].leave-status {
+  --leave-tone: var(--leave-positive);
+  --leave-mix: 25%;
+}
+
+[data-state="HALF_DAY"].leave-swatch,
+[data-state="HALF_DAY"].leave-day,
+[data-state="HALF_DAY"].leave-status {
+  --leave-tone: var(--leave-half);
+  --leave-mix: 26%;
+}
+
+[data-state="ON_LEAVE"].leave-swatch,
+[data-state="ON_LEAVE"].leave-day,
+[data-state="ON_LEAVE"].leave-status,
+[data-state="REJECTED"].leave-status {
+  --leave-tone: var(--leave-negative);
+  --leave-mix: 30%;
+}
+
+[data-state="PENDING"].leave-swatch,
+[data-state="PENDING"].leave-day,
+[data-state="PENDING"].leave-status {
+  --leave-tone: var(--leave-pending);
+  --leave-mix: 22%;
+}
+
+.leave-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.leave-calendar-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.leave-calendar {
+  min-width: 818px;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.7rem;
+}
+
+.leave-calendar th {
+  font-weight: 600;
+}
+
+.leave-calendar thead th {
+  height: 25px;
+  color: var(--muted);
+  background: var(--surface-muted);
+}
+
+.leave-calendar .leave-week {
+  border-inline-start: 1px solid var(--border);
+}
+
+.leave-calendar tbody :is(th, td) {
+  border-top: 1px solid var(--border);
+}
+
+.leave-calendar .leave-week-start {
+  border-inline-start: 1px solid var(--border);
+}
+
+.leave-calendar .leave-person {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  width: 140px;
+  max-width: 180px;
+  padding: 8px 10px;
+  text-align: start;
+  background: var(--surface);
+}
+
+.leave-calendar thead .leave-person {
+  background: var(--surface-muted);
+}
+
+.leave-person-name > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.leave-person-name small {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 0.63rem;
+  font-weight: 500;
+}
+
+.leave-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--leave-accent) 13%, var(--surface));
+  font-weight: 700;
+}
+
+.leave-calendar td {
+  min-width: 24px;
+  padding: 5px 2px;
+  text-align: center;
+}
+
+.leave-day {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.leave-day:hover,
+.leave-day[aria-current="date"] {
+  border-color: var(--leave-accent);
+}
+
+.leave-count,
+.leave-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.leave-count {
+  color: var(--muted);
+  background: var(--surface-muted);
+}
+
+.leave-request-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leave-request-list > li,
+.leave-day-detail {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.leave-request-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.leave-request-title {
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+
+.leave-request-summary .leave-note {
+  color: var(--foreground);
+  white-space: pre-wrap;
+}
+
+.leave-form,
+.leave-field,
+.leave-dialog {
+  display: grid;
+  gap: 12px;
+}
+
+.leave-form > .leave-button {
+  justify-self: start;
+}
+
+.leave-form fieldset,
+.leave-form legend {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.leave-form legend,
+.leave-field label {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.leave-field {
+  gap: 5px;
+  min-width: 0;
+}
+
+.leave-field label span {
+  margin-inline-start: 4px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.leave-choices,
+.leave-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.leave-choices {
+  margin-top: 5px;
+}
+
+.leave-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.leave-choices label:has(:checked) {
+  border-color: var(--leave-accent);
+  background: color-mix(in srgb, var(--leave-accent) 8%, var(--surface));
+}
+
+.leave-choices input {
+  margin: 0;
+  accent-color: var(--leave-accent);
+}
+
+.leave-dates .leave-field {
+  flex: 1 1 140px;
+}
+
+.leave-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--foreground);
+  background: var(--surface);
+  font: inherit;
+  font-size: 0.75rem;
+  resize: vertical;
+}
+
+.leave-field textarea:focus {
+  outline: 1px solid var(--leave-accent);
+}
+
+.leave-dialog {
+  width: min(460px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 20px 55px rgb(0 0 0 / 0.21);
+}
+
+.leave-dialog:not([open]) {
+  display: none;
+}
+
+.leave-dialog::backdrop {
+  background: rgb(14 20 31 / 0.52);
+}
+
+.leave-dialog .leave-heading {
+  margin: 0;
+}
+
+.leave-dialog .leave-actions,
+.leave-pagination {
+  justify-content: flex-end;
+}
+
+.leave-pagination {
+  margin-top: 14px;
+}
+
+.leave-empty,
+.leave-error-copy {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.leave-error,
+.leave-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 70px;
+  font-size: 0.76rem;
+}
+
+.leave-error,
+.leave-error-copy {
+  color: var(--leave-negative);
+}
+
+.leave-screen-reader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 1050px) {
+  .leave-page.leave-personal {
+    grid-template-columns: minmax(295px, 0.8fr) minmax(0, 1.2fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .leave-panel {
+    padding: 12px;
+  }
+
+  .leave-calendar .leave-person {
+    width: 92px;
+    max-width: 98px;
+    padding: 6px;
+  }
+
+  .leave-avatar {
+    display: none;
+  }
+}

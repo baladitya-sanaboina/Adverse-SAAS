@@ -1,6 +1,7 @@
 "use client";
 
 import { CallManager } from "@loopless-shared/chat/call-manager";
+import { WorkActivityButton } from "@loopless-shared/dashboard/work-activity";
 import { TopbarStatus } from "@loopless-shared/chat/topbar-status";
 import { ChatLauncher } from "@loopless-shared/chat/chat-launcher";
 import Link from "next/link";
@@ -250,6 +251,7 @@ function Topbar({
         </div>
       </div>
       <div className="dash-topbar-controls">
+        {user && <WorkActivityButton endpoint="/api/company/tasks/work-activity" />}
         <TopbarStatus />
         <button
           type="button"
