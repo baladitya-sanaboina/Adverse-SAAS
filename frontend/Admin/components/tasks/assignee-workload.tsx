@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3 } from "lucide-react";
-import { useLiveRefresh } from "@loopless-shared/realtime/realtime";
+import { subscribeRealtime, useLiveRefresh } from "@loopless-shared/realtime/realtime";
 import { api, errorText, formatDate, query } from "@/lib/production/client";
 
 type Workload = {
@@ -12,6 +12,50 @@ type Workload = {
   capacity_minutes: number;
   task_count: number;
 };
+
+const availabilityWarning = {
+  AVAILABLE: "",
+  OFF: "The due date falls on this person's day off.",
+  FULL_DAY: "Approved full-day leave on the due date.",
+  FIRST_HALF: "Approved morning half-day leave on the due date.",
+  SECOND_HALF: "Approved afternoon half-day leave on the due date.",
+};
+
+function AssigneeDueDateWarning({ userId, dueDate }: { userId: string; dueDate: string }) {
+  const url = `/api/company/leave/availability${query({ user_id: userId, date: dueDate })}`;
+  const [result, setResult] = useState<{ url: string; warning: string } | null>(null);
+
+  useEffect(() => {
+    let request: AbortController | undefined;
+    async function load() {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const availability = await api<{ status: keyof typeof availabilityWarning }>(url, {
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) setResult({ url, warning: availabilityWarning[availability.status] });
+      } catch {
+        if (!controller.signal.aborted) setResult(null);
+      }
+    }
+    void load();
+    const stopListening = subscribeRealtime(({ type }) => {
+      if (type === "leave.changed") void load();
+    });
+    return () => {
+      request?.abort();
+      stopListening();
+    };
+  }, [url]);
+
+  return result?.url === url && result.warning ? (
+    <p role="status">
+      <strong>{result.warning}</strong>
+    </p>
+  ) : null;
+}
 
 export function effortLabel(minutes: number): string {
   const hours = Math.floor(minutes / 60);
@@ -69,9 +113,10 @@ export function AssigneeWorkload({
   if (!dueDate) return <p className="production-info wide">Choose a due date to see weekly workload.</p>;
   if (!workload) {
     return (
-      <p className="production-info wide" role="status">
-        {result?.url === url ? "Weekly workload is unavailable." : "Loading weekly workload…"}
-      </p>
+      <div className="production-info wide">
+        <AssigneeDueDateWarning userId={userId} dueDate={dueDate} />
+        <p role="status">{result?.url === url ? "Weekly workload is unavailable." : "Loading weekly workload…"}</p>
+      </div>
     );
   }
 
@@ -103,6 +148,7 @@ export function AssigneeWorkload({
 
   return (
     <div className="production-info wide">
+      <AssigneeDueDateWarning userId={userId} dueDate={dueDate} />
       <p role="status">
         <strong>
           {formatDate(workload.start)} to {formatDate(workload.end)}

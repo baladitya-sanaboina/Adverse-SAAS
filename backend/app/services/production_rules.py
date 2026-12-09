@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
+from urllib.parse import urlsplit
 
 TaskStatus = Literal[
     "PENDING",
@@ -42,6 +43,7 @@ ALL_STATUSES: tuple[TaskStatus, ...] = (
 # Approval makes a task billable: it counts as client revenue, budget use and manager commission.
 BILLABLE_STATUSES: frozenset[str] = frozenset({"APPROVED", "COMPLETED"})
 CLOSED_STATUSES: frozenset[str] = BILLABLE_STATUSES | {"CANCELLED"}
+REVIEWABLE_STATUSES = ("SUBMITTED", "REVIEW")
 # Statuses that need someone assigned to the task.
 ASSIGNED_STATUSES: frozenset[str] = frozenset(
     {"ASSIGNED", "IN_PROGRESS", "SUBMITTED", "REVIEW", "APPROVED", "COMPLETED"}
@@ -76,12 +78,29 @@ def is_billable(status: str) -> bool:
     return status in BILLABLE_STATUSES
 
 
+def valid_video_url(value: str) -> bool:
+    if any(character.isspace() or ord(character) < 32 for character in value):
+        return False
+    try:
+        link = urlsplit(value)
+        return link.scheme in ("http", "https") and bool(link.hostname) and link.username is None
+    except ValueError:
+        return False
+
+
 def allowed_transitions(
-    role: TaskActorRole, current: str, has_assignee: bool, changes_open: bool = False
+    role: TaskActorRole,
+    current: str,
+    has_assignee: bool,
+    changes_open: bool = False,
+    *,
+    current_submission: bool = True,
 ) -> list[str]:
-    """Statuses the given actor may move a task to from its current status.
-    `changes_open`: the task is in Review because changes were asked (owner request 2026-12-08);
-    the people doing the work may then resubmit it (Review -> Submitted)."""
+    """An open changes round permits resubmission from Review and blocks approval.
+
+    Task responses pass `current_submission` so the available actions follow the submitted cut.
+    An existing approval can still be marked complete.
+    """
     if role == "ADMIN":
         options: list[str] = []
         for status in ALL_STATUSES:
@@ -90,6 +109,11 @@ def allowed_transitions(
             if status in ASSIGNED_STATUSES and not has_assignee:
                 continue
             if status == "PENDING" and has_assignee:
+                continue
+            if status in BILLABLE_STATUSES and (
+                changes_open
+                or (not current_submission and (current, status) != ("APPROVED", "COMPLETED"))
+            ):
                 continue
             options.append(status)
         return options

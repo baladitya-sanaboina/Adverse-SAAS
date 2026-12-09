@@ -12,6 +12,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.repositories.task_repository import TaskRepository, TaskRow
+from app.services import realtime
 from app.services.mail_service import MailService, mail_card, mail_service
 from app.services.notification_service import NotificationService, notification_service
 from app.services.whatsapp_service import WhatsAppService, whatsapp_service
@@ -386,6 +387,8 @@ class TaskEvents:
             row = self._row(company_id, task_id)
             if row is None or previous_status == row.status:
                 return
+            if not by_admin and not by_client:
+                realtime.publish([actor_id], "work-activity.changed", {})
             if row.status == "SUBMITTED":
                 self._tell_client_submitted(company_id, row)
             recipients: list[UUID | None] = [row.assignee_user_id, row.monitor_user_id]
@@ -480,6 +483,9 @@ class TaskEvents:
             row = self._row(company_id, task_id)
             if row is None:
                 return
+            client_user = self.notifier.client_user(company_id, row.client_id)
+            if client_user is not None:
+                realtime.publish([client_user], "refresh", {"type": "task.review"})
             who = f"{row.client_name} (client)" if by_client else actor_name
             heading = f"Changes requested: {row.code} {row.title}"
             body = f"Round {row.change_round} · by {who}"

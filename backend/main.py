@@ -22,6 +22,8 @@ from app.api.applications import router as applications_router
 from app.api.applications import staff_router as staff_applications_router
 from app.api.audit_logs import router as audit_logs_router
 from app.api.authentication import router as authentication_router
+from app.api.brand_library import admin_router as admin_brand_library_router
+from app.api.brand_library import staff_router as staff_brand_library_router
 from app.api.calendar import client_router as client_calendar_router
 from app.api.calendar import router as calendar_router
 from app.api.calendar import staff_router as staff_calendar_router
@@ -70,6 +72,7 @@ from app.api.task_reviews import admin_router as task_reviews_admin_router
 from app.api.task_reviews import client_router as task_reviews_client_router
 from app.api.task_reviews import staff_router as task_reviews_staff_router
 from app.api.tasks import router as tasks_router
+from app.api.team_leave import router as team_leave_router
 from app.api.tenant import router as tenant_router
 from app.api.user_assignments import router as user_assignments_router
 from app.api.users import router as users_router
@@ -362,6 +365,9 @@ app.include_router(clients_router, prefix=settings.api_prefix)
 app.include_router(service_pricing_router, prefix=settings.api_prefix)
 app.include_router(tasks_router, prefix=settings.api_prefix)
 app.include_router(workspace_router, prefix=settings.api_prefix)
+app.include_router(team_leave_router, prefix=settings.api_prefix)
+app.include_router(admin_brand_library_router, prefix=settings.api_prefix)
+app.include_router(staff_brand_library_router, prefix=settings.api_prefix)
 app.include_router(client_portal_router, prefix=settings.api_prefix)
 app.include_router(notifications_router, prefix=settings.api_prefix)
 app.include_router(realtime_router, prefix=settings.api_prefix)

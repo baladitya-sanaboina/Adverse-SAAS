@@ -1,5 +1,7 @@
 import {
   CalendarClock,
+  CalendarCheck,
+  FolderOpen,
   CalendarDays,
   ChartNoAxesCombined,
   ClipboardList,
@@ -35,6 +37,8 @@ export const navigationItems = [
   // Which clients each manager or employee may see or work on (owner request 2026-11-26).
   // Access Control (owner request 2026-12-03; was Client Access): pages, features and client access.
   { href: "/client-access", label: "Access Control", icon: LockKeyhole, module: "TASKS", feature: "TASKS" },
+  { href: "/leave", label: "Leave & Team Availability", icon: CalendarCheck },
+  { href: "/brand-library", label: "Client Brand Library", icon: FolderOpen },
   { href: "/chat", label: "Chat", icon: MessagesSquare },
   // Mail opens in its own tab (owner request 2026-11-15).
   { href: "/mail", label: "Mail", icon: Mail, newTab: true },

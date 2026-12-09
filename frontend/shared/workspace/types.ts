@@ -47,6 +47,9 @@ export type WorkerTask = {
 };
 
 export type WorkerTaskDetail = WorkerTask & {
+  client_id?: string;
+  draft_video_url?: string | null;
+  can_edit_video_link?: boolean;
   status_history: StatusHistory[];
   comments: TaskComment[];
   files: TaskFile[];

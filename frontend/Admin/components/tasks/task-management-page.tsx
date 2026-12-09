@@ -28,6 +28,8 @@ import {
   BoardColumnGroups,
   TaskAssetsFacts,
   FinishedVideoFacts,
+  DraftVideoLink,
+  TaskBrandLibraryLink,
   finishedVideoTitle,
   SubmissionLinkField,
   checkSubmissionLink,
@@ -534,12 +536,31 @@ function TaskBoard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const currentDrag =
+    dragging &&
+    items.find(
+      (task) =>
+        task.id === dragging.id &&
+        task.status === dragging.status &&
+        task.submission_version === dragging.submission_version,
+    );
+  const currentPending =
+    pending &&
+    items.find(
+      (task) =>
+        task.id === pending.task.id &&
+        task.status === pending.task.status &&
+        task.submission_version === pending.task.submission_version &&
+        canDropFor(task, pending.target),
+    );
+
   // Without a filter every workflow column shows (Cancelled only when it has work). With a quick
   // filter or a status filter, only the columns that hold matching tasks are shown.
   const columns = BOARD_COLUMNS.filter((status) =>
     allColumns && status !== "CANCELLED" ? true : items.some((task) => task.status === status),
   );
   async function move(task: AdminTask, target: TaskStatus) {
+    if (saving || !canDropFor(task, target)) return;
     setSaving(true);
     setError("");
     try {
@@ -571,7 +592,7 @@ function TaskBoard({
       <TaskBoardScroller label="Tasks by status" columns={columns}>
         {columns.map((status) => {
           const tasks = items.filter((task) => task.status === status);
-          const droppable = Boolean(dragging && canDropFor(dragging, status));
+          const droppable = Boolean(currentDrag && canDropFor(currentDrag, status));
           return (
             <section
               key={status}
@@ -592,7 +613,7 @@ function TaskBoard({
               }}
               onDrop={(event) => {
                 event.preventDefault();
-                if (dragging) chooseStatus(dragging, status);
+                if (currentDrag) chooseStatus(currentDrag, status);
                 setDragging(null);
                 setHover(null);
               }}
@@ -667,9 +688,6 @@ function TaskBoard({
                       comments={task.comments_count}
                       dragging={dragging?.id === task.id}
                       draggable={!saving && task.allowed_statuses.length > 0}
-                      allowedStatuses={task.allowed_statuses}
-                      onMove={(target) => chooseStatus(task, target)}
-                      moving={saving}
                       onOpen={() => onOpen(task.id)}
                       changesRound={task.changes_open ? task.change_round : null}
                       onDragStart={(event) => {
@@ -690,7 +708,7 @@ function TaskBoard({
         })}
       </TaskBoardScroller>
       <ConfirmationDialog
-        open={Boolean(pending)}
+        open={Boolean(currentPending)}
         title={`Move ${pending?.task.code ?? "task"} to ${pending ? STATUS_LABELS[pending.target] : ""}?`}
         description={
           pending?.target === "CANCELLED"
@@ -707,7 +725,7 @@ function TaskBoard({
         tone={pending?.target === "CANCELLED" ? "danger" : "primary"}
         loading={saving}
         onCancel={() => setPending(null)}
-        onConfirm={() => pending && void move(pending.task, pending.target)}
+        onConfirm={() => pending && currentPending && void move(currentPending, pending.target)}
       />
     </>
   );
@@ -1485,14 +1503,20 @@ function TaskDetail({
             task.assets?.script_file_name ? `/api/company/calendar/${task.assets.entry_id}/script` : undefined
           }
         />
+        <TaskBrandLibraryLink clientId={task.client.id} />
       </Panel>
-      <Panel icon={<Video />} eyebrow="FINISHED VIDEO" title={finishedVideoTitle(task.submission_url, task.status)}>
+      <Panel
+        icon={<Video />}
+        eyebrow="FINISHED VIDEO"
+        title={finishedVideoTitle(task.submission_url, task.status, task.changes_open)}
+      >
         <FinishedVideoFacts
           url={task.submission_url}
           status={task.status}
           versions={task.submission_versions}
           handoff={task.assets}
         />
+        <DraftVideoLink task={task} endpoint={`/api/company/tasks/${task.id}/video-link`} onSaved={applyWrite} />
       </Panel>
       {/* Changes asked by the client or the team (owner request 2026-12-08). */}
       <ChangesPanel<AdminTaskDetail>
@@ -1561,7 +1585,12 @@ function TaskDetail({
       {/* One task box for everyone (owner request 2026-12-03): Brief, Finished video, Task details,
           Workflow, Files, Comments, History. The Admin also has Assignment and Money (client price
           and commission); a manager also sees their own commission. */}
-      <StatusPanel key={task.status} task={task} startMove={startMove} onSaved={applyWrite} />
+      <StatusPanel
+        key={`${task.status}:${task.submission_version ?? 0}:${task.changes_open ?? false}`}
+        task={task}
+        startMove={startMove}
+        onSaved={applyWrite}
+      />
       <AssignmentPanel
         key={`${task.assignee?.id ?? ""}|${task.monitor?.id ?? ""}`}
         task={task}
@@ -1600,13 +1629,15 @@ function StatusPanel({
 }) {
   const ready = startMove && task.allowed_statuses.includes(startMove) ? startMove : "";
   const startSubmit = ready === "SUBMITTED";
-  const [target, setTarget] = useState<string>(ready);
+  const [chosenStatus, setTarget] = useState<string>(ready);
+  const target = task.allowed_statuses.find((status) => status === chosenStatus) ?? "";
   const panelRef = useRef<HTMLDivElement>(null);
   // Opened from a drop on Submitted: bring the status box (with the link field) into view.
   useEffect(() => {
     if (ready) panelRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [ready]);
-  const [link, setLink] = useState("");
+  const [editedLink, setLink] = useState<string>();
+  const link = editedLink ?? task.draft_video_url ?? "";
   const [linkProblem, setLinkProblem] = useState("");
   // Opened from a drop on Submitted: the link box gets the focus, which scrolls it into view.
   const [note, setNote] = useState("");
@@ -1615,6 +1646,7 @@ function StatusPanel({
   const [error, setError] = useState("");
 
   async function submit() {
+    if (!target || saving) return;
     if (target === "SUBMITTED") {
       const problem = checkSubmissionLink(link);
       setLinkProblem(problem);
@@ -1696,7 +1728,7 @@ function StatusPanel({
         </div>
       </div>
       <ConfirmationDialog
-        open={confirming}
+        open={confirming && sensitive}
         title={`${target === "CANCELLED" ? "Cancel" : target === "COMPLETED" ? "Complete" : "Approve"} ${task.code}?`}
         description={
           target === "CANCELLED"

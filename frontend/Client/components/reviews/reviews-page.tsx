@@ -9,7 +9,7 @@
  */
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCheck, ClipboardCheck, ExternalLink, RefreshCw, Undo2 } from "lucide-react";
 import { DashLoading, Panel, PanelHead } from "@/components/dashboard/role-dashboard-ui";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
@@ -34,6 +34,7 @@ type ReviewItem = {
   submitted_at: string | null;
   change_round: number;
   changes_open: boolean;
+  can_approve: boolean;
   changes: TaskChange[];
   handoff?: {
     entry_id: string;
@@ -66,7 +67,7 @@ function ReviewVersions({ item }: { item: ReviewItem }) {
                 {version.approved_at ? " · Approved" : ""}
               </strong>
               {videoLink(version.url) ? (
-                <DeliveryLink href={version.url}>Watch this version</DeliveryLink>
+                <DeliveryLink href={version.url}>{`Watch V${version.version}`}</DeliveryLink>
               ) : (
                 <p className="production-muted">No video link</p>
               )}
@@ -100,15 +101,23 @@ export function ReviewsPage() {
   const [approving, setApproving] = useState<ReviewItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
+  const loadRequest = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++loadRequest.current;
     setError("");
     try {
-      setData(await api<ReviewList>(BASE));
+      const next = await api<ReviewList>(BASE);
+      if (request === loadRequest.current) setData(next);
     } catch (requestError) {
-      setError(errorText(requestError, "Unable to load your videos."));
+      if (request === loadRequest.current) setError(errorText(requestError, "Unable to load your videos."));
     }
   }, []);
+
+  function applyReviewUpdate(next: ReviewList) {
+    loadRequest.current += 1;
+    setData(next);
+  }
 
   useEffect(() => {
     const task = new URLSearchParams(window.location.search).get("task");
@@ -131,7 +140,7 @@ export function ReviewsPage() {
     setSaving(true);
     setError("");
     try {
-      setData(
+      applyReviewUpdate(
         await api<ReviewList>(`${BASE}/${item.id}/approve`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -165,9 +174,17 @@ export function ReviewsPage() {
     );
   }
 
-  const waiting = data.items.filter((item) => item.status === "SUBMITTED");
-  const changing = data.items.filter((item) => item.status === "REVIEW");
-  const approved = data.items.filter((item) => item.status === "APPROVED" || item.status === "COMPLETED");
+  const waiting = data.items.filter((item) => item.status === "SUBMITTED" && !item.changes_open);
+  const changing = data.items.filter((item) => item.status === "REVIEW" || item.changes_open);
+  const approved = data.items.filter(
+    (item) => !item.changes_open && (item.status === "APPROVED" || item.status === "COMPLETED"),
+  );
+  const approval =
+    approving &&
+    waiting.find(
+      (item) =>
+        item.can_approve && item.id === approving.id && item.submission_version === approving.submission_version,
+    );
   const startChanges = (item: ReviewItem) => setAsking({ id: item.id, version: item.submission_version ?? 0 });
 
   return (
@@ -214,7 +231,9 @@ export function ReviewsPage() {
                       <ExternalLink /> Watch the video
                     </a>
                   ) : (
-                    <span className="production-muted">The video link will be shared with you.</span>
+                    <span className="production-muted">
+                      {item.submission_url === "N/A" ? "No video link (N/A)" : "Waiting for a video link."}
+                    </span>
                   )}
                   <button
                     type="button"
@@ -224,15 +243,17 @@ export function ReviewsPage() {
                   >
                     <Undo2 /> Request changes
                   </button>
-                  <button
-                    type="button"
-                    className="management-primary-action"
-                    onClick={() => setApproving(item)}
-                    disabled={saving}
-                  >
-                    {saving && approving?.id === item.id ? <RefreshCw className="spin" /> : <CheckCheck />}
-                    Approve
-                  </button>
+                  {item.can_approve && (
+                    <button
+                      type="button"
+                      className="management-primary-action"
+                      onClick={() => setApproving(item)}
+                      disabled={saving}
+                    >
+                      {saving && approval?.id === item.id ? <RefreshCw className="spin" /> : <CheckCheck />}
+                      Approve
+                    </button>
+                  )}
                 </div>
                 <ReviewVersions item={item} />
                 {item.changes.length > 0 && (
@@ -244,7 +265,7 @@ export function ReviewsPage() {
                     submissionVersion={asking.version}
                     onCancel={() => setAsking(null)}
                     onSaved={(next) => {
-                      setData(next);
+                      applyReviewUpdate(next);
                       setAsking(null);
                       setNotice("Thank you! Your changes were sent to the team.");
                     }}
@@ -281,7 +302,7 @@ export function ReviewsPage() {
                   submitLabel="Add to these changes"
                   onCancel={() => setAsking(null)}
                   onSaved={(next) => {
-                    setData(next);
+                    applyReviewUpdate(next);
                     setAsking(null);
                     setNotice("Added. The team has been told.");
                   }}
@@ -337,18 +358,18 @@ export function ReviewsPage() {
       )}
 
       <ConfirmationDialog
-        open={approving !== null}
+        open={Boolean(approval)}
         title="Approve this video?"
         description={
-          approving
-            ? `“${approving.title}”${approving.submission_version ? ` V${approving.submission_version}` : ""} will be marked as approved and delivered.`
+          approval
+            ? `“${approval.title}”${approval.submission_version ? ` V${approval.submission_version}` : ""} will be marked as approved and delivered.`
             : ""
         }
         confirmLabel="Approve"
         loading={saving}
         onCancel={() => setApproving(null)}
         onConfirm={() => {
-          if (approving) void approve(approving);
+          if (approval) void approve(approval);
         }}
       />
     </div>

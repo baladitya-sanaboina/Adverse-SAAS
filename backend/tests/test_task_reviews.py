@@ -21,8 +21,12 @@ from test_task_service import (
 )
 
 from app.repositories.task_change_repository import ChangeRow, NewChange
-from app.repositories.task_repository import ClientRef, SubmissionVersionRow
-from app.schemas.production import TaskStatusChangeRequest
+from app.repositories.task_repository import (
+    ClientRef,
+    DuplicateSubmissionLink,
+    SubmissionVersionRow,
+)
+from app.schemas.production import TaskStatusChangeRequest, TaskVideoLinkUpdate
 from app.services.authentication_service import AuthenticationError
 from app.services.production_rules import allowed_transitions
 from app.services.task_events import NoTaskEvents
@@ -44,8 +48,13 @@ class ReviewTaskRepository(FakeTaskRepository):
 
     def mutate_task(self, company_id: UUID, task_id: UUID, actor_id: UUID, plan: Any) -> None:
         old = self.task.status
-        super().mutate_task(company_id, task_id, actor_id, plan)
+        mutation = plan(self.task)
+        url = mutation.updates.get("submission_url") or mutation.updates.get("draft_video_url")
+        if url and url != "N/A" and any(version.url == url for version in self.versions):
+            raise DuplicateSubmissionLink()
+        super().mutate_task(company_id, task_id, actor_id, lambda _: mutation)
         if old != self.task.status and self.task.status == "SUBMITTED":
+            self.task = replace(self.task, versioned_submission_url=self.task.submission_url)
             self.versions.insert(
                 0,
                 SubmissionVersionRow(
@@ -58,7 +67,7 @@ class ReviewTaskRepository(FakeTaskRepository):
         if self.applied and self.applied.change_request is not None:
             change_id, change = self.applied.change_request
             self.changes.add(company_id, task_id, change_id, change)
-        if old != self.task.status and self.task.status in ("APPROVED", "COMPLETED", "SUBMITTED"):
+        if old != self.task.status and self.task.status == "SUBMITTED":
             self.changes.resolve_open(company_id, task_id)
         if (
             old != self.task.status
@@ -178,6 +187,17 @@ class TaskReviewTest(unittest.TestCase):
         self.service = TaskReviewService(tasks, self.changes)  # type: ignore[arg-type]
         self.id = self.repo.task.id
 
+    def seed_submission(self, link: str = "https://example.test/v1") -> None:
+        submitted_at = self.repo.task.created_at
+        self.repo.task = replace(
+            self.repo.task,
+            submission_version=1,
+            submission_url=link,
+            versioned_submission_url=link,
+            submitted_at=submitted_at,
+        )
+        self.repo.versions = [SubmissionVersionRow(1, link, submitted_at, None)]
+
     def test_client_changes_move_submitted_work_to_review_as_round_one(self) -> None:
         self.service.request_changes_client(
             context("COMPANY_CLIENT", CLIENT_USER), self.id, ChangeInput("Change the text", "0:42")
@@ -258,7 +278,8 @@ class TaskReviewTest(unittest.TestCase):
         self.assertIn("SUBMITTED", allowed_transitions("MONITOR", "REVIEW", True, True))
 
     def test_client_approves_and_money_events_run(self) -> None:
-        self.service.approve_client(context("COMPANY_CLIENT", CLIENT_USER), self.id)
+        self.seed_submission("N/A")
+        self.service.approve_client(context("COMPANY_CLIENT", CLIENT_USER), self.id, 1)
         self.assertEqual(self.repo.task.status, "APPROVED")
         kind, _, kwargs = self.events.calls[-1]
         self.assertEqual(kind, "status")
@@ -268,22 +289,46 @@ class TaskReviewTest(unittest.TestCase):
         self.assertEqual(error.exception.code, "NOT_WAITING_FOR_REVIEW")
 
     def test_feedback_and_approval_are_bound_to_the_displayed_version(self) -> None:
-        self.repo.task = replace(
-            self.repo.task, submission_version=1, submission_url="https://example.test/v1"
-        )
-        self.repo.versions = [
-            SubmissionVersionRow(1, "https://example.test/v1", self.repo.task.created_at, None),
-        ]
+        self.seed_submission()
+        self.repo.task = replace(self.repo.task, draft_video_url="https://example.test/old-draft")
         client = context("COMPANY_CLIENT", CLIENT_USER)
+        admin = context("COMPANY_ADMIN", ADMIN)
+        self.assertTrue(self.service.client_reviews(client).items[0].can_approve)
         self.service.request_changes_client(
             client, self.id, ChangeInput("First version caption", submission_version=1)
         )
         self.assertEqual(self.changes.rows[0].submission_version, 1)
+        self.assertIsNone(self.repo.task.submission_url)
+        self.assertIsNone(self.repo.task.draft_video_url)
+        self.assertEqual(self.repo.versions[0].url, "https://example.test/v1")
+        self.assertFalse(self.service.client_reviews(client).items[0].can_approve)
+        for target in ("APPROVED", "COMPLETED"):
+            self.assertNotIn(target, self.tasks.get_task(admin, self.id).allowed_statuses)
+            with self.assertRaises(AuthenticationError) as blocked:
+                self.tasks.change_status_admin(
+                    admin, self.id, TaskStatusChangeRequest(status=target)
+                )
+            self.assertEqual(blocked.exception.code, "CHANGES_OPEN")
+        with self.assertRaises(AuthenticationError) as blocked:
+            self.service.approve_client(client, self.id, 1)
+        self.assertEqual(blocked.exception.code, "CHANGES_OPEN")
+        self.assertIn("revising", self.service.whatsapp_button(PHONE, "APPROVE", self.id, 1) or "")
+        with self.assertRaises(AuthenticationError) as duplicate:
+            self.tasks.change_status_admin(
+                admin,
+                self.id,
+                TaskStatusChangeRequest(
+                    status="SUBMITTED", submission_url="https://example.test/v1"
+                ),
+            )
+        self.assertEqual(duplicate.exception.code, "SUBMISSION_LINK_ALREADY_USED")
+        self.assertTrue(self.repo.task.changes_open)
         self.tasks.change_status_admin(
-            context("COMPANY_ADMIN", ADMIN),
+            admin,
             self.id,
             TaskStatusChangeRequest(status="SUBMITTED", submission_url="https://example.test/v2"),
         )
+        self.assertTrue(self.service.client_reviews(client).items[0].can_approve)
         for action in (
             lambda: self.service.approve_client(client, self.id, 1),
             lambda: self.service.request_changes_client(
@@ -297,6 +342,72 @@ class TaskReviewTest(unittest.TestCase):
         self.assertEqual(self.repo.task.status, "APPROVED")
         self.assertIsNotNone(self.repo.versions[0].approved_at)
         self.assertIsNone(self.repo.versions[1].approved_at)
+
+    def test_followup_notes_keep_the_new_draft_and_resubmission_closes_the_round(self) -> None:
+        self.seed_submission()
+        admin = context("COMPANY_ADMIN", ADMIN)
+        editor = context("COMPANY_EMPLOYEE", EMPLOYEE)
+        self.service.request_changes_admin(admin, self.id, ChangeInput("First note"))
+        fresh = "https://example.test/new-draft"
+        with self.assertRaises(AuthenticationError) as duplicate:
+            self.tasks.set_video_link(
+                editor,
+                self.id,
+                TaskVideoLinkUpdate(
+                    url="https://example.test/v1", expected_url=None, expected_submission_version=1
+                ),
+                admin=False,
+            )
+        self.assertEqual(duplicate.exception.code, "SUBMISSION_LINK_ALREADY_USED")
+        self.tasks.set_video_link(
+            editor,
+            self.id,
+            TaskVideoLinkUpdate(url=fresh, expected_url=None, expected_submission_version=1),
+            admin=False,
+        )
+        self.service.request_changes_worker(
+            context("COMPANY_MANAGER", MANAGER), self.id, ChangeInput("Another note")
+        )
+        self.assertIsNone(self.repo.task.submission_url)
+        self.assertEqual(self.repo.task.draft_video_url, fresh)
+        self.tasks.change_status_admin(
+            admin, self.id, TaskStatusChangeRequest(status="IN_PROGRESS")
+        )
+        self.tasks.change_status_worker(
+            editor, self.id, TaskStatusChangeRequest(status="SUBMITTED", submission_url=fresh)
+        )
+        self.assertFalse(self.repo.task.changes_open)
+        self.assertIsNone(self.repo.task.draft_video_url)
+
+    def test_approval_requires_a_valid_current_submitted_cut(self) -> None:
+        admin = context("COMPANY_ADMIN", ADMIN)
+        client = context("COMPANY_CLIENT", CLIENT_USER)
+        for link, versioned in (
+            (None, None),
+            ("https://", "https://"),
+            ("https://example.test/v1", "https://example.test/v2"),
+        ):
+            with self.subTest(link=link, versioned=versioned):
+                self.seed_submission()
+                self.repo.task = replace(
+                    self.repo.task, submission_url=link, versioned_submission_url=versioned
+                )
+                self.assertFalse(self.service.client_reviews(client).items[0].can_approve)
+                with self.assertRaises(AuthenticationError) as blocked:
+                    self.service.approve_client(client, self.id, 1)
+                self.assertEqual(blocked.exception.code, "SUBMISSION_REQUIRED")
+                with self.assertRaises(AuthenticationError) as blocked:
+                    self.tasks.change_status_admin(
+                        admin, self.id, TaskStatusChangeRequest(status="COMPLETED")
+                    )
+                self.assertEqual(blocked.exception.code, "SUBMISSION_REQUIRED")
+        self.repo.task = replace(self.repo.task, status="APPROVED")
+        self.tasks.change_status_admin(admin, self.id, TaskStatusChangeRequest(status="COMPLETED"))
+        with self.assertRaises(AuthenticationError) as blocked:
+            self.tasks.change_status_admin(
+                admin, self.id, TaskStatusChangeRequest(status="APPROVED")
+            )
+        self.assertEqual(blocked.exception.code, "SUBMISSION_REQUIRED")
 
     def test_client_sees_only_their_own_notes(self) -> None:
         self.service.request_changes_admin(
@@ -312,12 +423,13 @@ class TaskReviewTest(unittest.TestCase):
             self.assertNotIn(hidden, dumped)
 
     def test_whatsapp_buttons_act_only_for_the_tasks_own_client(self) -> None:
+        self.seed_submission()
         self.assertIsNone(self.service.whatsapp_button("911111111111", "APPROVE", self.id))
         reply = self.service.whatsapp_button(PHONE, "CHANGES", self.id)
         assert reply is not None
         self.assertIn(f"/reviews?task={self.id}", reply)
         self.assertEqual(self.repo.task.status, "SUBMITTED")
-        reply = self.service.whatsapp_button(PHONE, "APPROVE", self.id)
+        reply = self.service.whatsapp_button(PHONE, "APPROVE", self.id, 1)
         assert reply is not None
         self.assertIn("approved", reply)
         self.assertEqual(self.repo.task.status, "APPROVED")

@@ -102,7 +102,14 @@ STAFF_TASKS = AccessItem(
     ),
     default="EDIT",
     paths=("/workspace/tasks",),
-    blocks={"VIEW": (Block(WRITES, r"^/workspace/tasks/[^/]+/(status|comments|files|blocker)"),)},
+    blocks={
+        "VIEW": (
+            Block(
+                WRITES,
+                r"^/workspace/tasks/[^/]+/(status|comments|files|blocker|video-link|changes)",
+            ),
+        )
+    },
     href="/tasks",
 )
 
@@ -168,10 +175,32 @@ STAFF_APPLICATIONS = AccessItem(
     href="/careers",
 )
 
+STAFF_LEAVE = page(
+    "page.leave",
+    "Leave & Team Availability",
+    "Request leave and view their own leave history.",
+    "People",
+    "/leave",
+    ("/company/leave/me",),
+    default="OFF",
+)
+
+STAFF_BRAND_LIBRARY = page(
+    "page.brand_library",
+    "Client Brand Library",
+    "View brand assets for clients they can access.",
+    "Work",
+    "/brand-library",
+    ("/workspace/brand-library",),
+    default="OFF",
+)
+
 CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
     "MANAGER": (
         STAFF_TASKS,
         STAFF_CALENDAR,
+        STAFF_LEAVE,
+        STAFF_BRAND_LIBRARY,
         page(
             "page.work_calendar",
             "Work Calendar",
@@ -216,6 +245,8 @@ CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
     "EMPLOYEE": (
         STAFF_TASKS,
         STAFF_CALENDAR,
+        STAFF_LEAVE,
+        STAFF_BRAND_LIBRARY,
         page(
             "page.work_calendar",
             "Work Calendar",

@@ -1,4 +1,6 @@
 import { ErrorState, FoundationPage } from "@/components/foundation/ui-foundation";
+import { BrandLibraryPage } from "@loopless-shared/brand-library/brand-library-page";
+import { TeamAvailabilityPage } from "@loopless-shared/leave/leave-page";
 import { AgendaPage } from "@loopless-shared/agenda/agenda-page";
 import { ChatPage } from "@loopless-shared/chat/chat-page";
 import { AnimatedErrorPage } from "@/components/status/AnimatedErrorPage";
@@ -43,6 +45,11 @@ export default async function SectionPage({
   if (section === "crm") {
     const { view } = await searchParams;
     return <CrmPipelinePage key={view === "follow-ups" ? "follow-ups" : "crm"} showFollowUps={view === "follow-ups"} />;
+  }
+  if (section === "leave") return <TeamAvailabilityPage />;
+  if (section === "brand-library") {
+    const { client } = await searchParams;
+    return <BrandLibraryPage canManage clientId={typeof client === "string" ? client : undefined} />;
   }
   if (section === "tasks") return <TaskManagementPage />;
   if (section === "calendar") return <ContentCalendarPage role="ADMIN" />;

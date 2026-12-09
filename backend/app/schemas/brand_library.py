@@ -1,0 +1,35 @@
+"""Public shapes for the internal client brand library."""
+
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from app.schemas.production import NamedRef
+
+BrandAssetKind = Literal["LOGO", "FONT", "GUIDELINES", "REFERENCE_VIDEO", "LICENSED_AUDIO", "OTHER"]
+
+
+class BrandAssetWrite(BaseModel):
+    name: str
+    kind: BrandAssetKind
+    notes: str
+    license_expires_on: date | None
+    url: str | None
+
+
+class BrandAsset(BrandAssetWrite):
+    id: UUID
+    file_name: str | None
+    size_bytes: int | None
+    updated_at: datetime
+
+
+class BrandLibraryClients(BaseModel):
+    items: list[NamedRef]
+
+
+class BrandLibrary(BaseModel):
+    client: NamedRef
+    items: list[BrandAsset]

@@ -295,36 +295,7 @@
 }
 
 .production-task-card-wrap {
-  position: relative;
   min-width: 0;
-}
-
-.production-task-card-wrap.can-move .production-task-card > footer {
-  min-height: 30px;
-  padding-inline-end: 66px;
-}
-
-.production-task-card-move {
-  position: absolute;
-  inset-inline-end: 9px;
-  bottom: 8px;
-}
-
-.production-task-card-wrap .production-task-card-move .loopless-select {
-  min-width: 0;
-}
-
-.production-tasks-page .production-task-card-wrap .production-task-card-move .loopless-select > button {
-  min-height: 38px;
-  gap: 4px;
-  padding: 0 7px;
-  border: 0;
-  background: var(--surface-muted);
-  font-size: 0.6rem;
-}
-
-.production-tasks-page .production-task-card-wrap .production-task-card-move .loopless-select > button svg {
-  width: 13px;
 }
 
 .production-task-card-top {
@@ -801,14 +772,6 @@
 
   .production-chip {
     margin-bottom: 0;
-  }
-
-  .production-task-card-wrap.can-move .production-task-card > footer {
-    min-height: 36px;
-  }
-
-  .production-tasks-page .production-task-card-wrap .production-task-card-move .loopless-select > button {
-    min-height: 44px;
   }
 
   /* Full screen on phones. */

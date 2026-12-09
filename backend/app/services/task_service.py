@@ -68,6 +68,7 @@ from app.schemas.production import (
     TaskStatusChangeRequest,
     TaskSubmissionVersion,
     TaskUpdateRequest,
+    TaskVideoLinkUpdate,
     TaskWriteResponse,
     WorkerTaskDetailResponse,
     WorkerTaskFilters,
@@ -80,6 +81,7 @@ from app.services.permission_service import validate_user_action_access
 from app.services.production_rules import (
     BILLABLE_STATUSES,
     CLOSED_STATUSES,
+    REVIEWABLE_STATUSES,
     TaskActorRole,
     access_allows,
     allowed_transitions,
@@ -91,6 +93,7 @@ from app.services.production_rules import (
     money,
     status_timestamp_updates,
     task_margin,
+    valid_video_url,
 )
 from app.services.task_events import NoTaskEvents, TaskEvents
 from app.services.task_file_storage import TaskFileStorage
@@ -124,6 +127,7 @@ def change_response(row: ChangeRow) -> TaskChangeResponse:
 WORKER_ROLES = {"COMPANY_MANAGER": "MANAGER", "COMPANY_EMPLOYEE": "EMPLOYEE"}
 # Statuses in which the assignee is still working and may add or remove deliverables.
 _WORKING_STATUSES = frozenset({"ASSIGNED", "IN_PROGRESS", "SUBMITTED", "REVIEW"})
+_VIDEO_DRAFT_STATUSES = frozenset({"PENDING", "ASSIGNED", "IN_PROGRESS", "REVIEW"})
 STATUS_LABELS = {
     "PENDING": "Pending",
     "ASSIGNED": "Assigned",
@@ -165,6 +169,21 @@ def _require_price(row: TaskRow) -> None:
         )
 
 
+def can_approve_submission(row: TaskRow, *, allow_completed: bool = False) -> bool:
+    link = row.submission_url
+    return (
+        (row.status in REVIEWABLE_STATUSES or (allow_completed and row.status == "COMPLETED"))
+        and not row.changes_open
+        and row.assignee_user_id is not None
+        and not _price_missing(row)
+        and row.submitted_at is not None
+        and row.submission_version > 0
+        and link is not None
+        and link == row.versioned_submission_url
+        and (link == "N/A" or valid_video_url(link))
+    )
+
+
 _WorkerShape = TypeVar("_WorkerShape", bound=WorkerTaskResponse)
 
 
@@ -181,6 +200,9 @@ def _view_only(task: _WorkerShape, context: AuthContext) -> _WorkerShape:
         task.allowed_statuses = []
         task.can_upload_deliverables = False
         task.can_comment = False
+        if isinstance(task, WorkerTaskDetailResponse):
+            task.can_request_changes = False
+            task.can_edit_video_link = False
     return task
 
 
@@ -369,7 +391,11 @@ class TaskService:
             commission_reason=row.commission_reason,
             margin=task_margin(row.client_price_final, row.commission_final),
             allowed_statuses=allowed_transitions(
-                "ADMIN", row.status, has_assignee, row.changes_open
+                "ADMIN",
+                row.status,
+                has_assignee,
+                row.changes_open,
+                current_submission=can_approve_submission(row, allow_completed=True),
             ),
             files_count=row.files_count,
             comments_count=row.comments_count,
@@ -444,6 +470,8 @@ class TaskService:
             changes=self._change_responses(task_id),
             submission_versions=self._submission_versions(company_id, row),
             can_request_changes=row.status in ("SUBMITTED", "REVIEW"),
+            draft_video_url=row.draft_video_url,
+            can_edit_video_link=row.status in _VIDEO_DRAFT_STATUSES,
         )
 
     def _assets(self, company_id: UUID, task_id: UUID) -> TaskAssets | None:
@@ -526,6 +554,7 @@ class TaskService:
         levels = self._levels(company_id, user_id)
         return WorkerTaskDetailResponse(
             **self._worker_task(row, user_id, self._today(company_id), levels).model_dump(),
+            client_id=row.client_id,
             status_history=history,
             comments=comments,
             files=files,
@@ -535,6 +564,8 @@ class TaskService:
             # The task's manager (or someone with write access) checks work too (2026-12-08).
             can_request_changes=role in ("MONITOR", "CLIENT_WRITE")
             and row.status in ("SUBMITTED", "REVIEW"),
+            draft_video_url=row.draft_video_url if role == "ASSIGNEE" else None,
+            can_edit_video_link=role == "ASSIGNEE" and row.status in _VIDEO_DRAFT_STATUSES,
         )
 
     def budget_check(
@@ -597,7 +628,43 @@ class TaskService:
         )
 
     def get_task(self, context: AuthContext, task_id: UUID) -> AdminTaskDetailResponse:
-        return self._admin_detail(self._admin(context, "VIEW"), task_id)
+        task = self._admin_detail(self._admin(context, "VIEW"), task_id)
+        task.can_edit_video_link = task.can_edit_video_link and validate_user_action_access(
+            str(context.user_id), context.role, "TASKS", "EDIT"
+        )
+        return task
+
+    def set_video_link(
+        self, context: AuthContext, task_id: UUID, request: TaskVideoLinkUpdate, *, admin: bool
+    ) -> None:
+        company_id = self._admin(context, "EDIT") if admin else self._worker(context)[0]
+        if not admin and not validate_user_action_access(
+            str(context.user_id), context.role, "TASKS", "EDIT"
+        ):
+            raise AuthenticationError(
+                403, "TASKS_EDIT_REQUIRED", "Tasks edit permission is required."
+            )
+
+        def plan(row: TaskRow) -> TaskMutation:
+            if not admin and row.assignee_user_id != context.user_id:
+                raise _not_found()
+            if row.status not in _VIDEO_DRAFT_STATUSES:
+                raise AuthenticationError(
+                    409, "VIDEO_LINK_LOCKED", "This task is already submitted or closed."
+                )
+            if request.expected_submission_version != row.submission_version or (
+                request.expected_url != row.draft_video_url and request.url != row.draft_video_url
+            ):
+                raise AuthenticationError(
+                    409,
+                    "VIDEO_LINK_CHANGED",
+                    "The video link changed. Refresh this task and retry.",
+                )
+            if request.url == row.draft_video_url:
+                return TaskMutation()
+            return TaskMutation(updates={"draft_video_url": request.url})
+
+        self._mutate(company_id, task_id, context.user_id, plan)
 
     def assignee_options(self, context: AuthContext) -> list[AssigneeOptionResponse]:
         company_id = self._admin(context, "VIEW")
@@ -1081,6 +1148,13 @@ class TaskService:
             )
         if target == row.status:
             raise AuthenticationError(409, "STATUS_UNCHANGED", "The task already has this status.")
+        approving = role == "ADMIN" and target in BILLABLE_STATUSES
+        if approving and row.changes_open:
+            raise AuthenticationError(
+                409,
+                "CHANGES_OPEN",
+                "Changes are still open. Resubmit the updated video before approving it.",
+            )
         if target != "CANCELLED":
             _require_price(row)
         has_assignee = row.assignee_user_id is not None
@@ -1097,6 +1171,16 @@ class TaskService:
                     f"to {STATUS_LABELS[target]}."
                 )
             raise AuthenticationError(409, "INVALID_STATUS_CHANGE", detail)
+        if (
+            approving
+            and (row.status, target) != ("APPROVED", "COMPLETED")
+            and not can_approve_submission(row, allow_completed=True)
+        ):
+            raise AuthenticationError(
+                409,
+                "SUBMISSION_REQUIRED",
+                "Submit the latest video with its link or choose N/A before approving it.",
+            )
         updates: dict[str, object] = {"status": target}
         updates.update(
             status_timestamp_updates(
@@ -1118,16 +1202,19 @@ class TaskService:
                     "SUBMISSION_LINK_REQUIRED",
                     "Add the link to the finished video, or choose N/A.",
                 )
-            elif not link.lower().startswith(("http://", "https://")):
+            elif not valid_video_url(link):
                 raise AuthenticationError(
                     422,
                     "SUBMISSION_LINK_INVALID",
-                    "The link should start with https:// (or choose N/A).",
+                    "Enter a valid video link beginning with https://, or choose N/A.",
                 )
             updates["submission_url"] = link
+            updates["draft_video_url"] = None
             updates["submission_version"] = row.submission_version + 1
             # Each submission gets its own one reminder to the client (owner request 2026-12-08).
             updates["client_reminded_at"] = None
+        elif target in CLOSED_STATUSES:
+            updates["draft_video_url"] = None
         return TaskMutation(updates=updates, status_change=(row.status, target, request.note))
 
     def _change_responses(

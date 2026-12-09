@@ -5,6 +5,7 @@ import { FirstWorkspaceTour } from "@loopless-shared/onboarding/first-workspace-
 import { agendaReturnPath } from "@loopless-shared/agenda/interview-link";
 
 import { CallManager } from "@loopless-shared/chat/call-manager";
+import { WorkActivityButton } from "@loopless-shared/dashboard/work-activity";
 import { TopbarStatus } from "@loopless-shared/chat/topbar-status";
 import { ChatLauncher } from "@loopless-shared/chat/chat-launcher";
 import Link from "next/link";
@@ -252,6 +253,9 @@ function Topbar({
         </div>
       </div>
       <div className="dash-topbar-controls">
+        {user && !["OFF", "NONE"].includes(user.access?.["feature.tasks"] ?? "") && (
+          <WorkActivityButton endpoint="/api/workspace/tasks/work-activity" />
+        )}
         <TopbarStatus />
         <button
           type="button"

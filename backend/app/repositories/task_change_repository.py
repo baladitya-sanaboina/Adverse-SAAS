@@ -115,7 +115,7 @@ class TaskChangeRepository:
 
     @staticmethod
     def resolve_open(cursor: Any, company_id: UUID, task_id: UUID) -> None:
-        """Close the round in the same transaction as the resubmission or approval."""
+        """Close the round in the same transaction as the new submission."""
         cursor.execute(
             "UPDATE task_change_requests SET resolved_at = NOW() "
             "WHERE company_id = %s AND task_id = %s AND resolved_at IS NULL",
