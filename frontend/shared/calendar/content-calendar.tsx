@@ -1127,6 +1127,8 @@ function EntryDialog({
   const chooseRecording = !form.no_post && (!entry || entry.no_post);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [recordingError, setRecordingError] = useState(false);
+  const recordingField = useRef<HTMLDivElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // Once the agency starts the video, the client can no longer move or rename it (links,
   // notes and ticks stay editable). Before that, a change also updates the ticket.
@@ -1150,7 +1152,11 @@ function EntryDialog({
     if (role !== "CLIENT" && !entry && !form.client_id) return setMessage("Choose the client.");
     if (!form.no_post && !form.title.trim()) return setMessage("Give the video a title.");
     if (needsService) return setMessage("Choose the service: Reel, Carousel…");
-    if (chooseRecording && !form.recordingStatus) return setMessage("Choose the recording status.");
+    if (chooseRecording && !form.recordingStatus) {
+      setRecordingError(true);
+      recordingField.current?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     setBusy(true);
     try {
       const payload = {
@@ -1279,7 +1285,10 @@ function EntryDialog({
                 aria-checked={form.no_post}
                 className={`cal-switch${form.no_post ? " on" : ""}`}
                 disabled={locked}
-                onClick={() => setForm((current) => ({ ...current, no_post: !current.no_post }))}
+                onClick={() => {
+                  setForm((current) => ({ ...current, no_post: !current.no_post }));
+                  setRecordingError(false);
+                }}
               >
                 <i aria-hidden="true" /> {form.no_post ? "No post on this day" : "Post on this day"}
               </button>
@@ -1297,6 +1306,27 @@ function EntryDialog({
                   onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
                 />
               </label>
+              {chooseRecording && (
+                <div className="cal-field wide" ref={recordingField}>
+                  <span>
+                    Recording status <em aria-hidden="true">*</em>
+                  </span>
+                  <LooplessSelect
+                    value={form.recordingStatus}
+                    ariaLabel="Recording status (required)"
+                    onValueChange={(value) => {
+                      setForm((current) => ({ ...current, recordingStatus: value }));
+                      if (value) setRecordingError(false);
+                    }}
+                    options={RECORDING_OPTIONS}
+                  />
+                  {recordingError && (
+                    <div className="cal-form-message" role="alert">
+                      Choose Recorded or Unrecorded.
+                    </div>
+                  )}
+                </div>
+              )}
               {!serviceLocked && (
                 <div className="cal-field wide">
                   <span>Service {(!entry || entry.no_post) && <em aria-hidden="true">*</em>}</span>
@@ -1326,19 +1356,6 @@ function EntryDialog({
                       ? " · fixed: this video is approved"
                       : " · fixed while your agency works on it"}
                   </p>
-                </div>
-              )}
-              {chooseRecording && (
-                <div className="cal-field wide">
-                  <span>
-                    Recording status <em aria-hidden="true">*</em>
-                  </span>
-                  <LooplessSelect
-                    value={form.recordingStatus}
-                    ariaLabel="Recording status (required)"
-                    onValueChange={(value) => setForm((current) => ({ ...current, recordingStatus: value }))}
-                    options={RECORDING_OPTIONS}
-                  />
                 </div>
               )}
               {!entry && (
