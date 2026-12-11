@@ -135,6 +135,8 @@ model Company {
   chatConversations   ChatConversation[]
   chatMessages        ChatMessage[]
   taskFiles           TaskFile[]
+  expenses            Expense[]
+  expenseImages       ExpenseImage[]
   clientBudgetEntries ClientBudgetEntry[]
   clientPayments      ClientPayment[]
   employeeSalaries    EmployeeSalary[]
@@ -757,6 +759,8 @@ model User {
   chatMeetingsMade        ChatMeeting[]            @relation("ChatMeetingCreator")
   chatReactions           ChatReaction[]
   taskFilesUploaded       TaskFile[]               @relation("TaskFileUploader")
+  expensesAdded           Expense[]                @relation("ExpenseCreator")
+  expenseImagesAdded      ExpenseImage[]           @relation("ExpenseImageUploader")
   clientBudgetEntries     ClientBudgetEntry[]      @relation("ClientBudgetActor")
   clientPaymentsRecorded  ClientPayment[]          @relation("ClientPaymentActor")
   salaries                EmployeeSalary[]         @relation("SalaryEmployee")
@@ -1714,6 +1718,44 @@ model TaskFile {
   @@map("task_files")
 }
 
+// Expenses (owner request 2026-12-11): the owner's own spending notebook. Deliberately not tied
+// to payments, earnings, budgets, invoices or reports: nothing else reads these tables.
+model Expense {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  spentOn     DateTime       @map("spent_on") @db.Date
+  cause       String         @db.VarChar(300)
+  amount      Decimal        @db.Decimal(12, 2)
+  currency    String         @default("INR") @db.VarChar(3)
+  createdById String         @map("created_by_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy   User           @relation("ExpenseCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  images      ExpenseImage[]
+
+  @@index([companyId, spentOn])
+  @@map("expenses")
+}
+
+model ExpenseImage {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  expenseId    String   @map("expense_id") @db.Uuid
+  fileName     String   @map("file_name") @db.VarChar(200)
+  storagePath  String   @unique @map("storage_path")
+  mimeType     String   @map("mime_type") @db.VarChar(200)
+  sizeBytes    BigInt   @map("size_bytes")
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  expense      Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  uploadedBy   User     @relation("ExpenseImageUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([expenseId, createdAt])
+  @@map("expense_images")
+}
+
 model ClientBudgetEntry {
   id          String                @id @default(uuid()) @db.Uuid
   companyId   String                @map("company_id") @db.Uuid
@@ -1924,6 +1966,8 @@ model ContentCalendarEntry {
   referenceUrl      String          @default("") @map("reference_url") @db.VarChar(1000)
   scriptUrl         String          @default("") @map("script_url") @db.VarChar(1000)
   pdfUrl            String          @default("") @map("pdf_url") @db.VarChar(1000)
+  /// Link to the recorded (raw) video, given when the video is planned (owner request 2026-12-11).
+  videoUrl          String          @default("") @map("video_url") @db.VarChar(1000)
   notes             String          @default("") @db.VarChar(2000)
   noPost            Boolean         @default(false) @map("no_post")
   recorded          Boolean         @default(false)

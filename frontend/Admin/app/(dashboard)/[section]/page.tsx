@@ -13,6 +13,8 @@ import { EmployeeDirectoryPage } from "@/components/employees/employee-directory
 import { ClientManagementPage } from "@/components/clients/client-management-page";
 import { CrmPipelinePage } from "@/components/crm/crm-pipeline-page";
 import { TaskManagementPage } from "@/components/tasks/task-management-page";
+import { TeamReviewsPage } from "@loopless-shared/production/team-reviews-page";
+import { ExpensesPage } from "@loopless-shared/expenses/expenses-page";
 import { PaymentsPage } from "@/components/payments/payments-page";
 import { PaymentSheetsPage } from "@/components/sheets/payment-sheets-page";
 import { ContentCalendarPage } from "@loopless-shared/calendar/content-calendar";
@@ -52,6 +54,8 @@ export default async function SectionPage({
     return <BrandLibraryPage canManage clientId={typeof client === "string" ? client : undefined} />;
   }
   if (section === "tasks") return <TaskManagementPage />;
+  if (section === "reviews") return <TeamReviewsPage who="ADMIN" />;
+  if (section === "expenses") return <ExpensesPage who="ADMIN" />;
   if (section === "calendar") return <ContentCalendarPage role="ADMIN" />;
   if (section === "client-access") return <ClientAccessPage />;
   if (section === "payments") return <PaymentsPage />;

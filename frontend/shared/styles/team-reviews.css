@@ -1,0 +1,178 @@
+/*
+ * Reviews for the team (owner request 2026-12-11). Same look as the client's Reviews page
+ * (Client/styles/reviews.css: list rows, open review head, state chip). Values copy the existing
+ * tokens and sizes; no new palette or fonts.
+ */
+.team-reviews > .production-inline-actions,
+.team-reviews-back {
+  justify-content: flex-start;
+}
+
+/* Tabs across the full width (as on the client's page), the filters under them. */
+.team-reviews-bar {
+  display: grid;
+  gap: 10px;
+}
+
+.team-reviews-bar .production-tabs {
+  margin-bottom: 0;
+}
+
+.team-reviews-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.team-reviews-filters:empty {
+  display: none;
+}
+
+.team-reviews-filters > * {
+  min-width: 170px;
+}
+
+.team-review-list {
+  display: grid;
+}
+
+.team-review-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 4px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--foreground);
+  background: transparent;
+  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.team-review-row + .team-review-row {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.team-review-row:hover h3,
+.team-review-row:focus-visible h3 {
+  color: #0876ed;
+}
+
+.team-review-row h3 {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.team-review-row p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.team-review-row small {
+  display: block;
+  margin-top: 4px;
+  color: var(--foreground);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.team-review-row small.todo {
+  color: #9a4551;
+}
+
+.dark .team-review-row small.todo {
+  color: #f0a6af;
+}
+
+.team-review-row > span {
+  flex: 0 0 auto;
+}
+
+.team-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.team-review-head small {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+.team-review-head h3 {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.team-review-head p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.team-review-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.team-review-badges em {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.62rem;
+  font-style: normal;
+  font-weight: 750;
+}
+
+.team-review-badges em.team-review-state {
+  border-color: #dceeff;
+  color: #065ec1;
+  background: #eef7ff;
+}
+
+.team-review-badges em.team-review-state.changing {
+  border-color: #efc8ce;
+  color: #9a4551;
+  background: #fbf0f2;
+}
+
+.dark .team-review-badges em.team-review-state {
+  border-color: #424244;
+  color: #a7d7ff;
+  background: #151517;
+}
+
+.dark .team-review-badges em.team-review-state.changing {
+  border-color: #63323a;
+  color: #f0a6af;
+  background: #361f24;
+}
+
+.team-review-next {
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .team-review-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .team-reviews-filters,
+  .team-reviews-filters > * {
+    width: 100%;
+  }
+}

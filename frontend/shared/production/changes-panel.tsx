@@ -17,6 +17,65 @@ const ROLE_TEXT: Record<TaskChange["requested_by_role"], string> = {
 };
 const MAX_SECONDS = 300;
 
+/** One note: who asked, on which version, where in the video, what, and any voice or screenshot. */
+export function ChangeNote({
+  change,
+  fileBase,
+  showDone = false,
+  closedWithoutVersion = false,
+}: {
+  change: TaskChange;
+  fileBase: string;
+  /** Show Done / Waiting next to the note (the Videos & changes timeline). */
+  showDone?: boolean;
+  /** The video was approved with this note still open, so it closed without a new version. */
+  closedWithoutVersion?: boolean;
+}) {
+  const done = Boolean(change.resolved_at);
+  const doneLabel = closedWithoutVersion ? "Closed" : "Done";
+  return (
+    <li className="production-change-note">
+      <div>
+        <p className="production-change-line">
+          {change.video_timestamp ? (
+            <span className="production-change-stamp">
+              <Clock aria-hidden="true" /> {change.video_timestamp}
+            </span>
+          ) : (
+            <span className="production-change-stamp none">Whole video</span>
+          )}
+          {change.body && <span className="production-change-text">{change.body}</span>}
+          {showDone && (
+            <em className={done ? (closedWithoutVersion ? undefined : "active") : "overdue"}>
+              {done ? doneLabel : "Waiting"}
+            </em>
+          )}
+        </p>
+        {change.has_voice && (
+          <audio controls preload="none" src={`${fileBase}/${change.id}/voice`}>
+            <a href={`${fileBase}/${change.id}/voice`}>Download the voice note</a>
+          </audio>
+        )}
+        {!change.has_voice && change.voice_expires_at && <small>Voice note expired after 7 days</small>}
+        {change.voice_transcript && <p className="production-muted">“{change.voice_transcript}”</p>}
+        {change.has_image && (
+          <a href={`${fileBase}/${change.id}/image`} target="_blank" rel="noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element -- private file behind the app's own API */}
+            <img
+              className="production-change-image"
+              src={`${fileBase}/${change.id}/image`}
+              alt={change.image_name ?? "Screenshot"}
+            />
+          </a>
+        )}
+        <small>
+          {change.requested_by_name} · {ROLE_TEXT[change.requested_by_role]} · {formatDateTime(change.created_at)}
+        </small>
+      </div>
+    </li>
+  );
+}
+
 /** "Changes requested · Round 2" label for headers and cards. */
 export function ChangesBadge({ round, open }: { round?: number; open?: boolean }) {
   if (!open || !round) return null;
@@ -40,38 +99,7 @@ export function ChangeRounds({ changes, fileBase }: { changes: TaskChange[]; fil
             </h3>
             <ul className="production-list">
               {notes.map((change) => (
-                <li key={change.id}>
-                  <div>
-                    <strong>
-                      {change.requested_by_name} · {ROLE_TEXT[change.requested_by_role]}
-                      {change.submission_version ? ` · V${change.submission_version}` : ""}
-                    </strong>
-                    {change.video_timestamp && (
-                      <small className="production-change-stamp">
-                        <Clock aria-hidden="true" /> At {change.video_timestamp}
-                      </small>
-                    )}
-                    {change.body && <p>{change.body}</p>}
-                    {change.has_voice && (
-                      <audio controls preload="none" src={`${fileBase}/${change.id}/voice`}>
-                        <a href={`${fileBase}/${change.id}/voice`}>Download the voice note</a>
-                      </audio>
-                    )}
-                    {!change.has_voice && change.voice_expires_at && <small>Voice note expired after 7 days</small>}
-                    {change.voice_transcript && <p className="production-muted">“{change.voice_transcript}”</p>}
-                    {change.has_image && (
-                      <a href={`${fileBase}/${change.id}/image`} target="_blank" rel="noreferrer">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- private file behind the app's own API */}
-                        <img
-                          className="production-change-image"
-                          src={`${fileBase}/${change.id}/image`}
-                          alt={change.image_name ?? "Screenshot"}
-                        />
-                      </a>
-                    )}
-                    <small>{formatDateTime(change.created_at)}</small>
-                  </div>
-                </li>
+                <ChangeNote key={change.id} change={change} fileBase={fileBase} />
               ))}
             </ul>
           </div>
@@ -192,10 +220,13 @@ export function ChangeRequestForm<T>({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [version, setVersion] = useState(submissionVersion);
-  const empty = !body.trim() && !voice && !image;
+  const [touched, setTouched] = useState(false);
+  // Text is always needed (owner request 2026-12-11); the time, voice and screenshot are extras.
+  const empty = !body.trim();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setTouched(true);
     if (empty) return;
     setSaving(true);
     setError("");
@@ -214,6 +245,7 @@ export function ChangeRequestForm<T>({
       setStamp("");
       setVoice(null);
       setImage(null);
+      setTouched(false);
       onSaved(result);
     } catch (requestError) {
       setError(errorText(requestError, "Unable to send the changes."));
@@ -230,21 +262,31 @@ export function ChangeRequestForm<T>({
           Apply this note to V{submissionVersion}
         </button>
       )}
-      <Field label="What should change?">
+      <Field label="Where in the video" hint="Minute and second, like 0:42. Leave empty for the whole video.">
+        <span className="management-input production-change-time">
+          <Clock aria-hidden="true" />
+          <input
+            value={stamp}
+            onChange={(event) => setStamp(event.target.value)}
+            maxLength={20}
+            placeholder="0:42"
+            inputMode="numeric"
+            aria-label="Where in the video"
+          />
+        </span>
+      </Field>
+      <Field label="What should change? *" error={touched && empty ? "Write what should change." : undefined}>
         <span className="management-input organization-textarea-shell">
           <Undo2 aria-hidden="true" />
           <textarea
             value={body}
             onChange={(event) => setBody(event.target.value)}
-            placeholder="For example: make the opening text bigger, use the second song"
+            onBlur={() => setTouched(true)}
+            placeholder="For example: make the logo smaller, use the second song"
             maxLength={5000}
+            rows={4}
+            aria-invalid={touched && empty}
           />
-        </span>
-      </Field>
-      <Field label="Where in the video (optional)" hint="Minute and second, like 0:42">
-        <span className="management-input">
-          <Clock aria-hidden="true" />
-          <input value={stamp} onChange={(event) => setStamp(event.target.value)} maxLength={20} placeholder="0:42" />
         </span>
       </Field>
       <VoiceRecorder value={voice} onChange={setVoice} />
@@ -273,11 +315,7 @@ export function ChangeRequestForm<T>({
             Cancel
           </button>
         )}
-        <button
-          type="submit"
-          className="management-primary-action"
-          disabled={saving || empty || version !== submissionVersion}
-        >
+        <button type="submit" className="management-primary-action" disabled={saving || version !== submissionVersion}>
           {saving ? <RefreshCw className="spin" /> : <Send />}
           {saving ? "Sending…" : submitLabel}
         </button>

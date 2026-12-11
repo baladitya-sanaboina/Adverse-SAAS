@@ -130,10 +130,22 @@ class TaskCreateRequest(_Strict):
     # A content calendar entry this task takes over (a draft's "Draft" entry, or the entry the
     # form was opened from), instead of adding a new one (owner request 2026-12-03).
     calendar_entry_id: UUID | None = None
+    # The same links as the calendar form (owner request 2026-12-11), kept on the calendar row.
+    reference_url: str | None = Field(default=None, max_length=1000)
+    video_url: str | None = Field(default=None, max_length=1000)
+    pdf_url: str | None = Field(default=None, max_length=1000)
 
     _strip_text = field_validator(
         "title", "description", "client_price_reason", "commission_reason"
     )(_strip_required)
+
+    @field_validator("reference_url", "video_url", "pdf_url")
+    @classmethod
+    def check_link(cls, value: str | None) -> str | None:
+        # Same check as the calendar form; imported here because calendar imports this module.
+        from app.schemas.calendar import _check_url
+
+        return _check_url(value) if value is not None else None
 
     @model_validator(mode="after")
     def check_people(self) -> Self:
@@ -374,6 +386,7 @@ class TaskAssets(PublishingHandoff):
 
     reference_url: str | None = None
     script_url: str | None = None
+    video_url: str | None = None
     pdf_url: str | None = None
     notes: str | None = None
     script_file_name: str | None = None
@@ -502,6 +515,34 @@ class ClientReviewItem(BaseModel):
 
 class ClientReviewListResponse(BaseModel):
     items: list[ClientReviewItem]
+
+
+class TeamReviewItem(BaseModel):
+    """One video on the team's Reviews page (owner request 2026-12-11). No prices: the Admin
+    sees them inside the task, managers and employees never."""
+
+    id: UUID
+    code: str
+    title: str
+    client: NamedRef
+    service_name: str
+    status: TaskStatus
+    submission_version: int = 0
+    submitted_at: datetime | None = None
+    approved_at: datetime | None = None
+    change_round: int = 0
+    changes_open: bool = False
+    open_changes: int = 0
+    assignee: NamedRef | None = None
+    assignee_image_url: str | None = None
+    monitor: NamedRef | None = None
+    # ASSIGNEE or MONITOR for a manager or employee; None for the Admin.
+    my_role: Literal["ASSIGNEE", "MONITOR"] | None = None
+    posting_date: date | None = None
+
+
+class TeamReviewListResponse(BaseModel):
+    items: list[TeamReviewItem]
 
 
 class ClientReviewApproval(_Strict):

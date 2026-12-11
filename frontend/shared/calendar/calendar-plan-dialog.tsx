@@ -261,7 +261,7 @@ export function CalendarPlanDialog({
           {rows.length === 0 ? (
             <>
               <label className="cal-field">
-                <span>First date</span>
+                <span>First posting date</span>
                 <LooplessDate
                   value={firstDate}
                   onValueChange={setFirstDate}
@@ -300,7 +300,7 @@ export function CalendarPlanDialog({
                     />
                   </label>
                   <label className="cal-field">
-                    <span>Date</span>
+                    <span>Posting date</span>
                     <LooplessDate
                       ariaLabel={`Video ${index + 1} date`}
                       value={row.date}

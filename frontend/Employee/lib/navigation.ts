@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CalendarRange,
   ChartNoAxesCombined,
+  ClipboardCheck,
   ClipboardList,
   Contact,
   FileSearch,
@@ -13,12 +14,15 @@ import {
   Mail,
   MessagesSquare,
   UserRound,
+  Receipt,
 } from "lucide-react";
 
 // `access`: the Access Control switch that can hide the page (owner request 2026-12-03).
 export const navigationItems = [
   { href: "/dashboard", label: "Dashboard", icon: Gauge },
   { href: "/tasks", label: "My Tasks", icon: ClipboardList, access: "feature.tasks", module: "TASKS" },
+  // Videos in review on their tasks (owner request 2026-12-11); Access Control can hide it.
+  { href: "/reviews", label: "Reviews", icon: ClipboardCheck, access: "page.reviews", module: "TASKS" },
   { href: "/salary", label: "My Salary", icon: Banknote, access: "page.salary", module: "TASKS" },
   { href: "/calendar", label: "Work Calendar", icon: CalendarDays, access: "page.work_calendar" },
   // Content calendars of the clients the admin gave access to (owner request 2026-11-26).
@@ -47,5 +51,7 @@ export const navigationItems = [
   { href: "/crm", label: "CRM", icon: ChartNoAxesCombined, access: "page.crm", module: "CRM", feature: "CRM" },
   // Job applications, only when the admin turns them on in Access Control (owner request 2026-12-08).
   { href: "/careers", label: "Careers", icon: FileSearch, access: "feature.applications", accessOff: true },
+  // The Admin's expense notebook, only when the Admin gives it (owner request 2026-12-11).
+  { href: "/expenses", label: "Expenses", icon: Receipt, access: "feature.expenses", accessOff: true },
   { href: "/profile", label: "Profile", icon: UserRound },
 ] as const;

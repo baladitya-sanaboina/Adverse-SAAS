@@ -624,6 +624,7 @@ export type TaskAssets = {
   entry_id: string;
   reference_url?: string | null;
   script_url?: string | null;
+  video_url?: string | null;
   pdf_url?: string | null;
   notes?: string | null;
   script_file_name?: string | null;
@@ -648,25 +649,26 @@ export function TaskAssetsFacts({
   description?: string;
 }) {
   const missing = <span className="task-asset-missing">Not added</span>;
+  // Reference, Video and PDF links (owner request 2026-12-11: the video link replaced the script).
+  // An older entry's script link or file still shows when it has one.
   const rows: { label: string; value: ReactNode }[] = [
     { label: "Reference link", value: assets?.reference_url ? <LinkedText text={assets.reference_url} /> : missing },
-    { label: "Script link", value: assets?.script_url ? <LinkedText text={assets.script_url} /> : missing },
+    { label: "Video link", value: assets?.video_url ? <LinkedText text={assets.video_url} /> : missing },
     { label: "PDF link", value: assets?.pdf_url ? <LinkedText text={assets.pdf_url} /> : missing },
-    {
-      label: "Script file",
-      value: assets?.script_file_name ? (
-        scriptHref ? (
-          <a href={scriptHref} target="_blank" rel="noreferrer">
-            {assets.script_file_name}
-          </a>
-        ) : (
-          assets.script_file_name
-        )
-      ) : (
-        missing
-      ),
-    },
   ];
+  if (assets?.script_url) rows.push({ label: "Script link", value: <LinkedText text={assets.script_url} /> });
+  if (assets?.script_file_name) {
+    rows.push({
+      label: "Script file",
+      value: scriptHref ? (
+        <a href={scriptHref} target="_blank" rel="noreferrer">
+          {assets.script_file_name}
+        </a>
+      ) : (
+        assets.script_file_name
+      ),
+    });
+  }
   return (
     <div className="production-panel-body">
       {description !== undefined && (

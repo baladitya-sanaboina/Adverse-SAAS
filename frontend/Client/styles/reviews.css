@@ -286,3 +286,257 @@
   border-radius: 9px;
   object-fit: cover;
 }
+
+/* Reviews list and one open review (owner request 2026-12-11). The timeline rules are copied
+   from shared/styles/production.css (Videos & changes). Keep in sync. */
+.client-reviews .management-secondary-action {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--foreground);
+  background: var(--surface-muted);
+  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.client-reviews .management-secondary-action:hover:not(:disabled) {
+  border-color: #dceeff;
+  color: #065ec1;
+  background: #eef7ff;
+}
+.dark .client-reviews .management-secondary-action:hover:not(:disabled) {
+  border-color: #424244;
+  color: #a7d7ff;
+  background: #151517;
+}
+.client-reviews a.management-primary-action {
+  text-decoration: none;
+}
+.client-review-list {
+  display: grid;
+}
+.client-review-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 4px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--foreground);
+  background: transparent;
+  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.client-review-row + .client-review-row {
+  margin-top: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.client-review-row:hover h3,
+.client-review-row:focus-visible h3 {
+  color: #0876ed;
+}
+.client-review-row h3 {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+.client-review-row p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+.client-review-row small {
+  display: block;
+  margin-top: 4px;
+  color: var(--foreground);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.client-review-row > span {
+  flex: 0 0 auto;
+}
+.client-review-next {
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.client-review-latest {
+  display: flex;
+  margin: 14px 0 4px;
+}
+.client-review-latest .management-primary-action {
+  min-height: 48px;
+  padding: 0 22px;
+  font-size: 0.74rem;
+}
+.client-review-actions {
+  margin: 14px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.client-review-actions .production-inline-actions,
+.client-reviews > .production-inline-actions {
+  justify-content: flex-start;
+}
+.client-reviews .production-tabs {
+  margin-bottom: 0;
+}
+.client-reviews .production-versions {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.client-reviews .production-versions > li {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 0 0 18px 26px;
+}
+.client-reviews .production-versions > li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.client-reviews .production-versions > li::after {
+  content: "";
+  position: absolute;
+  top: 22px;
+  bottom: 0;
+  left: 11px;
+  width: 2px;
+  background: var(--border);
+}
+.client-reviews .production-versions > li:last-child {
+  padding-bottom: 0;
+}
+.client-reviews .production-versions > li:last-child::after {
+  display: none;
+}
+.client-reviews .production-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.client-reviews .production-version-head > strong {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+.client-reviews .production-version-head > small {
+  flex: 1 1 160px;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 600;
+}
+.client-reviews .production-version-nolink {
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 600;
+}
+.client-reviews .production-version-changes {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-muted);
+}
+.client-reviews .production-versions .production-version-changes {
+  margin-top: 0;
+}
+.client-reviews .production-version-changes > span {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.client-reviews .production-change-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin: 0;
+}
+.client-reviews .production-change-line .production-change-stamp {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 0.64rem;
+}
+.client-reviews .production-change-line .production-change-stamp.none {
+  color: var(--muted);
+}
+.client-reviews .production-change-text {
+  flex: 1 1 220px;
+  color: var(--foreground);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.client-reviews .production-change-line em {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.6rem;
+  font-style: normal;
+  font-weight: 750;
+}
+.client-reviews .production-change-line em.active {
+  border-color: #c5e7d2;
+  background: #ebf8f0;
+  color: #287150;
+}
+.client-reviews .production-change-line em.overdue {
+  border-color: #efc8ce;
+  background: #fbf0f2;
+  color: #9a4551;
+}
+.dark .client-reviews .production-change-line em.active {
+  border-color: #28533a;
+  background: #173025;
+  color: #86d3a9;
+}
+.dark .client-reviews .production-change-line em.overdue {
+  border-color: #63323a;
+  background: #361f24;
+  color: #f0a6af;
+}
+.client-reviews .production-change-time {
+  max-width: 180px;
+}
+@media (max-width: 640px) {
+  .client-review-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+/* Field error: same as .management-field small in shared/styles/management-surfaces.css. */
+.client-reviews .management-field > small {
+  color: #b74858;
+  font-size: 0.61rem;
+  font-weight: 600;
+}
+.client-reviews .management-input:has([aria-invalid="true"]) {
+  border-color: #b74858;
+}

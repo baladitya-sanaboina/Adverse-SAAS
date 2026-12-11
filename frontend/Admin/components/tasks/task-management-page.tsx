@@ -17,8 +17,8 @@ import {
   Trash2,
   Upload,
   UserCheck,
-  Video,
   Wallet,
+  Link2,
 } from "lucide-react";
 import {
   QuickFilters,
@@ -27,12 +27,7 @@ import {
   TaskCard,
   BoardColumnGroups,
   TaskAssetsFacts,
-  FinishedVideoFacts,
-  DraftVideoLink,
   TaskBrandLibraryLink,
-  finishedVideoTitle,
-  SubmissionLinkField,
-  checkSubmissionLink,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -40,7 +35,8 @@ import {
   type QuickFilter,
   type TaskView,
 } from "@loopless-shared/production/task-board-ui";
-import { ChangesBadge, ChangesPanel } from "@loopless-shared/production/changes-panel";
+import { ChangesBadge } from "@loopless-shared/production/changes-panel";
+import { VideoVersionsPanel, openChangesWarning } from "@loopless-shared/production/video-versions";
 import { TaskBoardScroller } from "@loopless-shared/production/task-board-scroller";
 import { AssigneeWorkload, effortLabel } from "./assignee-workload";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
@@ -713,13 +709,15 @@ function TaskBoard({
         description={
           pending?.target === "CANCELLED"
             ? "The task will stop counting toward the budget, billing and commission."
-            : pending?.task.billable
-              ? pending.target === "COMPLETED"
-                ? "The task is marked as delivered to the client."
-                : "The task stays billable."
-              : `${pending ? money(pending.task.client_price, pending.task.currency) : ""} will be billed to ${
-                  pending?.task.client.name ?? "the client"
-                }${pending?.task.commission ? " and the manager's commission recorded" : ""}.`
+            : `${pending?.task.changes_open ? openChangesWarning(pending.task.submission_version) : ""}${
+                pending?.task.billable
+                  ? pending.target === "COMPLETED"
+                    ? "The task is marked as delivered to the client."
+                    : "The task stays billable."
+                  : `${pending ? money(pending.task.client_price, pending.task.currency) : ""} will be billed to ${
+                      pending?.task.client.name ?? "the client"
+                    }${pending?.task.commission ? " and the manager's commission recorded" : ""}.`
+              }`
         }
         confirmLabel={`Move to ${pending ? STATUS_LABELS[pending.target] : ""}`}
         tone={pending?.target === "CANCELLED" ? "danger" : "primary"}
@@ -744,6 +742,9 @@ type FormValues = {
   due_date: string;
   estimate_minutes: string;
   recording_status: string;
+  reference_url: string;
+  video_url: string;
+  pdf_url: string;
   assignee_user_id: string;
   monitor_user_id: string;
   client_price: string;
@@ -787,6 +788,9 @@ function TaskForm({
     due_date: task?.due_date ?? prefill?.due_date ?? "",
     estimate_minutes: task?.estimate_minutes != null ? String(task.estimate_minutes) : "",
     recording_status: prefill?.recording_status ?? "",
+    reference_url: "",
+    video_url: "",
+    pdf_url: "",
     assignee_user_id: "",
     monitor_user_id: "",
     client_price: "",
@@ -905,7 +909,12 @@ function TaskForm({
       if (message) next[key] = message;
     }
     if (!editing && !values.client_price) next.client_price = "Enter the price for this task.";
-    if (!editing && !values.due_date) next.due_date = "Choose the due date.";
+    if (!editing && !values.due_date) next.due_date = "Choose the posting date.";
+    for (const key of ["reference_url", "video_url", "pdf_url"] as const) {
+      const link = values[key].trim();
+      if (link && (/\s/.test(link) || !link.includes(".")))
+        next[key] = "Paste a web link, like https://drive.google.com/…";
+    }
     if (!editing && !["recorded", "unrecorded"].includes(values.recording_status))
       next.recording_status = "Choose the recording status.";
     if (!editing && isManager && !values.commission) next.commission = "Enter the commission for this manager.";
@@ -939,6 +948,10 @@ function TaskForm({
           due_date: values.due_date || null,
           estimate_minutes: estimate,
           recorded: values.recording_status === "recorded",
+          // The same links as the calendar form (owner request 2026-12-11); empty keeps the entry's.
+          reference_url: values.reference_url.trim() || null,
+          video_url: values.video_url.trim() || null,
+          pdf_url: values.pdf_url.trim() || null,
           client_price: values.client_price,
           client_price_reason: values.client_price_reason.trim(),
           assignee_user_id: values.assignee_user_id || null,
@@ -1053,11 +1066,11 @@ function TaskForm({
               options={PRIORITY_OPTIONS}
             />
           </Field>
-          <Field label="Due date" error={errors.due_date}>
+          <Field label="Posting date" error={errors.due_date}>
             <LooplessDate
               value={values.due_date}
               onValueChange={(value) => update("due_date", value)}
-              ariaLabel="Due date"
+              ariaLabel="Posting date"
               clearable={editing}
             />
           </Field>
@@ -1095,6 +1108,27 @@ function TaskForm({
                   ]}
                 />
               </Field>
+              {(
+                [
+                  ["reference_url", "Reference link", "https://instagram.com/reel/…"],
+                  ["video_url", "Video link", "https://drive.google.com/…"],
+                  ["pdf_url", "PDF link", "https://drive.google.com/…"],
+                ] as const
+              ).map(([key, label, placeholder]) => (
+                <Field key={key} label={label} error={errors[key]}>
+                  <span className="management-input">
+                    <Link2 aria-hidden="true" />
+                    <input
+                      type="url"
+                      value={values[key]}
+                      onChange={(event) => update(key, event.target.value)}
+                      maxLength={1000}
+                      placeholder={placeholder}
+                      aria-invalid={Boolean(errors[key])}
+                    />
+                  </span>
+                </Field>
+              ))}
               <div className="production-section-title">
                 <span>Assignment</span>
                 <small>Leave it unassigned to plan the work first. Only managers can monitor a task.</small>
@@ -1505,33 +1539,37 @@ function TaskDetail({
         />
         <TaskBrandLibraryLink clientId={task.client.id} />
       </Panel>
-      <Panel
-        icon={<Video />}
-        eyebrow="FINISHED VIDEO"
-        title={finishedVideoTitle(task.submission_url, task.status, task.changes_open)}
-      >
-        <FinishedVideoFacts
-          url={task.submission_url}
-          status={task.status}
-          versions={task.submission_versions}
-          handoff={task.assets}
-        />
-        <DraftVideoLink task={task} endpoint={`/api/company/tasks/${task.id}/video-link`} onSaved={applyWrite} />
-      </Panel>
-      {/* Changes asked by the client or the team (owner request 2026-12-08). */}
-      <ChangesPanel<AdminTaskDetail>
+      {/* Videos & changes (owner request 2026-12-11): every version with its changes and the one
+          next step, the same in every status. */}
+      <VideoVersionsPanel<TaskWrite | AdminTaskDetail>
+        key={`${task.status}:${task.submission_version}:${task.changes_open ?? false}:${task.draft_video_url ?? ""}`}
+        status={task.status}
+        versions={task.submission_versions ?? []}
+        submissionVersion={task.submission_version ?? 0}
         changes={task.changes ?? []}
-        submissionVersion={task.submission_version}
+        changesOpen={Boolean(task.changes_open)}
         fileBase={`/api/company/tasks/${task.id}/changes`}
-        postUrl={task.can_request_changes ? `/api/company/tasks/${task.id}/changes` : null}
-        description={
-          task.can_request_changes
-            ? "Your notes go to the person doing the work and the task's manager, not to the client."
-            : undefined
+        draftUrl={task.draft_video_url}
+        draftEndpoint={task.can_edit_video_link ? `/api/company/tasks/${task.id}/video-link` : null}
+        sendEndpoint={task.allowed_statuses.includes("SUBMITTED") ? `/api/company/tasks/${task.id}/status` : null}
+        changesUrl={task.can_request_changes ? `/api/company/tasks/${task.id}/changes` : null}
+        approve={
+          task.allowed_statuses.includes("APPROVED")
+            ? {
+                endpoint: `/api/company/tasks/${task.id}/status`,
+                description: `${money(task.client_price, task.currency)} will be billed to ${task.client.name}${
+                  task.commission
+                    ? ` and ${money(task.commission, task.currency)} commission recorded for ${task.assignee?.name}`
+                    : ""
+                }.`,
+                confirmLabel: "Approve task",
+              }
+            : null
         }
-        onSaved={(next) => applyWrite(next, "Changes sent. The task moved to Review.")}
+        focusSend={startMove === "SUBMITTED"}
+        onSaved={applyWrite}
       />
-      <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
+      <Panel icon={<FileText />} eyebrow="DETAILS" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">
             <div>
@@ -1627,19 +1665,15 @@ function StatusPanel({
   startMove?: TaskStatus;
   onSaved: (result: TaskWrite, message: string) => void;
 }) {
-  const ready = startMove && task.allowed_statuses.includes(startMove) ? startMove : "";
-  const startSubmit = ready === "SUBMITTED";
+  // Sending a video (Submitted) happens in Videos & changes (owner request 2026-12-11).
+  const moves = task.allowed_statuses.filter((status) => status !== "SUBMITTED");
+  const ready = startMove && startMove !== "SUBMITTED" && moves.includes(startMove) ? startMove : "";
   const [chosenStatus, setTarget] = useState<string>(ready);
-  const target = task.allowed_statuses.find((status) => status === chosenStatus) ?? "";
+  const target = moves.find((status) => status === chosenStatus) ?? "";
   const panelRef = useRef<HTMLDivElement>(null);
-  // Opened from a drop on Submitted: bring the status box (with the link field) into view.
   useEffect(() => {
     if (ready) panelRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [ready]);
-  const [editedLink, setLink] = useState<string>();
-  const link = editedLink ?? task.draft_video_url ?? "";
-  const [linkProblem, setLinkProblem] = useState("");
-  // Opened from a drop on Submitted: the link box gets the focus, which scrolls it into view.
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1647,11 +1681,6 @@ function StatusPanel({
 
   async function submit() {
     if (!target || saving) return;
-    if (target === "SUBMITTED") {
-      const problem = checkSubmissionLink(link);
-      setLinkProblem(problem);
-      if (problem) return;
-    }
     setSaving(true);
     setError("");
     try {
@@ -1661,7 +1690,6 @@ function StatusPanel({
           status: target,
           note: note.trim(),
           expected_submission_version: task.submission_version,
-          ...(target === "SUBMITTED" ? { submission_url: link.trim() } : {}),
         },
       });
       setConfirming(false);
@@ -1676,7 +1704,7 @@ function StatusPanel({
 
   const options = [
     { value: "", label: "Choose new status" },
-    ...task.allowed_statuses.map((status) => ({ value: status, label: STATUS_LABELS[status] })),
+    ...moves.map((status) => ({ value: status, label: STATUS_LABELS[status] })),
   ];
   const sensitive = BILLING_STATUSES.includes(target as TaskStatus);
 
@@ -1693,17 +1721,6 @@ function StatusPanel({
         <Field label="Move to">
           <LooplessSelect value={target} onValueChange={setTarget} ariaLabel="New status" options={options} />
         </Field>
-        {target === "SUBMITTED" && (
-          <SubmissionLinkField
-            value={link}
-            autoFocus={startSubmit}
-            problem={linkProblem}
-            onChange={(value) => {
-              setLink(value);
-              setLinkProblem("");
-            }}
-          />
-        )}
         <Field label="Note (optional)">
           <span className="management-input">
             <MessageSquare aria-hidden="true" />
@@ -1733,7 +1750,10 @@ function StatusPanel({
         description={
           target === "CANCELLED"
             ? "The task will stop counting toward the budget, billing and commission."
-            : `${money(task.client_price, task.currency)} will be billed to ${task.client.name}${
+            : `${task.changes_open ? openChangesWarning(task.submission_version) : ""}${money(
+                task.client_price,
+                task.currency,
+              )} will be billed to ${task.client.name}${
                 task.commission
                   ? ` and ${money(task.commission, task.currency)} commission recorded for ${task.assignee?.name}`
                   : ""

@@ -29,8 +29,11 @@ from app.schemas.production import (
     ClientReviewItem,
     ClientReviewListResponse,
     ClientWeeklyDelivery,
+    NamedRef,
     PublishingHandoff,
     TaskStatusChangeRequest,
+    TeamReviewItem,
+    TeamReviewListResponse,
 )
 from app.services.authentication_service import AuthenticationError
 from app.services.media_retention import expires_at
@@ -151,10 +154,9 @@ class TaskReviewService:
     ) -> None:
         body = change.body.strip()[:5000]
         stamp = (change.video_timestamp or "").strip()[:20] or None
-        if not body and change.voice is None and change.image is None:
-            raise AuthenticationError(
-                422, "CHANGES_EMPTY", "Write what to change, or add a voice note or screenshot."
-            )
+        # Text is always needed (owner request 2026-12-11); voice and screenshot are extras.
+        if not body:
+            raise AuthenticationError(422, "CHANGES_EMPTY", "Write what should change.")
         _check_upload(change.voice, "audio", MAX_VOICE_BYTES)
         _check_upload(change.image, "image", MAX_IMAGE_BYTES)
         change_id = uuid4()
@@ -252,6 +254,14 @@ class TaskReviewService:
                 raise AuthenticationError(
                     409, "NOT_WAITING_FOR_REVIEW", "This video is not waiting for your approval."
                 )
+            if row.changes_open:
+                # Only the Admin may approve over open changes (owner decision 2026-12-11).
+                raise AuthenticationError(
+                    409,
+                    "CHANGES_OPEN",
+                    "The team is making your changes. You will get a mail when the new version "
+                    "is ready.",
+                )
             previous["status"] = row.status
             request = TaskStatusChangeRequest(
                 status="APPROVED",
@@ -315,6 +325,56 @@ class TaskReviewService:
                 )
             )
         return ClientReviewListResponse(items=items)
+
+    # -- what the team sees (owner request 2026-12-11) -------------------------------------
+
+    def team_reviews(self, context: AuthContext, *, admin: bool) -> TeamReviewListResponse:
+        """The Reviews page: the Admin sees every review in the company, a manager or employee
+        only the tasks they are assigned to or monitor. Prices never travel here."""
+        if admin:
+            company_id = self.tasks._admin(context, "VIEW")
+            user_id = None
+        else:
+            company_id = self.tasks._worker(context)[0]
+            user_id = context.user_id
+        items = []
+        for row, open_changes in self.tasks.repository.review_tasks(company_id, user_id):
+            if user_id is None:
+                my_role = None
+            elif row.assignee_user_id == user_id:
+                my_role = "ASSIGNEE"
+            else:
+                my_role = "MONITOR"
+            items.append(
+                TeamReviewItem(
+                    id=row.id,
+                    code=row.code,
+                    title=row.title,
+                    client=NamedRef(id=row.client_id, name=row.client_name, code=row.client_code),
+                    service_name=row.service_name,
+                    status=row.status,
+                    submission_version=row.submission_version,
+                    submitted_at=row.submitted_at,
+                    approved_at=row.approved_at or row.completed_at,
+                    change_round=row.change_round,
+                    changes_open=row.changes_open,
+                    open_changes=open_changes,
+                    assignee=(
+                        NamedRef(id=row.assignee_user_id, name=row.assignee_name or "")
+                        if row.assignee_user_id
+                        else None
+                    ),
+                    assignee_image_url=row.assignee_image_url,
+                    monitor=(
+                        NamedRef(id=row.monitor_user_id, name=row.monitor_name or "")
+                        if row.monitor_user_id
+                        else None
+                    ),
+                    my_role=my_role,
+                    posting_date=row.due_date,
+                )
+            )
+        return TeamReviewListResponse(items=items)
 
     def weekly_delivery(self, context: AuthContext, previous: bool) -> ClientWeeklyDelivery:
         company_id, client_id = self._client(context)

@@ -11,15 +11,14 @@ import {
   RefreshCw,
   Send,
   Upload,
-  Video,
-  Wallet,
 } from "lucide-react";
 import { CrudActionButtons } from "@/components/foundation/crud-action-buttons";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { useMyAccess } from "../access/use-my-access";
 import { Field, Panel, TableSkeleton } from "../production/production-ui";
 import { TaskBlockerEditor } from "../production/task-blocker-editor";
-import { ChangesBadge, ChangesPanel } from "../production/changes-panel";
+import { ChangesBadge } from "../production/changes-panel";
+import { VideoVersionsPanel } from "../production/video-versions";
 import { TaskBoardScroller } from "../production/task-board-scroller";
 import {
   PRIORITY_LABELS,
@@ -40,12 +39,7 @@ import {
   TaskCard,
   BoardColumnGroups,
   TaskAssetsFacts,
-  FinishedVideoFacts,
-  DraftVideoLink,
   TaskBrandLibraryLink,
-  finishedVideoTitle,
-  SubmissionLinkField,
-  checkSubmissionLink,
   TaskSheet,
   TasksHeader,
   matchesQuick,
@@ -525,46 +519,36 @@ function TaskDetail({
         <TaskAssetsFacts description={task.description} assets={task.assets} />
         {access["page.brand_library"] === "ON" && task.client_id && <TaskBrandLibraryLink clientId={task.client_id} />}
       </Panel>
-      <Panel
-        icon={<Video />}
-        eyebrow="FINISHED VIDEO"
-        title={finishedVideoTitle(task.submission_url, task.status, task.changes_open)}
-      >
-        <FinishedVideoFacts
-          url={task.submission_url}
-          status={task.status}
-          versions={task.submission_versions}
-          handoff={task.assets}
-        />
-        <DraftVideoLink
-          task={task}
-          endpoint={`/api/workspace/tasks/${task.id}/video-link`}
-          onSaved={(next, message) => {
-            setTask(next);
-            onNotice(message);
-            onChanged();
-          }}
-        />
-      </Panel>
-      <ChangesPanel<WorkerTaskDetail>
+      {/* Videos & changes (owner request 2026-12-11): every version with its changes and the one
+          next step, the same in every status. */}
+      <VideoVersionsPanel<WorkerTaskDetail>
+        key={`${task.status}:${task.submission_version}:${task.changes_open ?? false}:${task.draft_video_url ?? ""}`}
+        status={task.status}
+        versions={task.submission_versions ?? []}
+        submissionVersion={task.submission_version ?? 0}
         changes={task.changes ?? []}
-        submissionVersion={task.submission_version}
+        changesOpen={Boolean(task.changes_open)}
         fileBase={`/api/workspace/tasks/${task.id}/changes`}
-        postUrl={task.can_request_changes ? `/api/workspace/tasks/${task.id}/changes` : null}
-        description={
-          task.changes_open && task.my_role === "ASSIGNEE"
-            ? "Make these changes, then resubmit the task below."
-            : task.can_request_changes
-              ? "Asking for changes moves the task to Review and tells the person doing it."
-              : undefined
+        draftUrl={task.draft_video_url}
+        draftEndpoint={task.can_edit_video_link ? `/api/workspace/tasks/${task.id}/video-link` : null}
+        sendEndpoint={task.allowed_statuses.includes("SUBMITTED") ? `/api/workspace/tasks/${task.id}/status` : null}
+        changesUrl={task.can_request_changes ? `/api/workspace/tasks/${task.id}/changes` : null}
+        approve={
+          task.allowed_statuses.includes("APPROVED")
+            ? {
+                endpoint: `/api/workspace/tasks/${task.id}/status`,
+                description: "The client and the Admin will see this version as approved.",
+              }
+            : null
         }
-        onSaved={(next) => {
+        focusSend={startSubmit}
+        onSaved={(next, message) => {
           setTask(next);
-          onNotice("Changes sent. The person doing the work has been told.");
+          onNotice(message);
           onChanged();
         }}
       />
-      <Panel icon={<FileText />} eyebrow="OVERVIEW" title="Task details">
+      <Panel icon={<FileText />} eyebrow="DETAILS" title="Task details">
         <div className="production-panel-body">
           <dl className="production-facts">
             <div>
@@ -593,6 +577,15 @@ function TaskDetail({
               <dt>Created</dt>
               <dd>{formatDateTime(task.created_at)}</dd>
             </div>
+            {task.my_commission && (
+              <div>
+                <dt>Your price</dt>
+                <dd>
+                  {money(task.my_commission, task.currency)}
+                  <small>Earned when this video is approved</small>
+                </dd>
+              </div>
+            )}
             {task.approved_at && (
               <div>
                 <dt>Approved</dt>
@@ -611,20 +604,12 @@ function TaskDetail({
       <StatusPanel
         key={task.status}
         task={task}
-        startSubmit={startSubmit}
         onSaved={(next, message) => {
           setTask(next);
           onNotice(message);
           onChanged();
         }}
       />
-      {task.my_commission && (
-        <Panel icon={<Wallet />} eyebrow="YOUR COMMISSION" title={money(task.my_commission, task.currency)}>
-          <div className="production-panel-body">
-            <p className="production-muted">Earned when the Admin approves this task.</p>
-          </div>
-        </Panel>
-      )}
       <FilesPanel
         task={task}
         onChange={(files) => {
@@ -669,49 +654,27 @@ function TaskDetail({
 
 function StatusPanel({
   task,
-  startSubmit = false,
   onSaved,
 }: {
   task: WorkerTaskDetail;
-  startSubmit?: boolean;
   onSaved: (task: WorkerTaskDetail, message: string) => void;
 }) {
-  const canSubmit = task.allowed_statuses.includes("SUBMITTED");
-  // Changes asked (2026-12-08): from Review the only step is to resubmit the fixed work.
-  const fixing = task.status === "REVIEW" && Boolean(task.changes_open) && canSubmit;
-  const [target, setTarget] = useState((startSubmit || fixing) && canSubmit ? "SUBMITTED" : "");
-  const resubmit = fixing && target === "SUBMITTED";
-  const [editedLink, setLink] = useState<string>();
-  const link = editedLink ?? task.draft_video_url ?? "";
-  const [linkProblem, setLinkProblem] = useState("");
+  // Sending a video (Submitted) and approving it happen in Videos & changes (2026-12-11).
+  const moves = task.allowed_statuses.filter((status) => status !== "SUBMITTED" && status !== "APPROVED");
+  const [target, setTarget] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   async function submit() {
-    if (target === "SUBMITTED") {
-      const problem = checkSubmissionLink(link);
-      setLinkProblem(problem);
-      if (problem) return;
-    }
     setSaving(true);
     setError("");
     try {
       const result = await api<WorkerTaskDetail>(`/api/workspace/tasks/${task.id}/status`, {
         method: "POST",
-        json: {
-          status: target,
-          note: note.trim(),
-          expected_submission_version: task.submission_version,
-          ...(target === "SUBMITTED" ? { submission_url: link.trim() } : {}),
-        },
+        json: { status: target, note: note.trim(), expected_submission_version: task.submission_version },
       });
-      onSaved(
-        result,
-        resubmit
-          ? "Resubmitted. The client has been told the changes are done."
-          : `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`,
-      );
+      onSaved(result, `Status changed to ${STATUS_LABELS[target as TaskStatus]}.`);
     } catch (requestError) {
       setError(errorText(requestError, "Unable to change the status."));
     } finally {
@@ -727,17 +690,19 @@ function StatusPanel({
       description={
         task.my_role === "CLIENT_READ"
           ? "You can view this client's work; the people on it change its status."
-          : fixing
-            ? "Changes were asked. Fix the work, add the new link and resubmit."
-            : task.my_role === "ASSIGNEE"
-              ? "Submit your work when it is ready. The client approves it or asks for changes."
-              : "You can only change the status. The client or the Admin approves work."
+          : task.my_role === "ASSIGNEE"
+            ? "Send each video from Videos & changes above. The client approves it or asks for changes."
+            : "You can only change the status. The client or the Admin approves work."
       }
     >
       <div className="production-panel-body">
         {error && <div className="management-form-message">{error}</div>}
-        {task.allowed_statuses.length === 0 ? (
-          <p className="production-muted">There is nothing for you to change at this stage.</p>
+        {moves.length === 0 ? (
+          <p className="production-muted">
+            {task.allowed_statuses.includes("SUBMITTED")
+              ? "Nothing to change here. Send the video from Videos & changes above."
+              : "There is nothing for you to change at this stage."}
+          </p>
         ) : (
           <>
             <Field label="Move to">
@@ -747,21 +712,10 @@ function StatusPanel({
                 ariaLabel="New status"
                 options={[
                   { value: "", label: "Choose new status" },
-                  ...task.allowed_statuses.map((value) => ({ value, label: STATUS_LABELS[value] })),
+                  ...moves.map((value) => ({ value, label: STATUS_LABELS[value] })),
                 ]}
               />
             </Field>
-            {target === "SUBMITTED" && (
-              <SubmissionLinkField
-                value={link}
-                autoFocus={startSubmit}
-                problem={linkProblem}
-                onChange={(value) => {
-                  setLink(value);
-                  setLinkProblem("");
-                }}
-              />
-            )}
             <Field label="Note (optional)">
               <span className="management-input">
                 <MessageSquare aria-hidden="true" />
@@ -781,7 +735,7 @@ function StatusPanel({
                 onClick={() => void submit()}
               >
                 {saving && <RefreshCw className="spin" />}
-                {saving ? "Saving…" : resubmit ? "Resubmit" : "Update status"}
+                {saving ? "Saving…" : "Update status"}
               </button>
             </div>
           </>

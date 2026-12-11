@@ -169,11 +169,17 @@ def _require_price(row: TaskRow) -> None:
         )
 
 
-def can_approve_submission(row: TaskRow, *, allow_completed: bool = False) -> bool:
-    link = row.submission_url
+def can_approve_submission(
+    row: TaskRow, *, allow_completed: bool = False, admin_override: bool = False
+) -> bool:
+    """`admin_override` (owner decision 2026-12-11): the Admin may approve the latest version
+    even while changes asked on it are still open; asking for changes cleared its link, so the
+    version's own link is checked instead."""
+    override = admin_override and row.changes_open
+    link = row.versioned_submission_url if override else row.submission_url
     return (
         (row.status in REVIEWABLE_STATUSES or (allow_completed and row.status == "COMPLETED"))
-        and not row.changes_open
+        and (override or not row.changes_open)
         and row.assignee_user_id is not None
         and not _price_missing(row)
         and row.submitted_at is not None
@@ -196,7 +202,9 @@ def _view_only(task: _WorkerShape, context: AuthContext) -> _WorkerShape:
         level = access_control_service.values(context).get("feature.tasks")
     except Exception:  # noqa: BLE001 - the write check still applies
         return task
-    if level == "VIEW":
+    # "NONE" too: such a person can still open a review from the Reviews page (2026-12-11),
+    # but only to look.
+    if level in ("VIEW", "NONE"):
         task.allowed_statuses = []
         task.can_upload_deliverables = False
         task.can_comment = False
@@ -395,7 +403,9 @@ class TaskService:
                 row.status,
                 has_assignee,
                 row.changes_open,
-                current_submission=can_approve_submission(row, allow_completed=True),
+                current_submission=can_approve_submission(
+                    row, allow_completed=True, admin_override=True
+                ),
             ),
             files_count=row.files_count,
             comments_count=row.comments_count,
@@ -482,6 +492,7 @@ class TaskService:
             entry_id=found.entry_id,
             reference_url=found.reference_url,
             script_url=found.script_url,
+            video_url=found.video_url,
             pdf_url=found.pdf_url,
             notes=found.notes,
             script_file_name=found.script_file_name,
@@ -900,6 +911,9 @@ class TaskService:
                 "description": request.description,
                 "recorded": request.recorded,
                 "calendar_entry_id": request.calendar_entry_id,
+                "reference_url": request.reference_url,
+                "video_url": request.video_url,
+                "pdf_url": request.pdf_url,
                 "priority": request.priority,
                 "status": status,
                 "assignee_user_id": person.id if person else None,
@@ -1149,12 +1163,10 @@ class TaskService:
         if target == row.status:
             raise AuthenticationError(409, "STATUS_UNCHANGED", "The task already has this status.")
         approving = role == "ADMIN" and target in BILLABLE_STATUSES
-        if approving and row.changes_open:
-            raise AuthenticationError(
-                409,
-                "CHANGES_OPEN",
-                "Changes are still open. Resubmit the updated video before approving it.",
-            )
+        # The Admin may approve over open changes (owner decision 2026-12-11): the latest version
+        # is approved as it is and the open changes close with it. The client cannot (checked in
+        # the review service before it gets here).
+        overriding = approving and row.changes_open
         if target != "CANCELLED":
             _require_price(row)
         has_assignee = row.assignee_user_id is not None
@@ -1174,7 +1186,7 @@ class TaskService:
         if (
             approving
             and (row.status, target) != ("APPROVED", "COMPLETED")
-            and not can_approve_submission(row, allow_completed=True)
+            and not can_approve_submission(row, allow_completed=True, admin_override=True)
         ):
             raise AuthenticationError(
                 409,
@@ -1215,7 +1227,14 @@ class TaskService:
             updates["client_reminded_at"] = None
         elif target in CLOSED_STATUSES:
             updates["draft_video_url"] = None
-        return TaskMutation(updates=updates, status_change=(row.status, target, request.note))
+        note = request.note
+        if overriding:
+            updates["submission_url"] = row.versioned_submission_url
+            note = (
+                note
+                or f"Approved by the Admin with changes still open on V{row.submission_version}"
+            )
+        return TaskMutation(updates=updates, status_change=(row.status, target, note))
 
     def _change_responses(
         self, task_id: UUID, client_view: bool = False

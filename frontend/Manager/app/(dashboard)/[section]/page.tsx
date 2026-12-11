@@ -12,6 +12,8 @@ import { NotificationsPage } from "@loopless-shared/notifications/notification-c
 import { ClientManagementPage } from "@/components/clients/client-management-page";
 import { CrmPipelinePage } from "@/components/crm/crm-pipeline-page";
 import { ManagerEarningsPage, ManagerSheetsPage, MyTasksPage } from "@/components/workspace/workspace-pages";
+import { TeamReviewsPage } from "@loopless-shared/production/team-reviews-page";
+import { ExpensesPage } from "@loopless-shared/expenses/expenses-page";
 
 const errors: Record<string, string> = {
   "401": "Unauthorized",
@@ -45,6 +47,8 @@ export default async function SectionPage({
     return <BrandLibraryPage clientId={typeof client === "string" ? client : undefined} />;
   }
   if (section === "tasks") return <MyTasksPage />;
+  if (section === "reviews") return <TeamReviewsPage who="STAFF" />;
+  if (section === "expenses") return <ExpensesPage who="STAFF" />;
   if (section === "earnings") return <ManagerEarningsPage />;
   if (section === "sheets") return <ManagerSheetsPage />;
   const item = navigationItems.find(({ href }) => href === `/${section}`);

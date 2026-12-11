@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Video,
   X,
 } from "lucide-react";
 import { DashboardHero } from "@/components/dashboard/dashboard-hero";
@@ -59,6 +60,7 @@ export type CalendarEntry = {
   title: string;
   reference_url: string;
   script_url: string;
+  video_url?: string;
   pdf_url: string;
   notes: string;
   no_post: boolean;
@@ -1039,6 +1041,11 @@ function EntryCard({
             <Paperclip /> Script
           </a>
         )}
+        {entry.video_url && (
+          <a href={entry.video_url} target="_blank" rel="noreferrer noopener">
+            <Video /> Video
+          </a>
+        )}
         {entry.pdf_url && (
           <a href={entry.pdf_url} target="_blank" rel="noreferrer noopener">
             <FileText /> PDF
@@ -1096,7 +1103,7 @@ function EntryDialog({
     entry_date: entry?.entry_date ?? date,
     title: entry?.title ?? "",
     reference_url: entry?.reference_url ?? "",
-    script_url: entry?.script_url ?? "",
+    video_url: entry?.video_url ?? "",
     pdf_url: entry?.pdf_url ?? "",
     notes: entry?.notes ?? "",
     caption: entry?.caption ?? "",
@@ -1163,7 +1170,7 @@ function EntryDialog({
         entry_date: form.entry_date,
         title: form.title.trim() || "No post",
         reference_url: form.reference_url.trim(),
-        script_url: form.script_url.trim(),
+        video_url: form.video_url.trim(),
         pdf_url: form.pdf_url.trim(),
         notes: form.notes,
         no_post: form.no_post,
@@ -1267,11 +1274,11 @@ function EntryDialog({
             </label>
           )}
           <label className="cal-field">
-            <span>Date</span>
+            <span>Posting date</span>
             <LooplessDate
               value={form.entry_date}
               onValueChange={(value) => setForm((current) => ({ ...current, entry_date: value }))}
-              ariaLabel="Date"
+              ariaLabel="Posting date"
               disabled={locked}
               clearable={false}
             />
@@ -1390,13 +1397,13 @@ function EntryDialog({
           {!form.no_post && (
             <>
               <label className="cal-field">
-                <span>Script link</span>
+                <span>Video link</span>
                 <input
                   type="url"
-                  value={form.script_url}
+                  value={form.video_url}
                   maxLength={1000}
-                  placeholder="https://docs.google.com/…"
-                  onChange={(event) => setForm((current) => ({ ...current, script_url: event.target.value }))}
+                  placeholder="https://drive.google.com/…"
+                  onChange={(event) => setForm((current) => ({ ...current, video_url: event.target.value }))}
                 />
               </label>
               <label className="cal-field">
