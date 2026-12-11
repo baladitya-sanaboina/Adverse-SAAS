@@ -4,14 +4,16 @@
  * Reviews for the team (owner request 2026-12-11): the Admin sees every video in review, a
  * manager or employee only the tasks they are assigned to or monitor (the server filters it).
  * Same shape as the client's Reviews page: three tabs (Changes to do, Waiting for approval,
- * Approved), a short list, and one review open at a time with the Videos & changes box from the
- * task (Watch V1/V2, changes with their time, Send the next version, Approve, Request changes).
- * Mail links (?task=<id>) open that review directly. No prices on this page.
+ * Approved, each with its count), the videos as cards (owner 2026-12-11: the plain text list was
+ * hard to read, worst on a phone), and one review open at a time: its facts as label and value,
+ * the next step, then the Videos & changes box from the task (Watch V1/V2, changes with their
+ * time, Send the next version, Approve, Request changes). Mail links (?task=<id>) open that
+ * review directly. No prices on this page.
  */
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, ClipboardCheck, ExternalLink } from "lucide-react";
+import { ArrowLeft, ChevronRight, ExternalLink, Film, Info } from "lucide-react";
 import { LooplessSelect } from "@/components/foundation/loopless-select";
 import { useMyAccess } from "../access/use-my-access";
 import { DashLoading, Panel } from "../dashboard/role-dashboard-ui";
@@ -71,6 +73,7 @@ const TABS: { key: Tab; label: string; empty: string }[] = [
   { key: "waiting", label: "Waiting for approval", empty: "No videos are waiting for approval." },
   { key: "approved", label: "Approved", empty: "No approved videos yet." },
 ];
+const TONE: Record<Tab, string> = { todo: "changing", waiting: "waiting", approved: "done" };
 const TASK_ID = /^[0-9a-f-]{36}$/i;
 
 function tabOf(item: ReviewItem): Tab {
@@ -98,6 +101,25 @@ function stateLine(item: ReviewItem): string {
   return `V${version} sent${item.submitted_at ? ` ${formatDate(item.submitted_at)}` : ""}. Waiting for approval.`;
 }
 
+/** The short state on a card and on the open review. */
+function stateChip(item: ReviewItem): string {
+  const tab = tabOf(item);
+  if (tab === "approved") return "Approved";
+  if (tab === "waiting") return "Waiting for approval";
+  return item.open_changes > 0 ? `${plural(item.open_changes, "change")} to do` : "Changes to do";
+}
+
+function initials(name: string) {
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join("") || "?"
+  );
+}
+
 function ReviewsHeader({ who }: { who: Who }) {
   return (
     <header className="production-dash-header">
@@ -113,22 +135,42 @@ function ReviewsHeader({ who }: { who: Who }) {
   );
 }
 
-function ReviewRow({ item, who, onOpen }: { item: ReviewItem; who: Who; onOpen: () => void }) {
-  const person =
-    who === "ADMIN" || item.my_role === "MONITOR"
-      ? item.assignee
-        ? `Editor: ${item.assignee.name}`
-        : "Not assigned"
-      : "Assigned to you";
+function ReviewCard({ item, who, onOpen }: { item: ReviewItem; who: Who; onOpen: () => void }) {
+  const tab = tabOf(item);
+  const mine = who === "STAFF" && item.my_role === "ASSIGNEE";
+  const person = mine ? "You" : (item.assignee?.name ?? "Not assigned");
+  const when =
+    tab === "approved"
+      ? item.approved_at && `Approved ${formatDate(item.approved_at)}`
+      : item.submitted_at && `Sent ${formatDate(item.submitted_at)}`;
   return (
-    <button type="button" className="team-review-row" onClick={onOpen}>
-      <div>
-        <h3>{item.title}</h3>
-        <p>{[item.code, item.client.name, item.service_name, `V${item.submission_version}`, person].join(" · ")}</p>
-        <small className={tabOf(item) === "todo" ? "todo" : undefined}>{stateLine(item)}</small>
-      </div>
-      <span className="production-upload">
-        Open <ChevronRight aria-hidden="true" />
+    <button type="button" className="team-review-card" onClick={onOpen}>
+      <span className="team-review-card-top">
+        <span className="team-review-icon" aria-hidden="true">
+          <Film />
+        </span>
+        <small>
+          {item.code} · {item.service_name}
+        </small>
+        <b className="team-review-version">V{item.submission_version}</b>
+      </span>
+      <strong className="team-review-card-title">{item.title}</strong>
+      <span className="team-review-card-client">{item.client.name}</span>
+      <em className={`team-review-chip ${TONE[tab]}`}>{stateChip(item)}</em>
+      <span className="team-review-card-foot">
+        <span className="team-review-person">
+          <i aria-hidden="true" className={item.assignee ? undefined : "none"}>
+            {mine ? "Y" : item.assignee ? initials(item.assignee.name) : "–"}
+          </i>
+          <span>
+            <small>Editor</small>
+            {person}
+          </span>
+        </span>
+        {when && <small className="team-review-when">{when}</small>}
+        <span className="team-review-open">
+          Open <ChevronRight aria-hidden="true" />
+        </span>
       </span>
     </button>
   );
@@ -172,14 +214,14 @@ function ReviewDetail({
   useLiveRefresh(["task."], () => void load());
 
   const tab = tabOf(item);
-  const state = tab === "todo" ? "Changes to do" : tab === "waiting" ? "Waiting for approval" : "Approved · Closed";
-  const facts = [
-    item.client.name,
-    item.service_name,
-    item.assignee ? `Editor: ${item.assignee.name}` : "Not assigned",
-    item.monitor ? `Manager: ${item.monitor.name}` : null,
-    item.posting_date ? `Posting date: ${formatDate(item.posting_date)}` : null,
-  ].filter(Boolean);
+  const facts: [string, string][] = [
+    ["Client", item.client.name],
+    ["Type", item.service_name],
+    ["Editor", item.assignee?.name ?? "Not assigned"],
+    ...(item.monitor ? ([["Manager", item.monitor.name]] as [string, string][]) : []),
+    ["Latest version", `V${item.submission_version}`],
+    ...(item.posting_date ? ([["Posting date", formatDate(item.posting_date)]] as [string, string][]) : []),
+  ];
   const billing =
     task && who === "ADMIN" && task.client_price && task.currency
       ? `${money(task.client_price, task.currency)} will be billed to ${task.client?.name ?? item.client.name}${
@@ -204,17 +246,33 @@ function ReviewDetail({
       <Panel>
         <div className="production-dash-panel-body">
           <div className="team-review-head">
+            <span className="team-review-icon" aria-hidden="true">
+              <Film />
+            </span>
             <div>
               <small>{item.code}</small>
               <h3>{item.title}</h3>
-              <p>{facts.join(" · ")}</p>
-            </div>
-            <div className="team-review-badges">
-              <em>{STATUS_LABELS[item.status]}</em>
-              <em className={`team-review-state${tab === "todo" ? " changing" : ""}`}>{state}</em>
+              <div className="team-review-chips">
+                <em className={`team-review-chip ${TONE[tab]}`}>{stateChip(item)}</em>
+                <em className="team-review-chip">{STATUS_LABELS[item.status]}</em>
+              </div>
             </div>
           </div>
-          <p className="team-review-next">{stateLine(item)}</p>
+          <dl className="team-review-facts">
+            {facts.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className={`team-review-next ${TONE[tab]}`}>
+            <Info aria-hidden="true" />
+            <span>
+              <b>Next step</b>
+              {stateLine(item)}
+            </span>
+          </p>
         </div>
       </Panel>
       {error ? (
@@ -397,17 +455,17 @@ export function TeamReviewsPage({ who }: { who: Who }) {
       ) : (
         <>
           <div className="team-reviews-bar">
-            <nav className="production-tabs" aria-label="Reviews">
+            <nav className="team-reviews-tabs" aria-label="Reviews">
               {TABS.map((item) => (
                 <button
                   key={item.key}
                   type="button"
-                  className={shownTab === item.key ? "active" : undefined}
+                  className={`${TONE[item.key]}${shownTab === item.key ? " active" : ""}`}
                   aria-pressed={shownTab === item.key}
                   onClick={() => setTab(item.key)}
                 >
-                  {item.key === "todo" && <ClipboardCheck aria-hidden="true" />}
-                  {item.label} ({counts[item.key]})
+                  <strong>{counts[item.key]}</strong>
+                  <span>{item.label}</span>
                 </button>
               ))}
             </nav>
@@ -449,19 +507,19 @@ export function TeamReviewsPage({ who }: { who: Who }) {
               )}
             </div>
           </div>
-          <Panel>
-            <div className="production-dash-panel-body">
-              {shown.length === 0 ? (
+          {shown.length === 0 ? (
+            <Panel>
+              <div className="production-dash-panel-body">
                 <p className="production-muted">{current.empty}</p>
-              ) : (
-                <div className="team-review-list">
-                  {shown.map((item) => (
-                    <ReviewRow key={item.id} item={item} who={who} onOpen={() => open(item.id)} />
-                  ))}
-                </div>
-              )}
+              </div>
+            </Panel>
+          ) : (
+            <div className="team-review-list">
+              {shown.map((item) => (
+                <ReviewCard key={item.id} item={item} who={who} onOpen={() => open(item.id)} />
+              ))}
             </div>
-          </Panel>
+          )}
         </>
       )}
     </div>

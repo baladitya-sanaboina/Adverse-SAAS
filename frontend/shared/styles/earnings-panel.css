@@ -223,6 +223,20 @@
   }
 }
 
+/* Small phones (owner report 2026-12-11): six period buttons do not fit one row, so they sit
+   in two even rows of three inside the same box instead of running off the screen. */
+@media (max-width: 440px) {
+  .earn-views:not(.earn-series) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .earn-views:not(.earn-series) button {
+    min-width: 0;
+    padding: 0 6px;
+  }
+}
+
 /* The calendar opens to the left, inside the panel (owner report 2026-11-28: it ran off the
    right edge). */
 .earn-controls .loopless-date > div {
