@@ -94,4 +94,10 @@ button, input, select, textarea { font: inherit; }
   body {
     overflow-wrap: anywhere;
   }
+  /* Last guard: anything still too wide is cut at the screen edge instead of letting the whole
+     page slide sideways under the finger. Tables and boards keep their own sideways scroll. */
+  html,
+  body {
+    overflow-x: clip;
+  }
 }

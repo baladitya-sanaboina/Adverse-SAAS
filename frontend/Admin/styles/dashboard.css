@@ -1837,3 +1837,31 @@
     display: none;
   }
 }
+/* Phones (owner screenshot 2026-12-11, a 402px iPhone): the page name next to the logo pushed
+   the bar off the screen and the whole page slid sideways. On phones the buttons keep their
+   size and the page name gives way: hidden up to 560px (the page title is right below), cut
+   with "..." above that; the logo and the buttons never shrink. */
+@media (max-width: 720px) {
+  .dash-topbar .dash-topbar-nav {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .dash-topbar .dash-topbar-nav > :not(.dash-breadcrumb),
+  .dash-topbar .dash-topbar-controls {
+    flex-shrink: 0;
+  }
+  .dash-topbar .dash-breadcrumb {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .dash-topbar .dash-breadcrumb strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 560px) {
+  .dash-topbar .dash-breadcrumb {
+    display: none;
+  }
+}
