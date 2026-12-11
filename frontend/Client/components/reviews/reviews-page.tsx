@@ -6,12 +6,13 @@
  * Approved); opening one shows only that video: the latest version to watch, Approve or Request
  * changes (where in the video and what to change), and the earlier versions with the changes
  * asked on each. Approving closes the review. Mail and WhatsApp links (?task=<id>) open that
- * review directly. No prices and no editor names are shown.
+ * review directly. No prices and no editor names are shown. The list is cards under three count
+ * tiles (owner 2026-12-11: the plain text list was hard to read, worst on a phone).
  */
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronRight, ClipboardCheck, ExternalLink, Play, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, ExternalLink, Film, Play, Undo2 } from "lucide-react";
 import { DashLoading, Panel, PanelHead } from "@/components/dashboard/role-dashboard-ui";
 import { ConfirmationDialog } from "@/components/foundation/confirmation-dialog";
 import { useLiveRefresh } from "@/lib/realtime";
@@ -54,6 +55,9 @@ const TABS: { key: Tab; label: string; empty: string }[] = [
   { key: "team", label: "With the team", empty: "No videos are being changed right now." },
   { key: "approved", label: "Approved", empty: "No approved videos yet." },
 ];
+
+const TONE: Record<Tab, string> = { review: "waiting", team: "changing", approved: "done" };
+const CHIP: Record<Tab, string> = { review: "Waiting for you", team: "With the team", approved: "Approved" };
 
 const isWebLink = (url: string | null | undefined) => /^https?:\/\//i.test((url ?? "").trim());
 
@@ -104,10 +108,9 @@ function ReviewsHeader() {
   );
 }
 
-/** One line in the list: what it is, which version, and what is waiting. */
-function ReviewRow({ item, onOpen }: { item: ReviewItem; onOpen: () => void }) {
+/** One card in the list: what it is, which version, and what is waiting. */
+function ReviewCard({ item, onOpen }: { item: ReviewItem; onOpen: () => void }) {
   const tab = tabOf(item);
-  const version = item.submission_version ? `V${item.submission_version}` : "";
   const line =
     tab === "review"
       ? item.change_round > 0
@@ -117,14 +120,22 @@ function ReviewRow({ item, onOpen }: { item: ReviewItem; onOpen: () => void }) {
         ? "The team is making your changes."
         : "Approved. This review is closed.";
   return (
-    <button type="button" className="client-review client-review-row" onClick={onOpen}>
-      <div>
-        <h3>{item.title}</h3>
-        <p>{[version, item.service_name, shortDate(item.submitted_at)].filter(Boolean).join(" · ")}</p>
-        <small>{line}</small>
-      </div>
-      <span className="production-upload">
-        Open <ChevronRight aria-hidden="true" />
+    <button type="button" className="client-review-card" onClick={onOpen}>
+      <span className="client-review-card-top">
+        <span className="client-review-icon" aria-hidden="true">
+          <Film />
+        </span>
+        <small>{item.service_name}</small>
+        {item.submission_version ? <b className="client-review-version">V{item.submission_version}</b> : null}
+      </span>
+      <strong className="client-review-card-title">{item.title}</strong>
+      <span className="client-review-card-line">{line}</span>
+      <em className={`client-review-chip ${TONE[tab]}`}>{CHIP[tab]}</em>
+      <span className="client-review-card-foot">
+        {item.submitted_at && <small>Sent {shortDate(item.submitted_at)}</small>}
+        <span className="client-review-open">
+          {tab === "review" ? "Watch and review" : "Open"} <ChevronRight aria-hidden="true" />
+        </span>
       </span>
     </button>
   );
@@ -173,7 +184,7 @@ function ReviewDetail({
               <h3>{item.title}</h3>
               <p>{item.service_name}</p>
             </div>
-            <em className={`client-review-state${tab === "team" ? " changing" : ""}`}>{state}</em>
+            <em className={`client-review-chip ${TONE[tab]}`}>{state}</em>
           </div>
           <p className="client-review-next">{nextStep}</p>
 
@@ -427,33 +438,33 @@ export function ReviewsPage() {
         )
       ) : (
         <>
-          <nav className="production-tabs" aria-label="Reviews">
+          <nav className="client-review-tabs" aria-label="Reviews">
             {TABS.map((item) => (
               <button
                 key={item.key}
                 type="button"
-                className={tab === item.key ? "active" : undefined}
+                className={`${TONE[item.key]}${tab === item.key ? " active" : ""}`}
                 aria-pressed={tab === item.key}
                 onClick={() => setTab(item.key)}
               >
-                {item.key === "review" && <ClipboardCheck aria-hidden="true" />}
-                {item.label} ({counts[item.key]})
+                <strong>{counts[item.key]}</strong>
+                <span>{item.label}</span>
               </button>
             ))}
           </nav>
-          <Panel>
-            <div className="production-dash-panel-body">
-              {shown.length === 0 ? (
+          {shown.length === 0 ? (
+            <Panel>
+              <div className="production-dash-panel-body">
                 <p className="production-muted">{current.empty}</p>
-              ) : (
-                <div className="client-review-list">
-                  {shown.map((item) => (
-                    <ReviewRow key={item.id} item={item} onOpen={() => open(item.id)} />
-                  ))}
-                </div>
-              )}
+              </div>
+            </Panel>
+          ) : (
+            <div className="client-review-list">
+              {shown.map((item) => (
+                <ReviewCard key={item.id} item={item} onOpen={() => open(item.id)} />
+              ))}
             </div>
-          </Panel>
+          )}
           {tab === "approved" && <WeeklyDeliveryPanel />}
         </>
       )}

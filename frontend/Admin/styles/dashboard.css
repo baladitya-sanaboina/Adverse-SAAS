@@ -1815,3 +1815,25 @@
   height: 100%;
   object-fit: cover;
 }
+
+/* Small phones (owner report 2026-12-11): the top bar was wider than a 360px screen once the
+   streak or a badge had two digits, so every page could be dragged sideways. Same buttons, a
+   little less space between them; under 360px the bar drops its logo (the menu still has it). */
+@media (max-width: 400px) {
+  .dash-topbar,
+  .is-collapsed .dash-topbar {
+    padding: 0 12px;
+  }
+  .dash-topbar .dash-topbar-nav {
+    gap: 8px;
+  }
+  .dash-topbar .dash-topbar-controls,
+  .dash-topbar .shell-actions {
+    gap: 5px;
+  }
+}
+@media (max-width: 359px) {
+  .dash-topbar .dash-mobile-brand {
+    display: none;
+  }
+}

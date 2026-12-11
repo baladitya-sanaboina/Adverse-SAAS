@@ -319,53 +319,6 @@
 .client-reviews a.management-primary-action {
   text-decoration: none;
 }
-.client-review-list {
-  display: grid;
-}
-.client-review-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 4px;
-  border: 0;
-  border-radius: 9px;
-  color: var(--foreground);
-  background: transparent;
-  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
-  text-align: left;
-  cursor: pointer;
-}
-.client-review-row + .client-review-row {
-  margin-top: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-}
-.client-review-row:hover h3,
-.client-review-row:focus-visible h3 {
-  color: #0876ed;
-}
-.client-review-row h3 {
-  margin: 0;
-  font-size: 0.82rem;
-  font-weight: 750;
-}
-.client-review-row p {
-  margin: 2px 0 0;
-  color: var(--muted);
-  font-size: 0.66rem;
-}
-.client-review-row small {
-  display: block;
-  margin-top: 4px;
-  color: var(--foreground);
-  font-size: 0.68rem;
-  font-weight: 600;
-}
-.client-review-row > span {
-  flex: 0 0 auto;
-}
 .client-review-next {
   margin: 10px 0 0;
   font-size: 0.74rem;
@@ -525,12 +478,6 @@
 .client-reviews .production-change-time {
   max-width: 180px;
 }
-@media (max-width: 640px) {
-  .client-review-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
 /* Field error: same as .management-field small in shared/styles/management-surfaces.css. */
 .client-reviews .management-field > small {
   color: #b74858;
@@ -539,4 +486,228 @@
 }
 .client-reviews .management-input:has([aria-invalid="true"]) {
   border-color: #b74858;
+}
+
+/* Reviews list as cards under three count tiles (owner 2026-12-11: the text list was hard to read
+   on a phone). Same values as shared/styles/team-reviews.css (the team's Reviews). Keep in sync. */
+.client-review-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.client-review-tabs button {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--muted);
+  background: var(--surface);
+  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.client-review-tabs button strong {
+  color: var(--foreground);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.client-review-tabs button span {
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.client-review-tabs button:hover,
+.client-review-tabs button.active {
+  border-color: rgba(8, 118, 237, 0.28);
+  color: #0876ed;
+  background: #eef7ff;
+  box-shadow: 0 10px 24px rgba(8, 118, 237, 0.08);
+}
+.client-review-tabs button.active strong {
+  color: #0876ed;
+}
+.dark .client-review-tabs button:hover,
+.dark .client-review-tabs button.active {
+  border-color: #31496d;
+  color: #a7d7ff;
+  background: #151517;
+}
+.dark .client-review-tabs button.active strong {
+  color: #a7d7ff;
+}
+.client-reviews .client-review-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.client-review-card {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--foreground);
+  background: var(--surface);
+  font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.client-review-card:hover,
+.client-review-card:focus-visible {
+  border-color: rgba(8, 118, 237, 0.28);
+  box-shadow: 0 10px 24px rgba(8, 118, 237, 0.08);
+}
+.dark .client-review-card:hover,
+.dark .client-review-card:focus-visible {
+  border-color: #31496d;
+}
+.client-review-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.client-review-card-top > small {
+  min-width: 0;
+  flex: 1;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+.client-review-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, #0876ed 32%, var(--border));
+  border-radius: 10px;
+  color: #0876ed;
+  background: var(--surface);
+}
+.client-reviews .client-review-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.client-review-version {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 0.64rem;
+  font-weight: 800;
+}
+.client-review-card-title {
+  font-size: 0.86rem;
+  font-weight: 750;
+  line-height: 1.35;
+}
+.client-review-card:hover .client-review-card-title,
+.client-review-card:focus-visible .client-review-card-title {
+  color: #0876ed;
+}
+.client-review-card-line {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.client-review-chip {
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--foreground);
+  font-size: 0.62rem;
+  font-style: normal;
+  font-weight: 750;
+}
+.client-review-card .client-review-chip {
+  margin-top: 4px;
+}
+.client-review-chip.waiting {
+  border-color: #dceeff;
+  color: #065ec1;
+  background: #eef7ff;
+}
+.client-review-chip.changing {
+  border-color: #efc8ce;
+  color: #9a4551;
+  background: #fbf0f2;
+}
+.client-review-chip.done {
+  border-color: #c5e7d2;
+  color: #287150;
+  background: #ebf8f0;
+}
+.dark .client-review-chip.waiting {
+  border-color: #424244;
+  color: #a7d7ff;
+  background: #151517;
+}
+.dark .client-review-chip.changing {
+  border-color: #63323a;
+  color: #f0a6af;
+  background: #361f24;
+}
+.dark .client-review-chip.done {
+  border-color: #28533a;
+  color: #86d3a9;
+  background: #173025;
+}
+.client-review-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.client-review-card-foot > small {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+.client-review-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  color: #0876ed;
+  font-size: 0.68rem;
+  font-weight: 750;
+}
+.dark .client-review-open,
+.dark .client-review-card:hover .client-review-card-title {
+  color: #a7d7ff;
+}
+.client-reviews .client-review-open svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 640px) {
+  .client-review-tabs {
+    gap: 6px;
+  }
+  .client-review-tabs button {
+    padding: 10px;
+  }
+  .client-review-tabs button strong {
+    font-size: 1.1rem;
+  }
+  .client-review-tabs button span {
+    font-size: 0.6rem;
+  }
 }

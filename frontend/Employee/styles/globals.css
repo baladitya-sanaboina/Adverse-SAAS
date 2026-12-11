@@ -86,3 +86,12 @@ button, input, select, textarea { font: inherit; }
     font-size: 16px !important;
   }
 }
+
+/* Phones (owner report 2026-12-11: text running off the screen in many places): a long name,
+   mail address or link breaks inside its own box instead of pushing the page wider than the
+   screen. Phones only, so the desktop layout does not change. */
+@media (max-width: 768px) {
+  body {
+    overflow-wrap: anywhere;
+  }
+}
