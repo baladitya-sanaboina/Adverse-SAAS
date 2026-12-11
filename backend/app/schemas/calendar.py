@@ -57,6 +57,7 @@ class CalendarEntryResponse(BaseModel):
     title: str
     reference_url: str
     script_url: str
+    video_url: str = ""
     pdf_url: str
     notes: str
     no_post: bool
@@ -101,6 +102,7 @@ class CalendarEntryCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     reference_url: str = Field(default="", max_length=1000)
     script_url: str = Field(default="", max_length=1000)
+    video_url: str = Field(default="", max_length=1000)
     pdf_url: str = Field(default="", max_length=1000)
     notes: str = Field(default="", max_length=2000)
     no_post: bool = False
@@ -111,7 +113,7 @@ class CalendarEntryCreate(BaseModel):
     service_id: UUID | None = None
 
     _strip_text = field_validator("title", "notes")(_strip)
-    _url = field_validator("reference_url", "script_url", "pdf_url")(_check_url)
+    _url = field_validator("reference_url", "script_url", "video_url", "pdf_url")(_check_url)
 
     @model_validator(mode="after")
     def check_title(self) -> Self:
@@ -133,6 +135,7 @@ class CalendarEntryUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     reference_url: str | None = Field(default=None, max_length=1000)
     script_url: str | None = Field(default=None, max_length=1000)
+    video_url: str | None = Field(default=None, max_length=1000)
     pdf_url: str | None = Field(default=None, max_length=1000)
     notes: str | None = Field(default=None, max_length=2000)
     no_post: bool | None = None
@@ -152,7 +155,7 @@ class CalendarEntryUpdate(BaseModel):
     def strip_text(cls, value: str | None) -> str | None:
         return value.strip() if value is not None else None
 
-    @field_validator("reference_url", "script_url", "pdf_url")
+    @field_validator("reference_url", "script_url", "video_url", "pdf_url")
     @classmethod
     def check_url(cls, value: str | None) -> str | None:
         return _check_url(value) if value is not None else None

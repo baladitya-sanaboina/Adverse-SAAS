@@ -3,6 +3,8 @@
 - Admin:   POST /company/tasks/{id}/changes
 - Manager: POST /workspace/tasks/{id}/changes (the task's manager, or write access to its client)
 - Client:  GET /client-portal/reviews, POST .../{id}/approve, POST .../{id}/changes
+- Reviews page for the team (2026-12-11): GET /company/reviews (Admin: every review) and
+  GET /workspace/reviews (a manager or employee: the tasks they are assigned to or monitor).
 Each note: text, where in the video, a voice note and a screenshot (multipart form). The voice
 note and screenshot are downloaded from .../changes/{change id}/voice|image.
 """
@@ -20,6 +22,7 @@ from app.schemas.production import (
     ClientReviewApproval,
     ClientReviewListResponse,
     ClientWeeklyDelivery,
+    TeamReviewListResponse,
     WorkerTaskDetailResponse,
 )
 from app.schemas.registration import ErrorResponse
@@ -29,6 +32,8 @@ from app.services.task_service import task_service
 admin_router = APIRouter(prefix="/company/tasks", tags=["task-reviews"])
 staff_router = APIRouter(prefix="/workspace/tasks", tags=["task-reviews"])
 client_router = APIRouter(prefix="/client-portal/reviews", tags=["task-reviews"])
+admin_reviews_router = APIRouter(prefix="/company/reviews", tags=["task-reviews"])
+staff_reviews_router = APIRouter(prefix="/workspace/reviews", tags=["task-reviews"])
 ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorResponse, "description": "Authentication is required."},
     403: {"model": ErrorResponse, "description": "You cannot do this on this task."},
@@ -123,6 +128,36 @@ def staff_change_file(
     task_id: UUID, change_id: UUID, kind: FileKind, context: AuthenticatedContext
 ) -> FileResponse:
     return _file(context, task_id, change_id, kind)
+
+
+@admin_reviews_router.get(
+    "",
+    response_model=TeamReviewListResponse,
+    summary="Every video in review, plus the latest approved ones (Admin)",
+    responses=ERRORS,
+)
+def admin_reviews(context: AuthenticatedContext) -> TeamReviewListResponse:
+    return task_review_service.team_reviews(context, admin=True)
+
+
+@staff_reviews_router.get(
+    "",
+    response_model=TeamReviewListResponse,
+    summary="Videos in review on the tasks I am assigned to or monitor (no prices)",
+    responses=ERRORS,
+)
+def staff_reviews(context: AuthenticatedContext) -> TeamReviewListResponse:
+    return task_review_service.team_reviews(context, admin=False)
+
+
+@staff_reviews_router.get(
+    "/{task_id}",
+    response_model=WorkerTaskDetailResponse,
+    summary="One review: the task with its videos and changes (no prices)",
+    responses=ERRORS,
+)
+def staff_review(task_id: UUID, context: AuthenticatedContext) -> WorkerTaskDetailResponse:
+    return task_service.get_worker_task(context, task_id)
 
 
 @client_router.get(

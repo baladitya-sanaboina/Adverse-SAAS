@@ -56,6 +56,7 @@ CLIENT_FIELDS = frozenset(
         "title",
         "reference_url",
         "script_url",
+        "video_url",
         "pdf_url",
         "notes",
         "no_post",
@@ -91,6 +92,7 @@ def entry_response(row: CalendarEntryRow) -> CalendarEntryResponse:
         title=row.title,
         reference_url=row.reference_url,
         script_url=row.script_url,
+        video_url=row.video_url,
         pdf_url=row.pdf_url,
         notes=row.notes,
         no_post=row.no_post,
@@ -277,6 +279,7 @@ class CalendarService:
                 row.notes,
                 f"Reference: {row.reference_url}" if row.reference_url else "",
                 f"Script: {row.script_url}" if row.script_url else "",
+                f"Video: {row.video_url}" if row.video_url else "",
                 f"PDF: {row.pdf_url}" if row.pdf_url else "",
                 "From the client's content calendar.",
             )

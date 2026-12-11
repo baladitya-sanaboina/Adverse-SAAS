@@ -49,7 +49,10 @@ class ReviewTaskRepository(FakeTaskRepository):
     def mutate_task(self, company_id: UUID, task_id: UUID, actor_id: UUID, plan: Any) -> None:
         old = self.task.status
         mutation = plan(self.task)
-        url = mutation.updates.get("submission_url") or mutation.updates.get("draft_video_url")
+        # Same rule as the repository: a new submission's link, otherwise the draft link.
+        url = mutation.updates.get(
+            "submission_url" if "submission_version" in mutation.updates else "draft_video_url"
+        )
         if url and url != "N/A" and any(version.url == url for version in self.versions):
             raise DuplicateSubmissionLink()
         super().mutate_task(company_id, task_id, actor_id, lambda _: mutation)
@@ -67,7 +70,7 @@ class ReviewTaskRepository(FakeTaskRepository):
         if self.applied and self.applied.change_request is not None:
             change_id, change = self.applied.change_request
             self.changes.add(company_id, task_id, change_id, change)
-        if old != self.task.status and self.task.status == "SUBMITTED":
+        if old != self.task.status and self.task.status in ("SUBMITTED", "APPROVED", "COMPLETED"):
             self.changes.resolve_open(company_id, task_id)
         if (
             old != self.task.status
@@ -79,6 +82,16 @@ class ReviewTaskRepository(FakeTaskRepository):
 
     def submission_versions(self, company_id: UUID, task_id: UUID) -> list[SubmissionVersionRow]:
         return self.versions
+
+    def review_tasks(
+        self, company_id: UUID, user_id: UUID | None, approved_limit: int = 30
+    ) -> list[tuple[Any, int]]:
+        """Mirrors the SQL scope: the whole company for the Admin, otherwise assignee/monitor."""
+        self.review_scope = user_id
+        task = self.task
+        if user_id is not None and user_id not in (task.assignee_user_id, task.monitor_user_id):
+            return []
+        return [(task, sum(1 for row in self.changes.rows if row.resolved_at is None))]
 
     def round_fields(self) -> dict[str, Any]:
         return {}
@@ -226,6 +239,16 @@ class TaskReviewTest(unittest.TestCase):
             )
         self.assertEqual(error.exception.code, "CHANGES_EMPTY")
 
+    def test_a_voice_note_without_text_is_refused(self) -> None:
+        # Owner request 2026-12-11: the text is always needed; voice and screenshot are extras.
+        voice: Any = object()
+        with self.assertRaises(AuthenticationError) as error:
+            self.service.request_changes_client(
+                context("COMPANY_CLIENT", CLIENT_USER), self.id, ChangeInput("", "0:42", voice)
+            )
+        self.assertEqual(error.exception.code, "CHANGES_EMPTY")
+        self.assertEqual(self.changes.rows, [])
+
     def test_another_clients_login_cannot_touch_the_video(self) -> None:
         with self.assertRaises(AuthenticationError) as error:
             self.service.request_changes_client(
@@ -288,6 +311,59 @@ class TaskReviewTest(unittest.TestCase):
             self.service.approve_client(context("COMPANY_CLIENT", CLIENT_USER), self.id)
         self.assertEqual(error.exception.code, "NOT_WAITING_FOR_REVIEW")
 
+    def test_admin_approves_over_open_changes_and_they_close(self) -> None:
+        # Owner decision 2026-12-11: the Admin overrides, sent or not; the client cannot.
+        self.seed_submission()
+        client = context("COMPANY_CLIENT", CLIENT_USER)
+        admin = context("COMPANY_ADMIN", ADMIN)
+        self.service.request_changes_client(
+            client, self.id, ChangeInput("Brighter", "0:10", submission_version=1)
+        )
+        self.assertTrue(self.repo.task.changes_open)
+        with self.assertRaises(AuthenticationError) as blocked:
+            self.service.approve_client(client, self.id, 1)
+        self.assertEqual(blocked.exception.code, "CHANGES_OPEN")
+        self.tasks.change_status_admin(
+            admin,
+            self.id,
+            TaskStatusChangeRequest(status="APPROVED", expected_submission_version=1),
+        )
+        self.assertEqual(self.repo.task.status, "APPROVED")
+        self.assertFalse(self.repo.task.changes_open)
+        self.assertTrue(all(row.resolved_at is not None for row in self.changes.rows))
+        # The approved version keeps its link.
+        self.assertEqual(self.repo.task.submission_url, "https://example.test/v1")
+        self.assertIsNotNone(self.repo.versions[0].approved_at)
+        self.assertIn("changes still open on V1", self.repo.applied.status_change[2])  # type: ignore[union-attr]
+
+    def test_admin_can_complete_straight_from_review_with_changes_open(self) -> None:
+        self.seed_submission()
+        self.service.request_changes_client(
+            context("COMPANY_CLIENT", CLIENT_USER),
+            self.id,
+            ChangeInput("Shorter", submission_version=1),
+        )
+        self.tasks.change_status_admin(
+            context("COMPANY_ADMIN", ADMIN),
+            self.id,
+            TaskStatusChangeRequest(status="COMPLETED", expected_submission_version=1),
+        )
+        self.assertEqual(self.repo.task.status, "COMPLETED")
+        self.assertFalse(self.repo.task.changes_open)
+
+    def test_staff_still_cannot_approve_over_open_changes(self) -> None:
+        self.seed_submission()
+        self.service.request_changes_client(
+            context("COMPANY_CLIENT", CLIENT_USER),
+            self.id,
+            ChangeInput("Shorter", submission_version=1),
+        )
+        for who in (EMPLOYEE, MANAGER):
+            role = "COMPANY_EMPLOYEE" if who == EMPLOYEE else "COMPANY_MANAGER"
+            detail = self.tasks.get_worker_task(context(role, who), self.id)
+            self.assertNotIn("APPROVED", detail.allowed_statuses)
+            self.assertNotIn("COMPLETED", detail.allowed_statuses)
+
     def test_feedback_and_approval_are_bound_to_the_displayed_version(self) -> None:
         self.seed_submission()
         self.repo.task = replace(self.repo.task, draft_video_url="https://example.test/old-draft")
@@ -302,13 +378,9 @@ class TaskReviewTest(unittest.TestCase):
         self.assertIsNone(self.repo.task.draft_video_url)
         self.assertEqual(self.repo.versions[0].url, "https://example.test/v1")
         self.assertFalse(self.service.client_reviews(client).items[0].can_approve)
+        # The Admin may still approve over the open changes (owner decision 2026-12-11).
         for target in ("APPROVED", "COMPLETED"):
-            self.assertNotIn(target, self.tasks.get_task(admin, self.id).allowed_statuses)
-            with self.assertRaises(AuthenticationError) as blocked:
-                self.tasks.change_status_admin(
-                    admin, self.id, TaskStatusChangeRequest(status=target)
-                )
-            self.assertEqual(blocked.exception.code, "CHANGES_OPEN")
+            self.assertIn(target, self.tasks.get_task(admin, self.id).allowed_statuses)
         with self.assertRaises(AuthenticationError) as blocked:
             self.service.approve_client(client, self.id, 1)
         self.assertEqual(blocked.exception.code, "CHANGES_OPEN")
@@ -439,6 +511,58 @@ class TaskReviewTest(unittest.TestCase):
             self.service.request_changes_worker(
                 context("COMPANY_MANAGER", OTHER_MANAGER), self.id, ChangeInput("x")
             )
+
+    # -- the team's Reviews page (owner request 2026-12-11) -----------------------------------
+
+    def test_admin_reviews_cover_the_whole_company(self) -> None:
+        self.seed_submission()
+        items = self.service.team_reviews(context("COMPANY_ADMIN", ADMIN), admin=True).items
+        self.assertIsNone(self.repo.review_scope)
+        self.assertEqual([item.id for item in items], [self.id])
+        self.assertIsNone(items[0].my_role)
+        self.assertEqual(items[0].assignee.id if items[0].assignee else None, EMPLOYEE)
+
+    def test_staff_reviews_are_only_their_own_tasks(self) -> None:
+        self.seed_submission()
+        mine = self.service.team_reviews(context("COMPANY_EMPLOYEE", EMPLOYEE), admin=False)
+        self.assertEqual(self.repo.review_scope, EMPLOYEE)
+        self.assertEqual(mine.items[0].my_role, "ASSIGNEE")
+        monitored = self.service.team_reviews(context("COMPANY_MANAGER", MANAGER), admin=False)
+        self.assertEqual(monitored.items[0].my_role, "MONITOR")
+        other = self.service.team_reviews(context("COMPANY_MANAGER", OTHER_MANAGER), admin=False)
+        self.assertEqual(other.items, [])
+
+    def test_team_reviews_never_carry_prices(self) -> None:
+        self.seed_submission()
+        for who, admin in (
+            (context("COMPANY_ADMIN", ADMIN), True),
+            (context("COMPANY_EMPLOYEE", EMPLOYEE), False),
+        ):
+            dumped = self.service.team_reviews(who, admin=admin).model_dump_json()
+            for hidden in ('"400.00"', '"300.00"', "client_price", "commission"):
+                self.assertNotIn(hidden, dumped)
+
+    def test_team_reviews_count_the_changes_still_to_do(self) -> None:
+        self.seed_submission()
+        client = context("COMPANY_CLIENT", CLIENT_USER)
+        self.service.request_changes_client(
+            client, self.id, ChangeInput("One", "0:10", submission_version=1)
+        )
+        self.service.request_changes_client(
+            client, self.id, ChangeInput("Two", "0:20", submission_version=1)
+        )
+        item = self.service.team_reviews(context("COMPANY_ADMIN", ADMIN), admin=True).items[0]
+        self.assertEqual(item.status, "REVIEW")
+        self.assertTrue(item.changes_open)
+        self.assertEqual(item.open_changes, 2)
+
+    def test_team_reviews_are_refused_to_the_wrong_role(self) -> None:
+        with self.assertRaises(AuthenticationError):
+            self.service.team_reviews(context("COMPANY_CLIENT", CLIENT_USER), admin=False)
+        with self.assertRaises(AuthenticationError):
+            self.service.team_reviews(context("COMPANY_EMPLOYEE", EMPLOYEE), admin=True)
+        with self.assertRaises(AuthenticationError):
+            self.service.team_reviews(context("COMPANY_ADMIN", ADMIN), admin=False)
 
 
 if __name__ == "__main__":

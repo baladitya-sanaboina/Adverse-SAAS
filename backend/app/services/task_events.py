@@ -42,11 +42,16 @@ def _link(row: TaskRow) -> str:
     return f"/tasks?task={row.id}"
 
 
-def _staff_url(row: TaskRow, user_role: str) -> str:
+def _review_link(row: TaskRow) -> str:
+    """The review on the team's Reviews page (owner request 2026-12-11): every app has one."""
+    return f"/reviews?task={row.id}"
+
+
+def _staff_url(row: TaskRow, user_role: str, path: str | None = None) -> str:
     """A link to the task in the person's own app (each role has its own site)."""
     from app.services.outbound_mail import app_url
 
-    return app_url(user_role, _link(row))
+    return app_url(user_role, path or _link(row))
 
 
 def review_url(task_id: UUID) -> str:
@@ -130,9 +135,11 @@ class TaskEvents:
         key: str,
         actor_id: UUID | None = None,
         category: str = "UPDATES",
+        review: bool = False,
     ) -> None:
         """Task mails (owner request 2026-11-28): the first mail about a task (you were given it,
-        or asked to monitor it) goes to Primary; every later update goes to Updates."""
+        or asked to monitor it) goes to Primary; every later update goes to Updates. `review`:
+        the mail is about a video, so it opens the review instead of the task (2026-12-11)."""
         if self.mail is None:
             return
         people = [user_id for user_id in recipients if user_id and user_id != actor_id]
@@ -156,7 +163,7 @@ class TaskEvents:
                 ("Priority", row.priority.title()),
                 ("Due", due),
             ],
-            action="Open task",
+            action="Open review" if review else "Open task",
             status=row.status.replace("_", " ").title(),
         )
         # From the person who acted (owner request 2026-11-19), not from "Adverse".
@@ -165,7 +172,7 @@ class TaskEvents:
             people,
             subject,
             body,
-            _link(row),
+            _review_link(row) if review else _link(row),
             "TASK",
             once_key=key,
             card=card,
@@ -409,7 +416,7 @@ class TaskEvents:
                 "task.status",
                 title,
                 f"{row.title} · {row.client_name}",
-                _link(row),
+                _review_link(row) if row.status in {"SUBMITTED", "REVIEW"} else _link(row),
                 {"task_id": str(row.id), "status": row.status, "from": previous_status},
                 exclude=actor_id,
             )
@@ -429,6 +436,7 @@ class TaskEvents:
                     row,
                     f"task-submitted:{row.id}",
                     actor_id,
+                    review=True,
                 )
             elif row.status == "IN_PROGRESS" and previous_status in {"SUBMITTED", "REVIEW"}:
                 self._mail(
@@ -487,15 +495,23 @@ class TaskEvents:
             if client_user is not None:
                 realtime.publish([client_user], "refresh", {"type": "task.review"})
             who = f"{row.client_name} (client)" if by_client else actor_name
-            heading = f"Changes requested: {row.code} {row.title}"
+            version = f"V{row.submission_version}" if row.submission_version else "the video"
+            heading = f"Changes on {version}: {row.code} {row.title}"
             body = f"Round {row.change_round} · by {who}"
+            watched = (row.versioned_submission_url or "").strip()
+            watch_line = (
+                [f"Watch {version}: {watched}"]
+                if watched.lower().startswith(("http://", "https://"))
+                else []
+            )
+            next_version = f"V{row.submission_version + 1}"
             self.notifier.notify(
                 company_id,
                 [row.assignee_user_id, row.monitor_user_id, *self.notifier.admins(company_id)],
                 "task.changes",
                 heading,
                 f"{body}: {summary[:120]}",
-                _link(row),
+                _review_link(row),
                 {"task_id": str(row.id), "round": row.change_round},
                 exclude=actor_id,
             )
@@ -503,11 +519,17 @@ class TaskEvents:
                 company_id,
                 [row.assignee_user_id, row.monitor_user_id],
                 heading,
-                [f"{body}.", summary, "Make the changes, then resubmit the task."],
+                [
+                    f"{body}.",
+                    summary,
+                    *watch_line,
+                    f"Make the changes, then send {next_version} from the task.",
+                ],
                 row,
                 f"task-changes:{row.id}:{change_id or row.change_round}",
                 actor_id,
                 "PRIMARY",
+                review=True,
             )
             holder = row.assignee_user_id
             self._wa(
@@ -520,7 +542,7 @@ class TaskEvents:
                     row.change_round,
                     who,
                     summary,
-                    _staff_url(row, self._role_of(holder)) if holder else "",
+                    _staff_url(row, self._role_of(holder), _review_link(row)) if holder else "",
                 ],
                 actor_id,
                 once_key=f"wa-changes:{row.id}:{change_id or row.change_round}",

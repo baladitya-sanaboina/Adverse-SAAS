@@ -1,0 +1,183 @@
+/* Videos & changes (owner request 2026-12-11): V1, V2, ... with the changes asked on each,
+   one vertical line down the left, the latest version and the next step marked. */
+.production-versions {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.production-versions > li {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 0 0 18px 26px;
+}
+
+.production-versions > li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.production-versions > li::after {
+  content: "";
+  position: absolute;
+  top: 22px;
+  bottom: 0;
+  left: 11px;
+  width: 2px;
+  background: var(--border);
+}
+
+.production-versions > li:last-child {
+  padding-bottom: 0;
+}
+
+.production-versions > li:last-child::after {
+  display: none;
+}
+
+.production-versions > li.latest::before {
+  border-color: #0876ed;
+  background: #0876ed;
+}
+
+.production-versions > li.next::before {
+  border-style: dashed;
+}
+
+.production-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.production-version-head > strong {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.production-version-head > small {
+  flex: 1 1 160px;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 600;
+}
+
+.production-version-head > a {
+  text-decoration: none;
+}
+
+.production-version-head > a svg {
+  width: 14px;
+  height: 14px;
+}
+
+.production-version-nolink {
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 600;
+}
+
+.production-version-changes {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-muted);
+}
+
+.production-version-changes > span {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.production-version-send,
+.production-version-review {
+  display: grid;
+  gap: 10px;
+}
+
+.production-version-review {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.production-change-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin: 0;
+}
+
+.production-change-line .production-change-stamp {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 0.64rem;
+}
+
+.production-change-line .production-change-stamp.none {
+  color: var(--muted);
+}
+
+.production-change-text {
+  flex: 1 1 220px;
+  color: var(--foreground);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+.production-change-line em {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.6rem;
+  font-style: normal;
+  font-weight: 750;
+}
+
+.production-change-line em.active {
+  border-color: #c5e7d2;
+  background: #ebf8f0;
+  color: #287150;
+}
+
+.production-change-line em.overdue {
+  border-color: #efc8ce;
+  background: #fbf0f2;
+  color: #9a4551;
+}
+
+.dark .production-change-line em.active {
+  border-color: #28533a;
+  background: #173025;
+  color: #86d3a9;
+}
+
+.dark .production-change-line em.overdue {
+  border-color: #63323a;
+  background: #361f24;
+  color: #f0a6af;
+}
+
+.production-change-time {
+  max-width: 180px;
+}

@@ -96,7 +96,8 @@ def allowed_transitions(
     *,
     current_submission: bool = True,
 ) -> list[str]:
-    """An open changes round permits resubmission from Review and blocks approval.
+    """An open changes round permits resubmission from Review. It blocks approval for everyone
+    but the Admin, who may approve over it (owner decision 2026-12-11).
 
     Task responses pass `current_submission` so the available actions follow the submitted cut.
     An existing approval can still be marked complete.
@@ -110,9 +111,10 @@ def allowed_transitions(
                 continue
             if status == "PENDING" and has_assignee:
                 continue
-            if status in BILLABLE_STATUSES and (
-                changes_open
-                or (not current_submission and (current, status) != ("APPROVED", "COMPLETED"))
+            if (
+                status in BILLABLE_STATUSES
+                and not current_submission
+                and (current, status) != ("APPROVED", "COMPLETED")
             ):
                 continue
             options.append(status)

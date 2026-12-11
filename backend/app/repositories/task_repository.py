@@ -111,6 +111,7 @@ class TaskAssetsRow:
     thumbnail_url: str = ""
     instagram_post_url: str = ""
     youtube_post_url: str = ""
+    video_url: str | None = None  # the recorded (raw) video (owner request 2026-12-11)
 
 
 @dataclass(frozen=True)
@@ -481,7 +482,8 @@ class TaskRepository:
                 SELECT e.id, NULLIF(e.reference_url, ''), NULLIF(e.script_url, ''),
                        NULLIF(e.pdf_url, ''), NULLIF(e.notes, ''), e.script_file_name,
                        e.recorded, (c.user_id IS NOT NULL AND e.created_by_id = c.user_id),
-                       e.caption, e.thumbnail_url, e.instagram_post_url, e.youtube_post_url
+                       e.caption, e.thumbnail_url, e.instagram_post_url, e.youtube_post_url,
+                       NULLIF(e.video_url, '')
                 FROM content_calendar_entries e JOIN clients c ON c.id = e.client_id
                 WHERE e.company_id=%s AND e.task_id=%s
                 ORDER BY e.created_at LIMIT 1
@@ -581,6 +583,43 @@ class TaskRepository:
             )
             row = cursor.fetchone()
             return self._task(row) if row else None
+
+    def review_tasks(
+        self, company_id: UUID, user_id: UUID | None, approved_limit: int = 30
+    ) -> list[tuple[TaskRow, int]]:
+        """The team's Reviews page (owner request 2026-12-11): every task with a video in review
+        (Submitted or Review), plus the latest approved videos, each with its count of changes
+        not yet done. user_id None: the whole company (Admin); otherwise only the tasks this
+        person is assigned to or monitors."""
+        mine = (
+            ""
+            if user_id is None
+            else " AND (assignee_user_id = %(user)s OR monitor_user_id = %(user)s)"
+        )
+        with database_pool.connection(timeout=3) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                WITH picked AS (
+                  (SELECT id, 0 AS group_order, submitted_at AS sort_date FROM tasks
+                   WHERE company_id = %(company)s AND status IN ('SUBMITTED', 'REVIEW'){mine})
+                  UNION ALL
+                  (SELECT id, 1, COALESCE(approved_at, completed_at) FROM tasks
+                   WHERE company_id = %(company)s AND status IN ('APPROVED', 'COMPLETED')
+                     AND submission_version > 0{mine}
+                   ORDER BY COALESCE(approved_at, completed_at) DESC NULLS LAST, id
+                   LIMIT %(approved)s)
+                )
+                SELECT {_TASK_COLUMNS},
+                  (SELECT COUNT(*) FROM task_change_requests r
+                   WHERE r.task_id = t.id AND r.resolved_at IS NULL)::int
+                {_TASK_FROM}
+                JOIN picked p ON p.id = t.id
+                WHERE t.company_id = %(company)s
+                ORDER BY p.group_order, p.sort_date DESC NULLS LAST, t.number DESC
+                """,
+                {"company": company_id, "user": user_id, "approved": approved_limit},
+            )
+            return [(self._task(row[:-1]), int(row[-1])) for row in cursor.fetchall()]
 
     def list_tasks(
         self, company_id: UUID, filters: TaskListFilters, today: date
@@ -877,19 +916,27 @@ class TaskRepository:
                 WITH linked AS (
                     UPDATE content_calendar_entries
                     SET task_id = %(task)s, title = %(title)s, service_id = %(service_id)s,
-                        entry_date = %(due_date)s, recorded = %(recorded)s, updated_at = NOW()
+                        entry_date = %(due_date)s, recorded = %(recorded)s,
+                        reference_url = COALESCE(%(reference_url)s, reference_url),
+                        video_url = COALESCE(%(video_url)s, video_url),
+                        pdf_url = COALESCE(%(pdf_url)s, pdf_url), updated_at = NOW()
                     WHERE id = %(calendar_entry_id)s AND company_id = %(company)s
                       AND client_id = %(client_id)s AND task_id IS NULL AND NOT no_post
                     RETURNING id
                 )
                 INSERT INTO content_calendar_entries
                     (id, company_id, client_id, created_by_id, service_id, entry_date,
-                     title, recorded, task_id, updated_at)
+                     title, recorded, task_id, reference_url, video_url, pdf_url, updated_at)
                 SELECT %(entry)s, %(company)s, %(client_id)s, %(actor)s, %(service_id)s,
-                       %(due_date)s, %(title)s, %(recorded)s, %(task)s, NOW()
+                       %(due_date)s, %(title)s, %(recorded)s, %(task)s,
+                       COALESCE(%(reference_url)s, ''), COALESCE(%(video_url)s, ''),
+                       COALESCE(%(pdf_url)s, ''), NOW()
                 WHERE NOT EXISTS (SELECT 1 FROM linked)
                 """,
                 {
+                    "reference_url": None,
+                    "video_url": None,
+                    "pdf_url": None,
                     **values,
                     "entry": uuid4(),
                     "task": task_id,
@@ -1002,6 +1049,9 @@ class TaskRepository:
                             mutation.updates["submitted_at"],
                         ),
                     )
+                    TaskChangeRepository.resolve_open(cursor, company_id, task_id)
+                if to_status in ("APPROVED", "COMPLETED"):
+                    # An Admin approval over open changes closes them (owner decision 2026-12-11).
                     TaskChangeRepository.resolve_open(cursor, company_id, task_id)
                 if to_status in ("APPROVED", "COMPLETED") and task.submission_version:
                     cursor.execute(

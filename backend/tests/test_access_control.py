@@ -70,6 +70,22 @@ class CatalogTests(unittest.TestCase):
             ]:
                 self.assertIsNone(access_catalog.refusal(role, values, method, path), (role, path))  # type: ignore[arg-type]
 
+    def test_reviews_are_on_for_everyone_and_can_be_hidden(self) -> None:
+        # Owner request 2026-12-11: Reviews for every role, on by default.
+        for role, path in (
+            ("MANAGER", "/workspace/reviews"),
+            ("EMPLOYEE", "/workspace/reviews/abc"),
+            ("CLIENT", "/client-portal/reviews"),
+        ):
+            values = access_catalog.defaults(role)  # type: ignore[arg-type]
+            self.assertEqual(values["page.reviews"], "ON")
+            self.assertIsNone(access_catalog.refusal(role, values, "GET", path))  # type: ignore[arg-type]
+            hidden = {**values, "page.reviews": "OFF"}
+            self.assertIsNotNone(access_catalog.refusal(role, hidden, "GET", path))  # type: ignore[arg-type]
+        # Hiding Reviews leaves the Tasks page working.
+        hidden = {**access_catalog.defaults("EMPLOYEE"), "page.reviews": "OFF"}
+        self.assertIsNone(access_catalog.refusal("EMPLOYEE", hidden, "GET", "/workspace/tasks/1"))
+
     def test_hidden_page_refuses_its_api_only(self) -> None:
         values = {**access_catalog.defaults("MANAGER"), "page.crm": "OFF"}
         self.assertIn(

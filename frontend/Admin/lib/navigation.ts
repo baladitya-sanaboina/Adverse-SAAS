@@ -4,6 +4,7 @@ import {
   FolderOpen,
   CalendarDays,
   ChartNoAxesCombined,
+  ClipboardCheck,
   ClipboardList,
   Contact,
   FileSearch,
@@ -13,6 +14,7 @@ import {
   MessagesSquare,
   NotebookTabs,
   PiggyBank,
+  Receipt,
   ReceiptText,
   Settings,
   UserRound,
@@ -33,6 +35,8 @@ export const navigationItems = [
   { href: "/careers", label: "Careers", icon: FileSearch, accountEmail: "admin@adverseindia.com" },
   { href: "/clients", label: "Clients", icon: Contact, module: "CLIENTS", feature: "CLIENT_MANAGEMENT" },
   { href: "/tasks", label: "Tasks", icon: ClipboardList, module: "TASKS", feature: "TASKS" },
+  // Every video in review with its versions and changes (owner request 2026-12-11).
+  { href: "/reviews", label: "Reviews", icon: ClipboardCheck, module: "TASKS", feature: "TASKS" },
   { href: "/calendar", label: "Content Calendar", icon: CalendarDays, module: "TASKS", feature: "TASKS" },
   // Which clients each manager or employee may see or work on (owner request 2026-11-26).
   // Access Control (owner request 2026-12-03; was Client Access): pages, features and client access.
@@ -50,6 +54,8 @@ export const navigationItems = [
   { href: "/invoices", label: "Invoices", icon: ReceiptText, module: "FINANCE" },
   // What each person's work brought in and what the Admin kept (owner request 2026-11-28).
   { href: "/earnings", label: "Earnings", icon: PiggyBank, module: "FINANCE" },
+  // The Admin's own expense notebook (owner request 2026-12-11): not part of payments or earnings.
+  { href: "/expenses", label: "Expenses", icon: Receipt },
   // Onboarding documents (owner request 2026-11-15): Admin only; the API refuses other roles.
   { href: "/documents", label: "Documents", icon: FileSignature },
   { href: "/crm", label: "CRM", icon: ChartNoAxesCombined, module: "CRM", feature: "CRM" },

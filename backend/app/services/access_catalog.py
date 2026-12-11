@@ -175,6 +175,25 @@ STAFF_APPLICATIONS = AccessItem(
     href="/careers",
 )
 
+# Expenses (owner request 2026-12-11): the Admin's own spending notebook, apart from payments.
+# Nobody but the Admin until the Admin gives it to someone here.
+STAFF_EXPENSES = AccessItem(
+    key="feature.expenses",
+    label="Expenses",
+    detail="The Admin's expense notebook with bill images. Not part of payments or earnings.",
+    kind="FEATURE",
+    group="Money",
+    choices=(
+        Choice("NONE", "No access", "No Expenses page."),
+        Choice("VIEW", "View", "Sees the expenses, totals and bills."),
+        Choice("EDIT", "Add & edit", "Also adds, edits and deletes expenses and bills."),
+    ),
+    default="NONE",
+    paths=("/workspace/expenses",),
+    blocks={"VIEW": (Block(WRITES, r"^/workspace/expenses"),)},
+    href="/expenses",
+)
+
 STAFF_LEAVE = page(
     "page.leave",
     "Leave & Team Availability",
@@ -195,9 +214,30 @@ STAFF_BRAND_LIBRARY = page(
     default="OFF",
 )
 
+# Reviews (owner request 2026-12-11): every video in review with its versions and changes.
+# On for everyone; the Admin can hide it per role or per person.
+STAFF_REVIEWS = page(
+    "page.reviews",
+    "Reviews",
+    "Videos in review on the tasks they are assigned to or monitor.",
+    "Work",
+    "/reviews",
+    ("/workspace/reviews",),
+)
+
+CLIENT_REVIEWS = page(
+    "page.reviews",
+    "Reviews",
+    "Watch each video version, approve it or ask for changes.",
+    "Work",
+    "/reviews",
+    ("/client-portal/reviews",),
+)
+
 CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
     "MANAGER": (
         STAFF_TASKS,
+        STAFF_REVIEWS,
         STAFF_CALENDAR,
         STAFF_LEAVE,
         STAFF_BRAND_LIBRARY,
@@ -241,9 +281,11 @@ CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
         page("page.clients", "Clients", "The client list.", "People", "/clients", ("/clients",)),
         page("page.crm", "CRM", "Leads and the sales pipeline.", "People", "/crm", ("/crm",)),
         STAFF_APPLICATIONS,
+        STAFF_EXPENSES,
     ),
     "EMPLOYEE": (
         STAFF_TASKS,
+        STAFF_REVIEWS,
         STAFF_CALENDAR,
         STAFF_LEAVE,
         STAFF_BRAND_LIBRARY,
@@ -276,9 +318,11 @@ CATALOG: dict[AccessRole, tuple[AccessItem, ...]] = {
         page("page.clients", "Clients", "The client list.", "People", "/clients", ("/clients",)),
         page("page.crm", "CRM", "Leads and the sales pipeline.", "People", "/crm", ("/crm",)),
         STAFF_APPLICATIONS,
+        STAFF_EXPENSES,
     ),
     "CLIENT": (
         CLIENT_CALENDAR,
+        CLIENT_REVIEWS,
         # Campaigns (owner request 2026-12-03): a creator's own brand deals. Hidden for every
         # client until the Admin turns it on for them; the Admin never sees the campaigns.
         page(

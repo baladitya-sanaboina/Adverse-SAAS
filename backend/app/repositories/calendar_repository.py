@@ -50,6 +50,7 @@ class CalendarEntryRow:
     thumbnail_url: str = ""
     instagram_post_url: str = ""
     youtube_post_url: str = ""
+    video_url: str = ""  # the recorded (raw) video's link (owner request 2026-12-11)
 
 
 _SELECT = """
@@ -60,7 +61,7 @@ SELECT e.id, e.client_id, c.name, c.code, e.entry_date, e.title, e.reference_url
   COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.email, ''),
   e.created_at, e.updated_at, e.script_url, e.pdf_url, e.service_id, sv.name,
   COALESCE(ur.code IN ('COMPANY_MANAGER', 'COMPANY_EMPLOYEE'), FALSE), t.submission_url,
-  e.caption, e.thumbnail_url, e.instagram_post_url, e.youtube_post_url
+  e.caption, e.thumbnail_url, e.instagram_post_url, e.youtube_post_url, e.video_url
 FROM content_calendar_entries e
 JOIN clients c ON c.id = e.client_id
 LEFT JOIN company_services sv ON sv.id = e.service_id
@@ -76,6 +77,7 @@ EDITABLE = (
     "title",
     "reference_url",
     "script_url",
+    "video_url",
     "pdf_url",
     "notes",
     "no_post",

@@ -46,6 +46,8 @@ from app.api.company_settings import router as company_settings_router
 from app.api.crm import router as crm_router
 from app.api.developer_management import router as developer_management_router
 from app.api.employees import router as employees_router
+from app.api.expenses import admin_router as expenses_admin_router
+from app.api.expenses import staff_router as expenses_staff_router
 from app.api.finance import router as finance_router
 from app.api.health import router as health_router
 from app.api.imports import router as imports_router
@@ -68,8 +70,10 @@ from app.api.role_management import router as role_management_router
 from app.api.service_pricing import router as service_pricing_router
 from app.api.subscription_management import router as subscription_management_router
 from app.api.task_drafts import router as task_drafts_router
+from app.api.task_reviews import admin_reviews_router as team_reviews_admin_router
 from app.api.task_reviews import admin_router as task_reviews_admin_router
 from app.api.task_reviews import client_router as task_reviews_client_router
+from app.api.task_reviews import staff_reviews_router as team_reviews_staff_router
 from app.api.task_reviews import staff_router as task_reviews_staff_router
 from app.api.tasks import router as tasks_router
 from app.api.team_leave import router as team_leave_router
@@ -401,6 +405,11 @@ app.include_router(whatsapp_router, prefix=settings.api_prefix)
 app.include_router(task_reviews_admin_router, prefix=settings.api_prefix)
 app.include_router(task_reviews_staff_router, prefix=settings.api_prefix)
 app.include_router(task_reviews_client_router, prefix=settings.api_prefix)
+# The team's Reviews page (2026-12-11).
+app.include_router(team_reviews_admin_router, prefix=settings.api_prefix)
+app.include_router(team_reviews_staff_router, prefix=settings.api_prefix)
+app.include_router(expenses_admin_router, prefix=settings.api_prefix)
+app.include_router(expenses_staff_router, prefix=settings.api_prefix)
 # Public logos and profile pictures. The folder only appears after the first upload, and a
 # missing folder made every /storage request a 500, so create it up front.
 PUBLIC_STORAGE = Path("storage")
